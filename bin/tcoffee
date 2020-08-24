@@ -123,6 +123,7 @@ switch mode
           .replace('.typed.coffee', '.js')
           .replace('.tcoffee', '.js')
           .replace('.coffee', '.js')
+          .replace('.kofu', '.js')
 
       outpath =
         if argv.out
