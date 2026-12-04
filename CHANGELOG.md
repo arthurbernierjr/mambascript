@@ -32,6 +32,11 @@ dependencies**.
   as `var _ = require('mambascript/stdlib')`, also `MambaScript.stdlib` and the
   `mambascript/stdlib` entry. Added `_.cloneDeep` and `_.once`; `each`/`last`
   tolerate `null`.
+- **Compiler is 2x faster** than 0.5.5 on real code (3.5x on large files),
+  with byte-identical output. Two fixes: line/column lookup under `raw` was
+  quadratic (PEGjs rescanned the input on every backtrack; now a table built
+  once per parse), and `Nodes::instanceof` rebuilt an array of ancestor
+  names on every call (now cached per class). `npm run bench` measures it.
 - **Automatic `require` hook**: loading the package (`require 'mambascript'`,
   or `node -r mambascript`) registers the `.mamba` extension. `register()` is
   kept as a harmless no-op for existing code.
