@@ -121,6 +121,9 @@ isAcceptable = (scope, left, right) ->
   # (implicit Any) flowing into a typed slot is the whole point of optional types.
   isAny = (ann) -> ann?.identifier?.typeRef is 'Any' and not ann.identifier.isArray
   return true if isAny(leftAnnotation) or isAny(rightAnnotation)
+  # an object literal (members) satisfies the plain `Object` type
+  if leftAnnotation.identifier?.typeRef is 'Object' and not leftAnnotation.identifier.isArray
+    return true if rightAnnotation.nodeType is 'members'
 
   if leftAnnotation.nodeType is 'primitiveIdentifier'
     if leftAnnotation.identifier.typeRef is 'Any'

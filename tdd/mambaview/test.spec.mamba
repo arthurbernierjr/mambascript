@@ -74,6 +74,11 @@ describe 'MambaView', ->
     expect(MambaView.render "div -> span 'from source'").toBe '<div><span>from source</span></div>'
     return
 
+  it 'has the standard library available as _ inside templates', ->
+    html = MambaView.render (-> ul -> li item for item in _.sortBy(@items, (i) -> i)), {items: ['b', 'a']}
+    expect(html).toBe '<ul><li>a</li><li>b</li></ul>'
+    return
+
   it 'uses `present` inside templates without a declaration', ->
     out = []
     orig = console.log
