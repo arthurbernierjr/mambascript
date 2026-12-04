@@ -18,12 +18,12 @@ present inventory.plums orElse 'none'   # 'none'
 # aint: the sentence form of isnt
 present 3 aint 4                        # true
 
-# otherwise: else, in if-chains and in whenever (switch)
+# otherwise: else, in if-chains and in consider (switch)
 describe = (count) ->
   if count is 0 then 'empty' otherwise if count < 3 then 'a few' otherwise 'plenty'
 
 label = (fruit) ->
-  whenever fruit
+  consider fruit
     when 'apples' then 'red'
     when 'pears' then 'green'
     otherwise 'unknown'

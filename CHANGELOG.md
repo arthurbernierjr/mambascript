@@ -11,8 +11,8 @@ dependencies**.
 - **Sentence keywords**: `waitForIt` (await, implicit async), `waitForAll`
   (await `Promise.all`), `panic` (throw), `attempt` / `onFail` / `regardless`
   (try / catch / finally), `complain` (`console.warn`), `otherwise` (else and
-  the default branch of `whenever`), `keepGoing` (continue), `bail` (break),
-  `whenever` (switch), `x exists` (existential check), `a orElse b` (existential
+  the default branch of `consider`), `keepGoing` (continue), `bail` (break),
+  `consider` (switch), `x exists` (existential check), `a orElse b` (existential
   default), `aint` (isnt), `nothing` (null), `missing` (undefined),
   `obj has 'key'` (`'key' in obj`), `grab … from …` (require), `share …`
   (module.exports) and `make` (new).
@@ -96,7 +96,7 @@ dependencies**.
 ### Breaking
 
 - New reserved words: `waitForIt`, `waitForAll`, `panic`, `attempt`, `onFail`,
-  `regardless`, `otherwise`, `keepGoing`, `bail`, `whenever`, `exists`,
+  `regardless`, `otherwise`, `keepGoing`, `bail`, `consider`, `exists`,
   `orElse`, `aint`, `nothing`, `missing`, `has`, `grab`, `share`, `make`.
   Rename any variable using one of them. (`from` stays usable; it is only a
   keyword after `grab`.)

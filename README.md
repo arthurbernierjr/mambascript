@@ -158,7 +158,7 @@ compiled output for each is in [docs/reference.md](docs/reference.md).
 | `present` | `console.log` | `present 'hi'` |
 | `complain` | `console.warn` | `complain 'careful'` |
 | `otherwise` | `else`, `default:` | `if a then b otherwise c` |
-| `whenever` | `switch` | `whenever n` |
+| `consider` | `switch` | `consider n` |
 | `keepGoing` | `continue` | `keepGoing if n % 2 is 0` |
 | `bail` | `break` | `bail if n > 10` |
 | `x exists` | `x?` | `if token exists` |
@@ -246,7 +246,7 @@ both = async function () {
 };
 ```
 
-Comprehensions and `whenever`/`attempt` used as values work too. A `waitForIt`
+Comprehensions and `consider`/`attempt` used as values work too. A `waitForIt`
 at the top level of a file wraps the program in an async function that runs
 immediately. The one place it is refused is a `blueprint` constructor, because
 JavaScript constructors cannot be async.
@@ -432,7 +432,7 @@ Tests and examples can use it right away.
 ## Migrating from 0.5.x
 
 - New reserved words: `waitForIt`, `waitForAll`, `panic`, `attempt`, `onFail`,
-  `regardless`, `otherwise`, `keepGoing`, `bail`, `whenever`, `exists`,
+  `regardless`, `otherwise`, `keepGoing`, `bail`, `consider`, `exists`,
   `orElse`, `aint`, `nothing`, `missing`, `has`, `grab`, `share`, `make`.
   Rename variables that used them.
 - Type warnings now print. They were being swallowed before. `--no-typecheck`
