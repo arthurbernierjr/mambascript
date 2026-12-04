@@ -77,8 +77,8 @@ describe 'type checking', ->
 
   it 'does not report double bind for plain reassignment', ->
     expect(typed "if tok = scan 1\n  go tok\nif tok = scan 2\n  go tok").not.toThrow()
-    expect(typed "whenever k\n  when 'a'\n    if tok = scan 1 then go tok\n  when 'b'\n    if tok = scan 2 then go tok").not.toThrow()
-    expect(typed "whenever k\n  when 1\n    t = (e) -> e\n  when 2\n    t = (e) -> e").not.toThrow()
+    expect(typed "consider k\n  when 'a'\n    if tok = scan 1 then go tok\n  when 'b'\n    if tok = scan 2 then go tok").not.toThrow()
+    expect(typed "consider k\n  when 1\n    t = (e) -> e\n  when 2\n    t = (e) -> e").not.toThrow()
     return
 
   it 'still reports a conflicting re-declaration', ->

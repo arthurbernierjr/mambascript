@@ -271,10 +271,10 @@ if (!ready)
   wait();
 ```
 
-### `whenever` → `switch`, `when` → `case`, `otherwise` → `default`
+### `consider` → `switch`, `when` → `case`, `otherwise` → `default`
 
 ```coffee
-whenever n
+consider n
   when 1 then present 'one'
   when 2, 3 then present 'few'
   otherwise present 'many'
@@ -292,7 +292,7 @@ default:
   present('many');
 }
 ```
-`switch` and `else` are synonyms here. A `whenever` with no subject tests each
+`switch` and `else` are synonyms here. A `consider` with no subject tests each
 `when` as a boolean.
 
 ## Operators
@@ -428,7 +428,7 @@ fetchUser = async function (id) {
 ```
 
 Precedence is that of a unary operator: `(waitForIt p).name` and
-`waitForIt a + b` do what they say. Comprehensions, `whenever` and `attempt`
+`waitForIt a + b` do what they say. Comprehensions, `consider` and `attempt`
 used as values become awaited async IIFEs. A top-level `waitForIt` wraps the
 program in an immediately-invoked async function. `waitForIt` inside a
 `blueprint` constructor is a compile error.
@@ -770,5 +770,5 @@ Cannot be used as identifiers. Classic: `and also or is isnt not yes no on off
 of in unless until loop then when by do typeof thanos areYouA struct
 inheritsFrom forEvery blueprint implements super` plus JavaScript's own.
 New in 2.0: `waitForIt waitForAll panic attempt onFail regardless otherwise
-keepGoing bail whenever exists orElse aint nothing missing has grab share make`.
+keepGoing bail consider exists orElse aint nothing missing has grab share make`.
 Contextual (usable as a name elsewhere): `from`.

@@ -48,15 +48,15 @@ describe 'otherwise', ->
     expect(pick -1).toBe 'non-pos'
     expect(js "if a then b otherwise c").toMatch /else/
     return
-  it 'is the default in whenever/switch', ->
+  it 'is the default in consider/switch', ->
     name = (n) ->
-      whenever n
+      consider n
         when 1 then 'one'
         when 2 then 'two'
         otherwise 'many'
     expect(name 1).toBe 'one'
     expect(name 9).toBe 'many'
-    expect(js "whenever x\n  when 1 then a\n  otherwise b").toMatch /switch \(x\)/
+    expect(js "consider x\n  when 1 then a\n  otherwise b").toMatch /switch \(x\)/
     return
 
 describe 'keepGoing / bail', ->

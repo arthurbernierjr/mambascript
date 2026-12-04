@@ -1342,7 +1342,7 @@ ON = $("on" !identifierPart)
 OR = $("or" !identifierPart)
 OWN = $("own" !identifierPart)
 RETURN = $("return" !identifierPart)
-SWITCH = $(("switch" / "whenever") !identifierPart)
+SWITCH = $(("switch" / "consider") !identifierPart)
 THEN = $("then" !identifierPart)
 THIS = $("this" !identifierPart)
 THROW = $("throw" !identifierPart)
@@ -1384,11 +1384,11 @@ JSKeywords
 // NOTE: PEG ordered choice commits to the first alternative that matches, and
 // the trailing !identifierPart does not backtrack into the alternation. So a
 // word must come BEFORE any word that is a prefix of it ("orElse" before "or",
-// "onFail" before "on", "nothing" before "no"/"not", "whenever" before "when",
+// "onFail" before "on", "nothing" before "no"/"not",
 // "isnt" before "is").
 CSKeywords
   = ("waitForIt" / "waitForAll" / "panic" / "attempt" / "onFail" / "regardless" / "otherwise" / "keepGoing" / "bail" /
-  "whenever" / "exists" / "orElse" / "aint" / "nothing" / "missing" / "has" / "grab" / "share" / "make" /
+  "consider" / "exists" / "orElse" / "aint" / "nothing" / "missing" / "has" / "grab" / "share" / "make" /
   "undefined" / "then" / "unless" / "until" / "loop" / "off" / "by" / "when" / "thanos" / "areYouA" /
   "and" / "also" / "or" / "isnt" / "is" / "not" / "yes" / "no" / "on" / "of" / "struct"/ "inheritsFrom" / "forEvery" / "blueprint" ) !identifierPart
 
