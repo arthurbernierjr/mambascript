@@ -1,0 +1,42 @@
+# Loading the package installs the require hook; no register() call needed.
+# These run in a child node process because jest replaces Node's module loader.
+{spawnSync} = require 'child_process'
+fs = require 'fs'
+os = require 'os'
+path = require 'path'
+
+moduleJs = path.resolve __dirname, '..', '..', 'lib', 'module.js'
+
+runNode = (code, cwd) ->
+  r = spawnSync process.execPath, ['-e', code], {cwd, encoding: 'utf8'}
+  {status: r.status, out: r.stdout.trim(), err: r.stderr}
+
+describe 'automatic require hook', ->
+  dir = null
+  beforeAll ->
+    dir = fs.mkdtempSync path.join(os.tmpdir(), 'mamba-register-')
+    fs.writeFileSync path.join(dir, 'math.mamba'), "add = (a :: Number, b :: Number) -> a + b\nshare {add}\n"
+    fs.writeFileSync path.join(dir, 'app.mamba'), "grab {add} from './math'\nshare {total: add 2, 3}\n"
+    return
+
+  it 'loads a .mamba file after require("mambascript") alone', ->
+    r = runNode "require(#{JSON.stringify moduleJs}); console.log(require('./app.mamba').total)", dir
+    expect(r.err).toBe ''
+    expect(r.out).toBe '5'
+    return
+
+  it 'resolves grab/from between .mamba files through the hook', ->
+    r = runNode "require(#{JSON.stringify moduleJs}); console.log(typeof require('./math.mamba').add)", dir
+    expect(r.out).toBe 'function'
+    return
+
+  it 'still accepts the old register() call', ->
+    r = runNode "var M = require(#{JSON.stringify moduleJs}); M.register(); M.register(); console.log(require('./app.mamba').total)", dir
+    expect(r.status).toBe 0
+    expect(r.out).toBe '5'
+    return
+
+  it 'fails clearly without the package loaded', ->
+    r = runNode "require('./app.mamba')", dir
+    expect(r.status).not.toBe 0
+    return

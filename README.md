@@ -421,13 +421,18 @@ share Counter
 
 ## Using with Node and Jest
 
-Register the hook once and `require` `.mamba` files directly (type checking in
-warn mode, or whatever `MAMBA_TYPECHECK` says):
+Loading the package installs the `require` hook, so one `require` is all it
+takes before `.mamba` files load directly (type checking in warn mode, or
+whatever `MAMBA_TYPECHECK` says):
 
 ```coffee
-require('mambascript').register()     # or: require 'mambascript/register'
+require 'mambascript'
 app = require './app.mamba'
 ```
+
+From a JavaScript entry point that never mentions the package, use Node's
+preload flag instead: `node -r mambascript index.js`. The old
+`require('mambascript').register()` still works and is now a no-op.
 
 Jest needs one line in `package.json`:
 
@@ -482,6 +487,7 @@ Tests and examples can use it right away.
 - `present` is declared with a real `var`, and `complain` and `_` join it.
 - `--minify` is gone (no more esmangle); so are `coffeescript`, `lodash` and
   every other runtime dependency.
+- `register()` is no longer needed: loading the package installs the hook. Calling it still works.
 - Unchanged: `require('mambascript').register()`, `{MambaView} = require 'mambascript'`,
   `Decision = require 'mambascript/decision'`, `Decision(React).$`.
 

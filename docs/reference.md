@@ -715,7 +715,8 @@ share Counter
 | `Parser`, `Preprocessor`, `Compiler`, `Optimiser`, `Nodes` | | compiler internals |
 | `VERSION` | | `'2.0.0'` |
 
-Package entry points: `mambascript`, `mambascript/register`,
+Package entry points: `mambascript` (also installs the `.mamba` require hook
+on load), `mambascript/register` (the hook alone, for `node -r`),
 `mambascript/stdlib`, `mambascript/mambaview`, `mambascript/decision`,
 `mambascript/jest` (a jest transform).
 

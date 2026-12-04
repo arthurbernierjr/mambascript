@@ -32,6 +32,9 @@ dependencies**.
   as `var _ = require('mambascript/stdlib')`, also `MambaScript.stdlib` and the
   `mambascript/stdlib` entry. Added `_.cloneDeep` and `_.once`; `each`/`last`
   tolerate `null`.
+- **Automatic `require` hook**: loading the package (`require 'mambascript'`,
+  or `node -r mambascript`) registers the `.mamba` extension. `register()` is
+  kept as a harmless no-op for existing code.
 - **Entry points**: `mambascript/stdlib`, `mambascript/mambaview`,
   `mambascript/register`, `mambascript/jest` (jest transform);
   `MambaScript.BlackMamba` is an alias of `MambaView`.
