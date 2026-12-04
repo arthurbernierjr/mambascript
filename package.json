@@ -33,7 +33,8 @@
     "vendor:verify": "node scripts/vendor.js --verify",
     "compat": "node scripts/compat.js",
     "test": "jest",
-    "start": "./bin/mamba"
+    "start": "./bin/mamba",
+    "bench": "node scripts/bench.js"
   },
   "devDependencies": {
     "jest": "^29.7.0"
