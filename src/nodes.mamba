@@ -244,9 +244,17 @@ Nodes::clone = ->
   n[k] = v for own k, v of this
   n
 Nodes::instanceof = (ctors...) ->
-  # not a fold for efficiency's sake
-  superclasses = map @constructor.superclasses, (c) -> c::className
-  for ctor in ctors when ctor::className in [@className, superclasses...]
+  # The set of ancestor class names is fixed per class, so compute it once
+  # and keep it on the constructor. This is the hottest function in the
+  # compiler (every rule match goes through it), so no arrays are built here.
+  klass = @constructor
+  unless Object::hasOwnProperty.call klass, 'ancestry'
+    ancestry = {}
+    ancestry[@className] = yes
+    ancestry[c::className] = yes for c in klass.superclasses
+    klass.ancestry = ancestry
+  ancestry = klass.ancestry
+  for ctor in ctors when ancestry[ctor::className]
     return yes
   no
 Nodes::r = (@raw) -> this

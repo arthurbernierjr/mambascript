@@ -139,6 +139,11 @@ async function and run immediately.
 `bail if n > 10`. `panic 'no config'`. The words were picked to be remembered,
 not abbreviated.
 
+**Fast enough to not think about.** The compiler loads in about 20 ms and
+compiles its own 66 KB source in under a second, twice as fast as 0.5.5.
+Single files, scripts and test runs finish before `tsc` has loaded its
+standard library.
+
 **Types that warn, not nag.** Annotate what you want checked. Mistakes print a
 `file:line:col` message with a code frame and the build keeps going; pass
 `--strict` when you want them to fail. Leave annotations off and nothing
@@ -470,6 +475,7 @@ npm run check:sync       # lib/ matches compile(src/)
 npm run check:deps       # nothing requires a package outside Node's builtins
 npm run vendor:verify    # vendored trees match their recorded versions and patches
 npm run compat           # compile the sister projects with the current compiler
+npm run bench            # load time and compile throughput; `node scripts/bench.js lib lib.prev` compares two builds
 ```
 
 One rule: `src/*.mamba` is compiled by the compiler already in `lib/`, so new
