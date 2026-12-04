@@ -37,6 +37,7 @@ nodeData = [
   # constructor name, isStatement, construction parameters
   ['ArrayExpression'      , no , ['elements']]
   ['AssignmentExpression' , no , ['operator', 'left', 'right']]
+  ['AwaitExpression'      , no , ['argument']]
   ['BinaryExpression'     , no , ['operator', 'left', 'right']]
   ['BlockStatement'       , yes, ['body']]
   ['BreakStatement'       , yes, ['label']]
@@ -113,6 +114,8 @@ handlePrimitives MemberExpression, ['computed']
 handlePrimitives UnaryExpression, ['operator']
 handlePrimitives UpdateExpression, ['operator', 'prefix']
 handlePrimitives VariableDeclaration, ['kind']
+handlePrimitives FunctionDeclaration, ['async']
+handlePrimitives FunctionExpression, ['async']
 
 ## Nodes that contain list properties
 
@@ -136,6 +139,8 @@ handleLists VariableDeclaration, ['declarations']
 # statements to expressions so they may be ignored when doing auto-declaration
 
 FunctionDeclaration::generated = FunctionExpression::generated = false
+# `async` is set by the compiler's asyncify pass when a body contains `waitForIt`
+FunctionDeclaration::async = FunctionExpression::async = false
 FunctionDeclaration::g = FunctionExpression::g = ->
   @generated = yes
   this

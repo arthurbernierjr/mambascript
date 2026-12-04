@@ -8,12 +8,13 @@ COLOURS =
   blue: '\x1B[34m'
   magenta: '\x1B[35m'
   cyan: '\x1B[36m'
+  bold: '\x1B[1m'
 
 SUPPORTS_COLOUR =
   process?.stderr?.isTTY and not process.env.NODE_DISABLE_COLORS
 
-colourise = (colour, str) ->
-  if SUPPORTS_COLOUR then "#{COLOURS[colour]}#{str}\x1B[39m" else str
+@colourise = colourise = (colour, str) ->
+  if SUPPORTS_COLOUR then "#{COLOURS[colour]}#{str}#{if colour is 'bold' then '\x1B[22m' else '\x1B[39m'}" else str
 
 
 @numberLines = numberLines = (input, startLine = 1) ->
@@ -148,11 +149,14 @@ envEnrichments_ = (inScope = []) ->
 @debug = (flag, args...) ->
 
   util = require 'util'
-  {argv} = require('kofu-optimist')
-    .alias('d', 'debug')
+  # `--debug` or `-d` with an optional flag name: `--debug walker`
+  argv = process.argv
+  idx = Math.max argv.indexOf('--debug'), argv.indexOf('-d')
+  debugFlag = if idx is -1 then no else (argv[idx + 1] ? yes)
+  debugFlag = yes if debugFlag is yes or (typeof debugFlag is 'string' and debugFlag[0] is '-')
 
   if arguments.length > 1
-    if !argv.debug or flag is argv.debug
+    if debugFlag is yes or flag is debugFlag
       for i in args
         console.error "#{flag} ------- ["
         console.error util.inspect i, false, null, true

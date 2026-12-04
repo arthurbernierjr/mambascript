@@ -1,6 +1,6 @@
 {debug} = require './helpers'
 {clone, rewrite} = require './type-helpers'
-_ = require 'lodash'
+_ = require './underscore'
 
 ImplicitAny =
   implicit: true

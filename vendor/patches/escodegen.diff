@@ -1,0 +1,130 @@
+--- /tmp/claude-1000/-home-bigpoppacode-code-obelisk-mambascript/7f5132ec-ad75-4b99-bc70-74e96114ff99/scratchpad/vendor-src/npm/escodegen-0.0.28/escodegen.js	2013-10-03 07:24:08.000000000 -0400
++++ vendor/escodegen/escodegen.js	2026-12-03 23:12:08.462146372 -0500
+@@ -32,6 +32,11 @@
+ */
+ 
+ /*global exports:true, generateStatement:true, generateExpression:true, require:true, global:true*/
++/*
++ * Vendored into MambaScript from escodegen 0.0.28 (BSD-2-Clause, see LICENSE.BSD).
++ * In-house changes are listed in ../README.md and ../patches/escodegen.diff:
++ * relative requires, AwaitExpression + async function printing, esprima path removed.
++ */
+ (function () {
+     'use strict';
+ 
+@@ -61,13 +66,14 @@
+         FORMAT_MINIFY,
+         FORMAT_DEFAULTS;
+ 
+-    estraverse = require('estraverse');
++    estraverse = require('../estraverse/estraverse');
+ 
+     Syntax = {
+         AssignmentExpression: 'AssignmentExpression',
+         ArrayExpression: 'ArrayExpression',
+         ArrayPattern: 'ArrayPattern',
+         ArrowFunctionExpression: 'ArrowFunctionExpression',
++        AwaitExpression: 'AwaitExpression',
+         BlockStatement: 'BlockStatement',
+         BinaryExpression: 'BinaryExpression',
+         BreakStatement: 'BreakStatement',
+@@ -130,6 +136,7 @@
+         Additive: 11,
+         Multiplicative: 12,
+         Unary: 13,
++        Await: 13,
+         Postfix: 14,
+         Call: 15,
+         New: 16,
+@@ -1131,6 +1138,16 @@
+             result = parenthesize(result, Precedence.Unary, precedence);
+             break;
+ 
++        case Syntax.AwaitExpression:
++            // MambaScript: `waitForIt expr`. Same precedence as unary operators.
++            fragment = generateExpression(expr.argument, {
++                precedence: Precedence.Unary,
++                allowIn: true,
++                allowCall: true
++            });
++            result = parenthesize(join('await', fragment), Precedence.Await, precedence);
++            break;
++
+         case Syntax.YieldExpression:
+             if (expr.delegate) {
+                 result = 'yield*';
+@@ -1180,7 +1197,8 @@
+             break;
+ 
+         case Syntax.FunctionExpression:
+-            result = 'function';
++            // MambaScript: async functions (set by the compiler's asyncify pass)
++            result = expr.async ? 'async function' : 'function';
+ 
+             if (expr.id) {
+                 result = [result, noEmptySpace(),
+@@ -1247,6 +1265,9 @@
+                     });
+                 } else if (expr.method) {
+                     result = [];
++                    if (expr.value.async) {
++                        result.push('async ');
++                    }
+                     if (expr.value.generator) {
+                         result.push('*');
+                     }
+@@ -1598,7 +1619,8 @@
+             // 12.4 '{', 'function' is not allowed in this position.
+             // wrap expression with parentheses
+             fragment = toSourceNode(result).toString();
+-            if (fragment.charAt(0) === '{' || (fragment.slice(0, 8) === 'function' && ' ('.indexOf(fragment.charAt(8)) >= 0) || (directive && directiveContext && stmt.expression.type === Syntax.Literal && typeof stmt.expression.value === 'string')) {
++            // MambaScript: 'async function' is not allowed in this position either
++            if (fragment.charAt(0) === '{' || (fragment.slice(0, 8) === 'function' && ' ('.indexOf(fragment.charAt(8)) >= 0) || (fragment.slice(0, 14) === 'async function' && ' ('.indexOf(fragment.charAt(14)) >= 0) || (directive && directiveContext && stmt.expression.type === Syntax.Literal && typeof stmt.expression.value === 'string')) {
+                 result = ['(', result, ')' + semicolon];
+             } else {
+                 result.push(semicolon);
+@@ -1892,7 +1914,7 @@
+             break;
+ 
+         case Syntax.FunctionDeclaration:
+-            result = [(stmt.generator && !extra.moz.starlessGenerator ? 'function* ' : 'function '),
++            result = [(stmt.async ? 'async ' : '') + (stmt.generator && !extra.moz.starlessGenerator ? 'function* ' : 'function '),
+                       generateIdentifier(stmt.id),
+                       generateFunctionBody(stmt)];
+             break;
+@@ -2002,7 +2024,8 @@
+         semicolons = options.format.semicolons;
+         safeConcatenation = options.format.safeConcatenation;
+         directive = options.directive;
+-        parse = json ? null : options.parse;
++        // MambaScript: the esprima-based `options.parse` re-parsing path is removed (zero dependencies).
++        parse = null;
+         sourceMap = options.sourceMap;
+         extra = options;
+ 
+@@ -2010,7 +2033,7 @@
+             if (!exports.browser) {
+                 // We assume environment is node.js
+                 // And prevent from including source-map by browserify
+-                SourceNode = require('source-map').SourceNode;
++                SourceNode = require('../source-map/lib/source-map').SourceNode;
+             } else {
+                 SourceNode = global.sourceMap.SourceNode;
+             }
+@@ -2049,6 +2072,7 @@
+         case Syntax.AssignmentExpression:
+         case Syntax.ArrayExpression:
+         case Syntax.ArrayPattern:
++        case Syntax.AwaitExpression:
+         case Syntax.BinaryExpression:
+         case Syntax.CallExpression:
+         case Syntax.ConditionalExpression:
+@@ -2109,7 +2133,7 @@
+ 
+     FORMAT_DEFAULTS = getDefaultOptions().format;
+ 
+-    exports.version = require('./package.json').version;
++    exports.version = '0.0.28-mambascript';
+     exports.generate = generate;
+     exports.attachComments = estraverse.attachComments;
+     exports.browser = false;

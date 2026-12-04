@@ -16,13 +16,10 @@
 # Baseline setup
 # --------------
 
-# Establish the root object, `window` in the browser, or `global` on the server.
-root = this
-
-
-# Save the previous value of the `_` variable.
-previousUnderscore = root._
-
+# MambaScript 2.0: this file is the standard library. It is a plain CommonJS
+# module (no globals); the compiler makes it available as `_` automatically
+# (see `builtinGlobals` in compiler.mamba) and it is also reachable as
+# `require('mambascript/stdlib')` or `grab _ from 'mambascript/stdlib'`.
 
 # Establish the object that gets thrown to break out of a loop iteration.
 # `StopIteration` is SOP on Mozilla.
@@ -72,14 +69,9 @@ _ = (obj) -> new wrapper(obj)
 # FIX Export Underscore to global scope.
 # FIX root._ = _
 
-# Export the Underscore object for **CommonJS**, with
-# backwards-compatibility for the old `require()` API.
-# If we're not in CommonJS, add `_` to the global object.
-if typeof module isnt 'undefined' and module.exports
-  module.exports = _
-  _._ = _
-else
-  root._ = _
+# Export the Underscore object for **CommonJS**.
+module.exports = _
+_._ = _
 
 
 # FIX Export and isNaN has been changed.
@@ -93,6 +85,7 @@ _.VERSION = '1.1.0.FIX'
 # The cornerstone, an **each** implementation.
 # Handles objects implementing **forEach**, arrays, and raw objects.
 _.each = (obj, iterator, context) ->
+  return obj unless obj?
   try
     if nativeForEach and obj.forEach is nativeForEach
       obj.forEach iterator, context
@@ -235,6 +228,60 @@ _.sortBy = (obj, iterator, context) ->
   )), 'value')
 
 
+# A criterion may be a function or a property name.
+lookupIterator = (value) ->
+  if _.isFunction value then value else (obj) -> obj[value]
+
+# Group values by the result of the iterator (or by a property name).
+_.groupBy = (obj, iterator, context) ->
+  result = {}
+  iterator = lookupIterator iterator
+  _.each obj, (value, index) ->
+    key = iterator.call context, value, index, obj
+    (result[key] ?= []).push value
+  result
+
+# Index values by a unique key.
+_.indexBy = (obj, iterator, context) ->
+  result = {}
+  iterator = lookupIterator iterator
+  _.each obj, (value, index) ->
+    result[iterator.call context, value, index, obj] = value
+  result
+
+# Count values per group.
+_.countBy = (obj, iterator, context) ->
+  result = {}
+  iterator = lookupIterator iterator
+  _.each obj, (value, index) ->
+    key = iterator.call context, value, index, obj
+    result[key] = (result[key] or 0) + 1
+  result
+
+# Everything but the last n entries of an array.
+_.initial = (array, n) ->
+  array[0...(array.length - (n ? 1))]
+
+# The union of all passed-in arrays: unique items, in order.
+_.union = -> _.uniq _.flatten Array::slice.call(arguments)
+
+# Items of the first array that are not in any of the others.
+_.difference = (array) ->
+  rest = _.flatten Array::slice.call(arguments, 1)
+  _.filter array, (value) -> not _.include rest, value
+
+# Fill in undefined properties of obj with values from the defaults objects.
+_.defaults = (obj) ->
+  for source in Array::slice.call(arguments, 1)
+    obj[key] = val for key, val of source when obj[key] is undefined
+  obj
+
+# Returns a function that runs only after being called n times.
+_.after = (times, func) ->
+  return func() if times <= 0
+  -> func.apply(this, arguments) if --times < 1
+
+
 # Use a comparator function to figure out at what index an object should
 # be inserted so as to maintain order. Uses binary search.
 _.sortedIndex = (array, obj, iterator) ->
@@ -279,7 +326,7 @@ _.rest = (array, index, guard) ->
 
 
 # Get the last element of an array.
-_.last = (array) -> array[array.length - 1]
+_.last = (array) -> array?[array.length - 1]
 
 
 # Trim out all falsy values from an array.
@@ -288,10 +335,10 @@ _.compact = (array) -> item for item in array when item
 
 # Return a completely flattened version of an array.
 _.flatten = (array) ->
-  _.reduce array, (memo, value) ->
+  _.reduce array, ((memo, value) ->
     return memo.concat(_.flatten(value)) if _.isArray value
     memo.push value
-    [memo, []]
+    memo), []
 
 
 # Return a version of the array that does not contain the specified value(s).
@@ -352,20 +399,17 @@ _.lastIndexOf = (array, item) ->
 # Generate an integer Array containing an arithmetic progression. A port of
 # [the native Python **range** function](http://docs.python.org/library/functions.html#range).
 _.range = (start, stop, step) ->
-  a         = arguments
-  solo      = a.length <= 1
-  i = start = if solo then 0 else a[0]
-  stop      = if solo then a[0] else a[1]
-  step      = a[2] or 1
-  len       = Math.ceil((stop - start) / step)
-  return []   if len <= 0
-  range     = new Array len
-  idx       = 0
-  loop
-    return range if (if step > 0 then i - stop else stop - i) >= 0
-    range[idx] = i
-    idx++
-    i+= step
+  if arguments.length <= 1
+    stop = start or 0
+    start = 0
+  step ?= 1
+  len = Math.max Math.ceil((stop - start) / step), 0
+  range = new Array len
+  idx = 0
+  while idx < len
+    range[idx++] = start
+    start += step
+  range
 
 
 # Function Functions
@@ -375,7 +419,7 @@ _.range = (start, stop, step) ->
 # optionally). Binding with arguments is also known as **curry**.
 _.bind = (func, obj) ->
   args = _.rest arguments, 2
-  -> func.apply obj or root, args.concat arguments
+  -> func.apply obj ? null, args.concat Array::slice.call(arguments)
 
 
 # Bind all of an object's methods to that object. Useful for ensuring that
@@ -394,6 +438,16 @@ _.delay = (func, wait) ->
 
 
 # Memoize an expensive function by storing its results.
+# Returns a function that will be executed at most one time, no matter how
+# often you call it. Useful for lazy initialization.
+_.once = (func) ->
+  ran = false
+  memo = null
+  ->
+    return memo if ran
+    ran = true
+    memo = func.apply this, arguments
+
 _.memoize = (func, hasher) ->
   memo = {}
   hasher or= _.identity
@@ -457,6 +511,30 @@ _.extend = (obj) ->
 _.clone = (obj) ->
   return obj.slice 0 if _.isArray obj
   _.extend {}, obj
+
+
+# Create a deep copy of plain objects and arrays (Dates and RegExps are
+# copied, functions and other objects are shared). Cycles are preserved.
+_.cloneDeep = (obj, seen) ->
+  return obj if not obj? or typeof obj isnt 'object'
+  seen ?= []
+  for pair in seen when pair[0] is obj
+    return pair[1]
+  if _.isArray obj
+    copy = []
+    seen.push [obj, copy]
+    copy.push _.cloneDeep(item, seen) for item in obj
+    return copy
+  return new Date(obj.getTime()) if obj instanceof Date
+  return new RegExp(obj.source, obj.toString().match(/[gimsuy]*$/)[0]) if obj instanceof RegExp
+  # class instances are cloned too (own properties, same prototype), like lodash;
+  # the type checker relies on this for annotation nodes
+  proto = Object.getPrototypeOf obj
+  copy = if proto is Object.prototype or proto is null then {} else Object.create proto
+  seen.push [obj, copy]
+  for own key, val of obj
+    copy[key] = _.cloneDeep val, seen
+  copy
 
 
 # Invokes interceptor with the obj, and then returns obj.
@@ -568,11 +646,8 @@ _.isUndefined = (obj) -> typeof obj is 'undefined'
 # Utility Functions
 # -----------------
 
-# Run Underscore.js in noConflict mode, returning the `_` variable to its
-# previous owner. Returns a reference to the Underscore object.
-_.noConflict = ->
-  root._ = previousUnderscore
-  this
+# `noConflict` is kept for API compatibility; there is no global `_` to restore.
+_.noConflict = -> this
 
 
 # Keep the identity function around for default iterators.
@@ -618,19 +693,18 @@ _.templateSettings = {
 _.template = (str, data) ->
   c = _.templateSettings
   endMatch = new RegExp("'(?=[^"+c.end.substr(0, 1)+"]*"+escapeRegExp(c.end)+")","g")
-  fn = new Function 'obj',
-  'var p=[],print=function(){p.push.apply(p,arguments);};'
-  + 'with(obj||{}){p.push(\''
-  + str.replace(/\r/g, '\\r')
-       .replace(/\n/g, '\\n')
-       .replace(/\t/g, '\\t')
-       .replace(endMatch,"✄")
-       .split("'").join("\\'")
-       .split("✄").join("'")
-       .replace(c.interpolate, "',$1,'")
-       .split(c.start).join("');")
-       .split(c.end).join("p.push('")
-  + "');}return p.join('');"
+  body = str.replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n')
+    .replace(/\t/g, '\\t')
+    .replace(endMatch, "✄")
+    .split("'").join("\\'")
+    .split("✄").join("'")
+    .replace(c.interpolate, "',$1,'")
+    .split(c.start).join("');")
+    .split(c.end).join("p.push('")
+  prefix = 'var p=[],print=function(){p.push.apply(p,arguments);};with(obj||{}){p.push(\''
+  suffix = "');}return p.join('');"
+  fn = new Function 'obj', prefix + body + suffix
   if data then fn(data) else fn
 
 
@@ -638,6 +712,7 @@ _.template = (str, data) ->
 # -------
 
 _.forEach  = _.each
+_.find     = _.detect
 _.foldl    = _.inject = _.reduce
 _.foldr    = _.reduceRight
 _.select   = _.filter

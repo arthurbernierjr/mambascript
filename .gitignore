@@ -1,7 +1,10 @@
 dist
 lib/bootstrap
+lib.stage*/
+lib.prev/
 coffee-script-redux-*.tgz
-node_modules
+node_modules/
+coverage/
 build
 scratch.*
 check

@@ -11,9 +11,11 @@ If 'compare' is zero, continue at [end] Add 'count' to 'total'
 Add 1 to 'count' Continue at [loop] [end]
 Output 'total'
 ###
-#`import 'stringParser' from 'arthur-pavlos-string-reversal' `
-stringParser = require 'arthur-pavlos-string-reversal'
-# {charlie} = require 'b'
+# `grab` is how you require things. `_` (the standard library) needs no grab.
+grab path from 'path'
+reverseWords = (s) -> s.split(' ').reverse().join(' ')
+present reverseWords 'mamba loves readable code'
+present path.basename __filename
 
 theBait   = 1000
 theSwitch = 0

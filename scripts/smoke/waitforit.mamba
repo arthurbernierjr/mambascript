@@ -1,0 +1,13 @@
+# Smoke test for 2.0 syntax: waitForIt (await with implicit async).
+# Only run once the compiler's grammar knows `waitForIt` (see scripts/build.js).
+fetchNumber = (n) -> Promise.resolve n * 2
+
+double = (n) -> waitForIt fetchNumber n
+
+main = ->
+  a = waitForIt double 21
+  b = waitForAll [fetchNumber(1), fetchNumber(2)]
+  present 'answer', a
+  throw new Error 'smoke: waitForIt' unless a is 42 also b.join(',') is '2,4'
+
+main().then -> present 'waitForIt ok'

@@ -1,4 +1,4 @@
-_ = require 'lodash'
+_ = require './underscore'
 {Scope, ClassScope, FunctionScope }    = require './type-scope'
 
 rewriteType = (scope, node, from, to) ->
@@ -94,6 +94,12 @@ resolveType = (scope, node) ->
       if node.nodeType is 'identifier' # TODO: consider nested type arguments
         return node
       throw 'Type: '+ util.inspect(node.identifier.typeRef) + ' is not defined'
+    # `T[]` / `T?` resolve through the registered type T; keep the array and
+    # nullable flags of the reference itself (e.g. a generic `U[]` rewritten to String)
+    if ret isnt node and ret.identifier? and (node.identifier?.isArray or node.identifier?.nullable)
+      ret = _.cloneDeep ret
+      ret.identifier.isArray = true if node.identifier.isArray
+      ret.identifier.nullable = true if node.identifier.nullable
     ret
   else if node.nodeType is 'primitiveIdentifier'
     node

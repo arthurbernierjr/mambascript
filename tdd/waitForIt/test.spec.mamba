@@ -1,0 +1,90 @@
+# waitForIt / waitForAll: await with implicit async functions.
+MambaScript = require '../../lib/module'
+js = (src) -> MambaScript.cs2js src, {bare: yes, typeCheck: 'off', optimise: no}
+
+describe 'waitForIt', ->
+  it 'awaits inside a thin arrow function', ->
+    f = -> waitForIt Promise.resolve 3
+    expect(waitForIt f()).toBe 3
+    return
+
+  it 'awaits inside a fat arrow function', ->
+    obj = {n: 4, get: => waitForIt Promise.resolve @n}
+    g = => waitForIt Promise.resolve 5
+    expect(waitForIt g()).toBe 5
+    return
+
+  it 'works in blueprint methods', ->
+    blueprint Fetcher
+      constructor: (@value) ->
+      fetch: -> waitForIt Promise.resolve @value
+      twice: ->
+        a = waitForIt @fetch()
+        b = waitForIt @fetch()
+        a + b
+    expect(waitForIt (new Fetcher 21).twice()).toBe 42
+    return
+
+  it 'awaits inside comprehensions', ->
+    f = ->
+      rs = (waitForIt Promise.resolve x * 2 for x in [1, 2, 3])
+      rs
+    expect(waitForIt f()).toEqual [2, 4, 6]
+    return
+
+  it 'waitForAll awaits Promise.all', ->
+    f = -> waitForAll [Promise.resolve(1), Promise.resolve(2)]
+    expect(waitForIt f()).toEqual [1, 2]
+    return
+
+  it 'rejections become exceptions', ->
+    f = ->
+      attempt
+        waitForIt Promise.reject new Error 'nope'
+        'not here'
+      onFail e
+        "caught #{e.message}"
+    expect(waitForIt f()).toBe 'caught nope'
+    return
+
+describe 'waitForIt compiled output', ->
+  it 'marks the enclosing function async', ->
+    out = js "f = -> waitForIt g()"
+    expect(out).toMatch /async function/
+    expect(out).toMatch /await g\(\)/
+    return
+
+  it 'does not mark unrelated functions async', ->
+    out = js "f = -> waitForIt g()\nh = -> 1"
+    expect(out.match(/async function/g).length).toBe 1
+    return
+
+  it 'compiles implicit call arguments', ->
+    expect(js "f = -> present waitForIt fetchThing()").toMatch /present\(await fetchThing\(\)\)/
+    return
+
+  it 'compiles assignment and return', ->
+    out = js "f = ->\n  x = waitForIt g()\n  return waitForIt h x"
+    expect(out).toMatch /x = await g\(\)/
+    expect(out).toMatch /return await h\(x\)/
+    return
+
+  it 'wraps top-level waitForIt in an async IIFE', ->
+    out = js "x = waitForIt g()\npresent x"
+    expect(out).toMatch /async function/
+    expect(out).toMatch /\.call\(this\)/
+    return
+
+  it 'parenthesises correctly', ->
+    expect(js "f = -> (waitForIt p).name").toMatch /\(await p\)\.name/
+    expect(js "f = -> waitForIt a + b").toMatch /await a \+ b/
+    expect(js "f = -> make Thing waitForIt cfg()").toMatch /new Thing\(await cfg\(\)\)/
+    return
+
+  it 'rejects waitForIt in a blueprint constructor', ->
+    expect(-> js "blueprint A\n  constructor: -> waitForIt x()").toThrow /constructor/
+    return
+
+  it 'waitForAll compiles to Promise.all', ->
+    expect(js "f = -> waitForAll [a, b]").toMatch /await Promise\.all\(\[/
+    return

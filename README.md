@@ -1,332 +1,461 @@
 ![MambaScript](https://user-images.githubusercontent.com/38284764/95914203-5f86c500-0d73-11eb-9e58-0ce19999ce13.png)
----
-## Getting Started
 
-Install and run!
+# MambaScript
 
-```
-$ npm install -g mambacript
-$ mamba -c foo.mamba # compile
-$ mamba foo.mamba # execute
-$ mamba # repl
-$ start-mambascript #start a new mambascript project
-```
+**Typed, sentence-like JavaScript. Zero dependencies.**
 
-### Extensions you should know about MambaScript
+MambaScript is a compile-to-JavaScript language with CoffeeScript's indentation
+and a vocabulary chosen so that code reads out loud: `blueprint`, `forEvery`,
+`also`, `thanos`, `waitForIt`, `attempt … onFail … regardless`. Optional type
+annotations are checked at compile time and *warn* rather than nag. The compiler,
+its JavaScript printer, source maps, a standard library (`_`), an HTML template
+engine (MambaView) and a React element builder (Decision) all ship in one
+package with no runtime dependencies.
 
-- `.mamba` are compiled by mambascript compiler.
+```coffee
+grab {readFile} from 'fs/promises'
 
-# Why work on an old project.
+blueprint Greeter
+  name :: String
+  constructor: (name :: String) ->
+    @name = name
 
-This project is amazing, period. Everything here is exactly what I needed to be added to KOFUJS project in order for it to run the way I want it to run, without having to move over to the clunky TypeScript syntax that I would rather avoid.
+  greet: ->
+    template = waitForIt readFile 'hello.txt', 'utf8'
+    attempt
+      template.replace '{name}', @name
+    onFail err
+      complain err.message
+      "Hello, #{@name}"
 
-## Fixes made
+g = make Greeter 'Art'
+present waitForIt g.greet()
 
-1. Fixed Bug Causing REPL Not to Function
-1. Updated CoffeeScript to stable version 2.5+ with JSX support
-1. Added .mamba file type
-
-## Updates Coming
-
-1. Documentation on Usage with KOFUJS
-1. Updates to Create MambaJS App
-1. Make This Mambascript fork the default syntax for KOFUJS
-
-## Current Tasks
-
-1. Discover Additional Bugs
-1. Make Production Ready
-
-<hr/>
-
-```iced
-	# Concatenate string
-	present '-------Concatenate string--------'
-	present 'Concatenate -->',  'con' + 'cat' + 'en' + 'ate'
-
-	# typeof operator
-	present '-------TYPEOF operator--------'
-	present 'Typeof Operator -->', typeof 'arthur'
-
-	# isnt
-	present '-------ISNT instead of !== --------'
-	present 'ISNT -->' , 'Love' isnt 'Hate'
-
-	# and , && , also
-	present '------- also --------'
-	present 'ALSO -->', 5 > 3 also 6 > 5
-
-	# or, ||
-	present '------- or --------'
-	present 'OR -->', true or false
-
-	# not
-	present '-------NOT--------'
-	present not true
-
-	# is  and Booleans
-	present '------- is  and Booleans --------'
-	present 'Truthy Booleans true, on, yes'
-	present 'Falsey Booleans false, off, no'
-	present true is on
-	present true is yes
-	present false is off
-	present false is no
-
-
-	# Types
-
-	obj =  {
-		"MambaScript":	"JavaScript"
-		"is": "==="
-		"isnt":	"!=="
-		"not":	"!"
-		"also":	"&&"
-		"or":	"||"
-		"true yes on":	"true"
-		"false no off":	"false"
-		"@ this": 	"this"
-		"of": "in"
-		"in": "no JS Equivalent"
-	}
-
-	keys :: String[] = Object.keys obj
-
-	forEvery key in keys then present "[#{key}] in MambaScript is equivalent to [#{obj[key]}] in JavaScript" unless key is 'MambaScript'
-
-	# Strings
-
-	myString :: String = 'arthur'
-
-	present myString.split('').reverse().join('')
-	present typeof myString
-
-	# Numbers
-
-	myNumber :: Number = 5
-
-	present 'myNumber is', myNumber
-	present myNumber * 2
-	present myNumber ** 2
-	present myNumber % 3
-	present myNumber / 2
-
-
-	# Booleans
-	myBoolean :: Boolean = yes
-	present 'myBoolean is', myBoolean
-
-	# Objects
-	myObj =
-		name: 'arthur'
-		age: 32
-		lights: on
-		hair: true
-
-	present myObj
-	# Arrays
-	numArr :: Int[] = [1,2,3]
-	stringArr :: String[] = ['a', 'b', 'c']
-	otherArr :: Any[] = [1, 'a']
-	present otherArr
-
-	# Loops & Control Flow
-
-	forEvery number in [0..12] by 2 then present number
-
-	forEvery number in [0..10]
-		do (number) ->
-			present number * 3
-
-	# eat is a function that accepts a string and returns nothing
-	eat :: String -> () = (food :: String ) ->
-		present "yum #{food.toUpperCase()} !!!"
-
-	eat food forEvery food in ['toast', 'cheese', 'wine']
-
-	eat food forEvery food in  ['toast', 'cheese', 'wine'] when food isnt 'cheese'
-	# Blueprints
-
-	blueprint Human
-		name :: String
-		age :: Int
-		constructor: (age :: Int, name :: String) ->
-			@name = name
-			@age = age
-
-	blueprint SuperHero inheritsFrom Human
-		name :: String
-		age :: Int
-		powers :: String[]
-
-		constructor: (name :: String, age :: Int, powers...) ->
-			super name, age
-			@powers = powers
-
-	bigArt = new SuperHero 'Big Art', 33, 'flight', 'super strength'
-
-	present bigArt
-
-	# Functions
-
-	# Structs
-
-	# Generics
-
+share {Greeter}
 ```
 
-MambaScript Is Forked and Built On Top Of TypedCoffeeScript a Fork of CofffeScriptRedux
-==================================
+## Install
 
-[Typed Coffee Script Details](https://github.com/mizchi/TypedCoffeeScript)
-[CoffeScript Redux Details and Contributors](https://github.com/michaelficarra/CoffeeScriptRedux/wiki/Roadmap)
+```
+npm install -g mambascript     # Node 18 or newer, nothing else
+mamba hello.mamba              # run a file
+mamba -c src/*.mamba -o lib    # compile
+mamba init my-app              # start a project
+mamba                          # REPL
+```
 
-CoffeeScript with Types.
+Inside a project, `npm install mambascript` and either compile ahead of time or
+register the `require` hook (see [Using with Node and Jest](#using-with-node-and-jest)).
 
-This repository is heavily under development and unstable. See below milestone.
+## 60-second tour
 
-## Concepts
+The program above compiles to this JavaScript (header comment stripped):
 
-* Structual Subtyping
-* Superset of CoffeeScript
-* Easy to replace coffee (pass unannotated coffee)
-* Pessimistic type interfaces
+```js
+var g, Greeter, readFile;
+var present = console.log, complain = console.warn;
+readFile = require('fs/promises').readFile;
+Greeter = function () {
+  function Greeter(name) {
+    this.name = name;
+  }
+  Greeter.prototype.greet = async function () {
+    var err, template;
+    template = await readFile('hello.txt', 'utf8');
+    try {
+      return template.replace('{name}', this.name);
+    } catch (e$) {
+      err = e$;
+      complain(err.message);
+      return 'Hello, ' + this.name;
+    }
+  };
+  return Greeter;
+}();
+g = new Greeter('Art');
+present(await g.greet());
+module.exports.Greeter = Greeter;
+```
 
-## What is pessimistic type interface?
+What happened:
 
-To pass dynamic type system, TypedCoffeeScript expects symbol to `implicit` node by default. If compiler compares implicit node type and implicit node type and fails, it recover to `implicit` `Any` automatically.
+- `grab {readFile} from 'fs/promises'` is a `require`.
+- `blueprint` is a class; `make Greeter 'Art'` is `new Greeter('Art')`.
+- `greet` uses `waitForIt`, so it became an `async function` by itself.
+- `attempt` / `onFail` is `try` / `catch`; `complain` is `console.warn`,
+  `present` is `console.log`, both declared for you.
+- `share {Greeter}` exports it.
+- `name :: String` is a type annotation. Hand `make Greeter 42` to the compiler
+  and it tells you, with a code frame, that `Int` is not a `String`.
 
-## Examples
+Because the file awaits at the top level too, the whole program is wrapped in an
+async function and run immediately.
 
-### Assigment with type
+## Why MambaScript
+
+**It reads like a sentence.** `if user exists then welcome user otherwise signUp()`.
+`bail if n > 10`. `panic 'no config'`. The words were picked to be remembered,
+not abbreviated.
+
+**Types that warn, not nag.** Annotate what you want checked. Mistakes print a
+`file:line:col` message with a code frame and the build keeps going; pass
+`--strict` when you want them to fail. Leave annotations off and nothing
+changes.
+
+**Batteries included.** `_` (the whole of Underscore, ported to MambaScript) is
+there whenever you use it. MambaView renders HTML from nested tag functions.
+Decision builds React elements without JSX. All of it in a package with zero
+runtime dependencies.
+
+## Keywords
+
+Every MambaScript word and the JavaScript it becomes. The full list with
+compiled output for each is in [docs/reference.md](docs/reference.md).
+
+### Classic
+
+| MambaScript | JavaScript | Example |
+|---|---|---|
+| `blueprint` | `class` | `blueprint Human` |
+| `inheritsFrom` | `extends` | `blueprint Hero inheritsFrom Human` |
+| `implements` | structural type check | `blueprint Box implements Size` |
+| `struct` | type declaration (no output) | `struct Point` |
+| `module` | namespace | `module App.Models` |
+| `super` | parent call | `super name` |
+| `@` | `this` | `@name = name` |
+| `forEvery … in` | `for` over an array | `forEvery n in nums` |
+| `forEvery … of` | `for … in` over keys | `forEvery k, v of obj` |
+| `by` | loop step | `forEvery n in [0..10] by 2` |
+| `when` | `case` in a switch, filter in a loop | `when 1 then …` |
+| `then` | one-line body | `if ok then go()` |
+| `unless` | `if (!…)` | `unless ready then wait()` |
+| `until` | `while (!…)` | `until done` |
+| `loop` | `while (true)` | `loop` |
+| `do` | call immediately | `do (n) -> …` |
+| `also`, `and` | `&&` | `a also b` |
+| `or` | `\|\|` | `a or b` |
+| `is` / `isnt` | `===` / `!==` | `a is b` |
+| `not` | `!` | `not done` |
+| `areYouA` | `instanceof` | `dog areYouA Animal` |
+| `thanos` | `delete` | `thanos obj.key` |
+| `typeof` | `typeof` | `typeof value` |
+| `yes` / `on` | `true` | `lights = on` |
+| `no` / `off` | `false` | `lights = off` |
+| `of` | `in` (key membership) | `'name' of obj` |
+| `in` | array membership | `2 in [1, 2, 3]` |
+| `x?` | exists | `if user?` |
+| `a?.b` | soak | `user?.profile?.name` |
+| `a ?= b` | assign if null | `options ?= {}` |
+
+### New in 2.0
+
+| MambaScript | JavaScript | Example |
+|---|---|---|
+| `waitForIt` | `await` (function becomes `async`) | `res = waitForIt fetch url` |
+| `waitForAll` | `await Promise.all` | `waitForAll [a(), b()]` |
+| `panic` | `throw new Error` / rethrow | `panic 'boom'`, `panic err` |
+| `attempt` / `onFail` / `regardless` | `try` / `catch` / `finally` | see tour |
+| `present` | `console.log` | `present 'hi'` |
+| `complain` | `console.warn` | `complain 'careful'` |
+| `otherwise` | `else`, `default:` | `if a then b otherwise c` |
+| `whenever` | `switch` | `whenever n` |
+| `keepGoing` | `continue` | `keepGoing if n % 2 is 0` |
+| `bail` | `break` | `bail if n > 10` |
+| `x exists` | `x?` | `if token exists` |
+| `a orElse b` | `a ? b` (existential default) | `name = input orElse 'anon'` |
+| `aint` | `!==` | `mood aint 'good'` |
+| `nothing` | `null` | `a = nothing` |
+| `missing` | `undefined` | `b = missing` |
+| `obj has 'k'` | `'k' in obj` | `if config has 'port'` |
+| `grab x from 'm'` | `x = require('m')` | `grab {readFile} from 'fs'` |
+| `grab 'm'` | `require('m')` | `grab 'dotenv/config'` |
+| `share X` | `module.exports = X` | `share Server` |
+| `share {a, b}` | `module.exports.a = a; …` | `share {add, sub}` |
+| `make` | `new` | `make Human 'Art', 33` |
+
+All the 2.0 words are reserved: you cannot name a variable `share` or `make`.
+`from` is only a keyword after `grab`.
+
+## Types
 
 ```coffee
 n :: Int = 3
-```
+x :: Number? = null                       # nullable
+list :: Int[] = [1, 2, 3]                 # typed array
+add :: (Int, Int) -> Int = (a, b) -> a + b
+mul :: Int * Int -> Int = (a, b) -> a * b # same thing, other spelling
+map<T, U> :: T[] * (T -> U) -> U[]        # generics
+map = (xs, f) -> (f x for x in xs)
 
-### Pre defined symbol
-
-```coffee
-x :: Number
-x = 3.14
-```
-
-### Nullable
-
-```coffee
-x :: Number?
-x = 3.14
-x = null
-```
-
-### Typed Array
-
-```coffee
-list :: Int[] = [1..10]
-listWithNull :: Int?[] = [1, null, 3]
-```
-
-In `v0.10`, imperfect to struct.
-
-### Struct
-
-```coffee
 struct Point
-  @name :: String
   x :: Number
   y :: Number
-p :: Point = {x: 3, y: 3}
-name :: String = Point.name
+p :: Point = {x: 1, y: 2}
 
-struct Point3d implements Point
-  z :: Number
+blueprint Entity inheritsFrom Base implements Point
+  x :: Number
+  y :: Number
 ```
 
-### Module
+Built-in types: `Any`, `String`, `Int`, `Float`, `Number`, `Boolean`, `Null`,
+`Undefined`, `Void`. Anything you do not annotate is `Any` and is never
+complained about.
 
-TypedCoffeeScript has module system like TypeScript
+When something does not line up:
+
+```
+$ mamba -c app.mamba
+app.mamba:1:1 TypeError required:
+Int
+assignee:
+String
+1 : age :: Int = 'thirty'
+^ : ^
+```
+
+| Mode | How | What happens |
+|---|---|---|
+| warn (default) | nothing to do | message on stderr, compile continues |
+| error | `--strict`, `typeCheck: 'error'`, `MAMBA_TYPECHECK=error` | compile fails, exit 1 |
+| off | `--no-typecheck`, `typeCheck: 'off'`, `MAMBA_TYPECHECK=off` | checker skipped |
+
+The annotation syntax needs spaces: `a :: B` is a type, `a::b` is prototype
+access.
+
+## Async
+
+`waitForIt` is `await`. There is no `async` keyword: any function whose own body
+contains `waitForIt` (or `waitForAll`) is emitted as `async function`.
 
 ```coffee
-module A.B
-	class @C
-		a :: Int
-abc :: A.B.C = new A.B.C
+fetchUser = (id) ->
+  res = waitForIt fetch "/users/#{id}"
+  waitForIt res.json()
+
+both = -> waitForAll [fetchUser(1), fetchUser(2)]
 ```
 
-### Typed Function
+```js
+fetchUser = async function (id) {
+  var res;
+  res = await fetch('/users/' + id);
+  return await res.json();
+};
+both = async function () {
+  return await Promise.all([fetchUser(1), fetchUser(2)]);
+};
+```
+
+Comprehensions and `whenever`/`attempt` used as values work too. A `waitForIt`
+at the top level of a file wraps the program in an async function that runs
+immediately. The one place it is refused is a `blueprint` constructor, because
+JavaScript constructors cannot be async.
+
+## Errors
 
 ```coffee
-# pre define
-f1 :: Int -> Int
-f1 = (n) -> n
+attempt
+  config = JSON.parse text
+onFail err
+  complain "bad config: #{err.message}"
+  panic err                      # rethrow
+regardless
+  present 'checked config'
 
-# annotation
-f2 :: Number -> Point = (n) -> x: n, y: n * 2
-
-# multi arguments
-f3 :: (Int, Int) -> Int = (m, n) -> m * n
-
-# another form of arguments
-f4 :: Int * Int -> Int = (m, n) -> m * n
-
-# partial applying
-fc :: Int -> Int -> Int
-fc = (m) -> (n) -> m * n
+panic 'no port given' unless config has 'port'
 ```
 
-### Blueprint instead of class with this scope
+`panic 'text'` throws a fresh `Error`; `panic value` throws the value as is.
+
+## Standard library
+
+Use `_` and it is there:
 
 ```coffee
-blueprint X
-  # bound to this
-  num :: Number
-  f   :: Number -> Number
-
-  f: (n) ->
-    @num = n
-
-x :: X = new X
-n :: Number = x.f 3
+evens = _.filter [1, 2, 3, 4], (n) -> n % 2 is 0
+byAge = _.sortBy people, (p) -> p.age
+copy  = _.cloneDeep state
 ```
 
-### Blueprint with implements
+The compiler inserts `var _ = require('mambascript/stdlib')` at the top of any
+program that uses `_` without declaring it. It is Underscore, ported to
+MambaScript, with no global: `each`, `map`, `reduce`, `filter`, `find`,
+`every`, `some`, `include`, `pluck`, `max`, `min`, `sortBy`, `groupBy`,
+`first`, `last`, `rest`, `compact`, `flatten`, `uniq`, `without`, `range`,
+`zip`, `keys`, `values`, `extend`, `clone`, `cloneDeep`, `isEqual`,
+`isString`, `isArray`, `isFunction`, `bind`, `memoize`, `once`, `delay`,
+`defer`, `wrap`, `compose`, `uniqueId`, `template`, `identity`, `times` and
+the rest. Also reachable as `MambaScript.stdlib` and `require 'mambascript/stdlib'`.
+
+## MambaView
+
+HTML templates are MambaScript functions; tags are function calls.
 
 ```coffee
-blueprint Point
-  x :: Int
-  y :: Int
+{MambaView} = require 'mambascript'
 
-struct Size
-  width  :: Int
-  height :: Int
-
-blueprint Entity inheritsFrom Point implements Size
-e :: {x :: Int, width :: Int} = new Entity
+page = MambaView.render ->
+  doctype 5
+  html ->
+    head -> title 'Hi'
+    body ->
+      h1 '#top.big', 'Hello'
+      p -> text @name
+, {name: 'mamba'}
+# <!DOCTYPE html><html><head><title>Hi</title></head>
+# <body><h1 id="top" class="big">Hello</h1><p>mamba</p></body></html>
 ```
 
-### Generics and type arguments
+- `MambaView.render template, data, options` returns a string; `data` is `@`
+  inside the template.
+- `MambaView.compile template, options` returns a standalone
+  `(data) -> html` function with no dependency on the compiler.
+- First-argument shorthand `'#id.class.other'`; `data: {k: v}` becomes
+  `data-k="v"`; `checked: yes` becomes `checked="checked"`; void elements
+  self-close.
+- Helpers inside a template: `doctype`, `text`, `h` (escape), `comment`,
+  `mambascript ->` (inline `<script>` compiled from MambaScript), `ie`,
+  `yieldMe`, `tag`.
+- Options: `locals` (variables by name), `hardcode`, `format` (indented
+  output), `autoescape`, `cache`.
+- `MambaView.adapters.express` plugs into Express. `MambaScript.BlackMamba` is
+  the same object, and `require 'mambascript/mambaview'` works too.
+
+`examples/ks.mamba` serves a MambaView page from a plain `http` server.
+
+## Decision
+
+Decision builds elements for React, Preact or any `createElement` pragma, with
+the same tag-function style as MambaView. This is the pattern used on
+mambascript.org:
 
 ```coffee
-# struct
-struct Value<T, U>
-	value :: U
-struct Id<A, B>
-	id :: Value<A, B>
-obj :: Id<Int, String> =
-  id:
-    value: 'value'
+Decision = require 'mambascript/decision'
+React = require 'react'
+{useState} = React
+$ = Decision(React).$
 
-# function type arguments
-map<T, U> :: T[] * (T -> U) -> U[]
-map = (list, fn) ->
-  for i in list
-    fn(i)
-list :: String[] = map<Int, String> [1..10], (n) -> 'i'
+Counter = (props) ->
+  [count, setCount] = useState 0
+  $ 'main', {className: 'counter'}, ->
+    $ 'h1', "#{count}"
+    $ 'button', {onClick: -> setCount count + 1}, -> $.text 'more'
 
-# blueprint type arguments
-blueprint Blueprint<A>
-  f :: Int -> Int
-  constructor :: A -> ()
-  constructor: (a) ->
-c = new Blueprint<Int>(1)
+share Counter
 ```
+
+`tags = Decision(React)` also gives you every HTML tag as a bound function
+(`tags.div '#app.dark', -> tags.h1 'hi'`), plus `tags.pureComponent`,
+`tags.text` and `tags.use plugin`. Selector shorthand, `className` merging and
+`data:` expansion behave as in MambaView; self-closing tags refuse children.
+
+## Command line
+
+`mamba` is the everyday command:
+
+| | |
+|---|---|
+| `mamba app.mamba [args]` | run a file |
+| `mamba -c a.mamba b.mamba -o lib` | compile files into a directory |
+| `mamba -z src/*.mamba -o dist` | compile with ESM-style `import`/`export` output |
+| `mamba -p file.mamba` | print compiled JavaScript |
+| `mamba -j bundle.js -c src/*.mamba` | concatenate into one file |
+| `mamba init my-app` | scaffold a project |
+| `mamba` | REPL (`present`, `complain` and `stdlib` are predefined; `_` holds the last result) |
+| `--strict`, `--no-typecheck`, `--bare`, `--debug`, `--csast`, `-v`, `-h` | |
+
+`mambascript` is the fine-grained compiler, happy on stdin/stdout:
+
+| | |
+|---|---|
+| `mambascript --js -i in.mamba -o out.js` | compile one file |
+| `mambascript --js < in.mamba` | stdin to stdout |
+| `mambascript --js --source-map-file out.js.map -i in.mamba -o out.js` | with a source map |
+| `mambascript --source-map -i in.mamba` | print only the map |
+| `mambascript --parse` / `--compile` | print the MambaScript or JavaScript AST |
+| `mambascript --cli "present 1" --js` | compile a string |
+| `mambascript script.mamba a b` | run (`--eval` implied) |
+| `--bare`, `--strict`, `--no-typecheck`, `--no-optimise`, `--debug`, `--repl`, `-I lib` | |
+
+## Using with Node and Jest
+
+Register the hook once and `require` `.mamba` files directly (type checking in
+warn mode, or whatever `MAMBA_TYPECHECK` says):
+
+```coffee
+require('mambascript').register()     # or: require 'mambascript/register'
+app = require './app.mamba'
+```
+
+Jest needs one line in `package.json`:
+
+```json
+"jest": {
+  "moduleFileExtensions": ["mamba", "js"],
+  "transform": { "\\.mamba$": "mambascript/jest" },
+  "testMatch": ["<rootDir>/tdd/**/*.spec.mamba"]
+}
+```
+
+`mamba init` writes exactly this, plus a first spec. Specs are ordinary
+MambaScript (`describe`, `it`, `expect`); end each `it` body with an explicit
+`return` so the implicit return value is not handed to jest.
+
+Source maps: `mambascript --js --source-map-file`, and the hook maps runtime
+stack traces back to `.mamba` lines.
+
+## Contributing and building
+
+The compiler is written in MambaScript and compiles itself. `src/` holds the
+source, `lib/` the committed compiled compiler, `vendor/` the vendored
+JavaScript printer and source-map libraries (patched in-house, see
+`vendor/README.md`), `tools/pegjs/` the parser generator, `tdd/` the jest
+suites, `examples/` runnable programs, `docs/` the reference.
+
+```
+npm install              # jest only
+npm run build            # bootstrap: lib -> stage1 -> stage2 -> stage3 (must be identical),
+                         # smoke tests, sister-project compatibility gate, atomic swap, jest;
+                         # rolls back lib/ if anything fails
+npm run build:check      # the same, without swapping lib/
+npm test
+npm run check:sync       # lib/ matches compile(src/)
+npm run check:deps       # nothing requires a package outside Node's builtins
+npm run vendor:verify    # vendored trees match their recorded versions and patches
+npm run compat           # compile the sister projects with the current compiler
+```
+
+One rule: `src/*.mamba` is compiled by the compiler already in `lib/`, so new
+syntax may only be used inside `src/` after a build containing it has shipped.
+Tests and examples can use it right away.
+
+## Migrating from 0.5.x
+
+- New reserved words: `waitForIt`, `waitForAll`, `panic`, `attempt`, `onFail`,
+  `regardless`, `otherwise`, `keepGoing`, `bail`, `whenever`, `exists`,
+  `orElse`, `aint`, `nothing`, `missing`, `has`, `grab`, `share`, `make`.
+  Rename variables that used them.
+- Type warnings now print. They were being swallowed before. `--no-typecheck`
+  silences them; `--strict` makes them fatal.
+- `present` is declared with a real `var`, and `complain` and `_` join it.
+- `--minify` is gone (no more esmangle); so are `coffeescript`, `lodash` and
+  every other runtime dependency.
+- Unchanged: `require('mambascript').register()`, `{MambaView} = require 'mambascript'`,
+  `Decision = require 'mambascript/decision'`, `Decision(React).$`.
+
+## Roadmap
+
+Native ESM `import`/`export` behind `grab`/`share`, object rest/spread and
+destructuring defaults, `??`, `let`/`const` output, `--watch`, a single
+unified CLI, and porting `vendor/` to MambaScript.
+
+## Credits
+
+MambaScript grew out of [TypedCoffeeScript](https://github.com/mizchi/TypedCoffeeScript)
+and [CoffeeScriptRedux](https://github.com/michaelficarra/CoffeeScriptRedux).
+MambaView descends from CoffeeKup and Markaby; the standard library from
+Underscore. Vendored libraries keep their licences in `vendor/`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

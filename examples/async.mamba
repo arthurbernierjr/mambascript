@@ -1,0 +1,31 @@
+# Async in MambaScript: `waitForIt` is await. Any function that uses it
+# becomes async automatically; a program that uses it at the top level is
+# wrapped in an async function for you.
+
+sleep = (ms) -> make Promise (resolve) -> setTimeout resolve, ms
+
+fetchUser = (id :: Int) ->
+  waitForIt sleep 20
+  {id, name: "user-#{id}"}
+
+# waitForAll is await Promise.all
+loadTeam = (ids :: Int[]) ->
+  users = waitForAll (fetchUser id for id in ids)
+  (u.name for u in users)
+
+blueprint Report
+  constructor: (@title) ->
+  build: ->
+    names = waitForIt loadTeam [1, 2, 3]
+    "#{@title}: #{names.join ', '}"
+
+report = make Report 'Team'
+present waitForIt report.build()
+
+# errors from rejected promises are caught like any other error
+attempt
+  waitForIt Promise.reject make Error 'network down'
+onFail e
+  complain "recovered from: #{e.message}"
+regardless
+  present 'done'

@@ -1,0 +1,78 @@
+# The underscore standard library, available as `_` without any require.
+describe 'stdlib `_`', ->
+  it 'is the same object as require("mambascript/stdlib")', ->
+    expect(_).toBe require '../../stdlib'
+    expect(_).toBe require('../../lib/module').stdlib
+    return
+
+  it 'collections', ->
+    expect(_.map [1, 2, 3], (x) -> x * 2).toEqual [2, 4, 6]
+    expect(_.reduce [1, 2, 3], ((m, x) -> m + x), 0).toBe 6
+    expect(_.filter [1, 2, 3, 4], (x) -> x % 2 is 0).toEqual [2, 4]
+    expect(_.find [1, 2, 3], (x) -> x > 1).toBe 2
+    expect(_.find undefined, (x) -> x).toBeFalsy()
+    expect(_.every [2, 4], (x) -> x % 2 is 0).toBe yes
+    expect(_.some [1, 3], (x) -> x % 2 is 0).toBe no
+    expect(_.include [1, 2], 2).toBe yes
+    expect(_.pluck [{a: 1}, {a: 2}], 'a').toEqual [1, 2]
+    expect(_.max [3, 9, 2]).toBe 9
+    expect(_.sortBy [3, 1, 2], (x) -> x).toEqual [1, 2, 3]
+    expect(_.groupBy [1, 2, 3, 4], (x) -> if x % 2 then 'odd' else 'even').toEqual {odd: [1, 3], even: [2, 4]}
+    expect(_.countBy ['a', 'b', 'a'], (x) -> x).toEqual {a: 2, b: 1}
+    expect(_.indexBy [{id: 1}, {id: 2}], 'id').toEqual {1: {id: 1}, 2: {id: 2}}
+    return
+
+  it 'arrays', ->
+    expect(_.first [1, 2, 3]).toBe 1
+    expect(_.last [1, 2, 3]).toBe 3
+    expect(_.last undefined).toBeUndefined()
+    expect(_.rest [1, 2, 3]).toEqual [2, 3]
+    expect(_.compact [0, 1, false, 2]).toEqual [1, 2]
+    expect(_.flatten [1, [2, [3]]]).toEqual [1, 2, 3]
+    expect(_.uniq [1, 1, 2]).toEqual [1, 2]
+    expect(_.without [1, 2, 3], 2).toEqual [1, 3]
+    expect(_.range 3).toEqual [0, 1, 2]
+    expect(_.initial [1, 2, 3]).toEqual [1, 2]
+    expect(_.union [1, 2], [2, 3]).toEqual [1, 2, 3]
+    expect(_.difference [1, 2, 3], [2]).toEqual [1, 3]
+    return
+
+  it 'objects', ->
+    expect(_.keys {a: 1, b: 2}).toEqual ['a', 'b']
+    expect(_.values {a: 1, b: 2}).toEqual [1, 2]
+    expect(_.extend {a: 1}, {b: 2}).toEqual {a: 1, b: 2}
+    expect(_.clone [1, 2]).toEqual [1, 2]
+    expect(_.isString 'x').toBe yes
+    expect(_.isArray []).toBe yes
+    expect(_.isFunction ->).toBe yes
+    expect(_.isEqual {a: [1]}, {a: [1]}).toBe yes
+    return
+
+  it 'cloneDeep copies nested plain data and keeps cycles', ->
+    original = {a: [1, {b: 2}], d: new Date(0), r: /x/g}
+    copy = _.cloneDeep original
+    expect(copy).toEqual original
+    expect(copy.a).not.toBe original.a
+    expect(copy.a[1]).not.toBe original.a[1]
+    expect(copy.d).not.toBe original.d
+    cyc = {}
+    cyc.self = cyc
+    c2 = _.cloneDeep cyc
+    expect(c2.self).toBe c2
+    return
+
+  it 'functions and utilities', ->
+    expect(_.uniqueId('x')).toMatch /^x\d+$/
+    expect(_.identity 7).toBe 7
+    add = (a, b) -> a + b
+    expect(_.bind(add, null, 1)(2)).toBe 3
+    counter = 0
+    once = _.once -> counter += 1
+    once(); once()
+    expect(counter).toBe 1
+    expect(_.template('<%= name %>!')({name: 'mamba'})).toBe 'mamba!'
+    return
+
+  it 'does not leak a global', ->
+    expect(global._).toBeUndefined()
+    return

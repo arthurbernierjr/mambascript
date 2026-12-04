@@ -1,0 +1,22 @@
+# Decision builds elements through any React-style pragma. Here a tiny fake
+# pragma shows the shape; with React it is: `$ = Decision(React).$`.
+Decision = require '../decision'
+
+Pragma =
+  createElement: (type, props, children...) -> {type, props: (props orElse {}), children}
+  isValidElement: (x) -> x exists and x.type exists
+
+tags = Decision Pragma
+{$} = tags
+
+Card = tags.pureComponent (props) ->
+  tags.div '#card.shadow', ->
+    tags.h2 props.title
+    tags.p props.body
+
+page = tags.main className: 'app', ->
+  $ Card, title: 'Hello', body: 'from Decision'
+  tags.ul ->
+    tags.li item for item in ['one', 'two']
+
+present JSON.stringify page, null, 2

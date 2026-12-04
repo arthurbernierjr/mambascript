@@ -1,0 +1,63 @@
+# A tour of the sentence keywords. Each line reads the way you would say it.
+
+grab {basename} from 'path'
+
+inventory =
+  apples: 3
+  pears: nothing      # null
+  plums: missing      # undefined
+
+# has: key membership, in reading order
+present inventory has 'apples'          # true
+present inventory has 'bananas'         # false
+
+# exists / orElse: existence check and existential default
+present inventory.pears exists          # false
+present inventory.plums orElse 'none'   # 'none'
+
+# aint: the sentence form of isnt
+present 3 aint 4                        # true
+
+# otherwise: else, in if-chains and in whenever (switch)
+describe = (count) ->
+  if count is 0 then 'empty' otherwise if count < 3 then 'a few' otherwise 'plenty'
+
+label = (fruit) ->
+  whenever fruit
+    when 'apples' then 'red'
+    when 'pears' then 'green'
+    otherwise 'unknown'
+
+present describe inventory.apples
+present label 'pears'
+
+# keepGoing / bail: continue and break
+forEvery n in [1..10]
+  keepGoing if n % 2 is 0
+  bail if n > 7
+  present "odd #{n}"
+
+# make: new
+blueprint Fruit
+  constructor: (@name, @count) ->
+  describe: -> "#{@count} #{@name}"
+
+bag = make Fruit 'kiwis', 5
+present bag.describe()
+
+# panic / attempt / onFail / regardless: throw, try, catch, finally
+checkStock = (fruit) ->
+  panic "no #{fruit} left" unless inventory[fruit] exists and inventory[fruit] > 0
+  inventory[fruit]
+
+attempt
+  present checkStock 'apples'
+  present checkStock 'pears'
+onFail err
+  complain err.message                  # console.warn
+regardless
+  present 'stock check finished'
+
+# share: module.exports (see examples/modules for the other side of grab/share)
+share {describe, label, Fruit}
+present basename __filename

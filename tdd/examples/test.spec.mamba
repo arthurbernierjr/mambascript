@@ -1,0 +1,19 @@
+# Every file in examples/ must compile with the current compiler.
+fs = require 'fs'
+path = require 'path'
+MambaScript = require '../../lib/module'
+
+dir = path.join __dirname, '..', '..', 'examples'
+files = (f for f in fs.readdirSync(dir) when /\.mamba$/.test f)
+
+describe 'examples compile', ->
+  forEvery file in files
+    do (file) ->
+      it file, ->
+        src = fs.readFileSync (path.join dir, file), 'utf8'
+        warnings = []
+        js = MambaScript.cs2js src, {bare: yes, raw: yes, filename: file, typeCheck: 'warn', warn: (m) -> warnings.push m}
+        expect(typeof js).toBe 'string'
+        expect(js.length).toBeGreaterThan 0
+        return
+  return

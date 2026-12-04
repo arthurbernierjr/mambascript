@@ -21,7 +21,7 @@ arrayEgal = (a, b) ->
 
 arrayEq = (value, test) -> expect(arrayEgal(value, test)).toBeTruthy()
 
-ok = (test) -> (test).toBeTruthy
+ok = (test) -> expect(test).toBeTruthy()
 ## Purpose
 
 

@@ -1,0 +1,59 @@
+# A tiny StringScanner, written in MambaScript for the preprocessor.
+# API mirrors the subset of the old `StringScanner` npm package that we use:
+# `scan`, `check`, `eos`, `bol`, `string`, `position`/`pointer`, `rest`,
+# plus the public `str` and `pos` fields.
+
+class StringScanner
+  constructor: (str = '') ->
+    @str = "#{str}"
+    @pos = 0
+    @lastMatch = str: null, captures: []
+
+  # true at the start of input or right after a newline
+  bol: -> @pos <= 0 or @str[@pos - 1] is '\n'
+
+  captures: -> @lastMatch.captures
+
+  # Match `pattern` at the current position without advancing.
+  # Returns the matched string or null.
+  check: (pattern) ->
+    rest = @str.substr @pos
+    unless rest.search(pattern) is 0
+      @lastMatch = str: null, captures: []
+      return null
+    matches = rest.match pattern
+    @lastMatch = str: matches[0], captures: matches[1..]
+    @lastMatch.str
+
+  # Like `check`, but advances past the match.
+  scan: (pattern) ->
+    chk = @check pattern
+    @pos += chk.length if chk?
+    chk
+
+  eos: -> @pos is @str.length
+  match: -> @lastMatch.str
+  matched: -> @lastMatch.str?
+  peek: (len) -> @str.substr @pos, len
+  pointer: -> @pos
+  position: -> @pos
+  rest: -> @str.substr @pos
+  string: -> @str
+
+  setPointer: (pos) ->
+    pos = +pos
+    pos = 0 if pos < 0
+    pos = @str.length if pos > @str.length
+    @pos = pos
+
+  reset: ->
+    @lastMatch = str: null, captures: []
+    @pos = 0
+    this
+
+  terminate: ->
+    @pos = @str.length
+    @lastMatch = str: null, captures: []
+    this
+
+module.exports = StringScanner
