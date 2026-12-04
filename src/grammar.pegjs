@@ -11,10 +11,12 @@ var CS = require("./nodes"),
     , '^': CS.BitXorOp
     , '&': CS.BitAndOp
     , '?': CS.ExistsOp
+    , orElse: CS.ExistsOp
     , '==': CS.EQOp
     , is: CS.EQOp
     , '!=': CS.NEQOp
     , isnt: CS.NEQOp
+    , aint: CS.NEQOp
     , '<=': CS.LTEOp
     , '>=': CS.GTEOp
     , '<': CS.LTOp
@@ -25,6 +27,8 @@ var CS = require("./nodes"),
     , 'areYouA' : CS.InstanceofOp
     , 'in': CS.InOp
     , 'of': CS.OfOp
+    // `obj has 'key'` is `'key' of obj`: operands swapped
+    , 'has': function(a, b){ return new CS.OfOp(b, a); }
     , '<<': CS.LeftShiftOp
     , '>>': CS.SignedRightShiftOp
     , '>>>': CS.UnsignedRightShiftOp
@@ -39,16 +43,16 @@ var CS = require("./nodes"),
   negatableOps = ['instanceof', 'areYouA', 'in', 'of'],
   chainableComparisonOps = ['<=', '>=', '<', '>', '==', 'is', '!=', 'isnt'],
 
-  rightAssocOps = [';', '=', '?', '**'],
+  rightAssocOps = [';', '=', '?', 'orElse', '**'],
   precedenceHierarchy =
     [ ['or', '||']
     , ['and', '&&', 'also']
     , ['|']
     , ['^']
     , ['&']
-    , ['?']
-    , ['is', '==', 'isnt', '!=']
-    , ['instanceof', 'areYouA', 'in', 'of', '<=', '>=', '<', '>']
+    , ['?', 'orElse']
+    , ['is', '==', 'isnt', '!=', 'aint']
+    , ['instanceof', 'areYouA', 'in', 'of', 'has', '<=', '>=', '<', '>']
     , ['<<', '>>', '>>>']
     , ['+', '-']
     , ['*', '/', '%']
@@ -107,6 +111,11 @@ var CS = require("./nodes"),
     , 'typeof': CS.TypeofOp
     , 'delete': CS.DeleteOp
     , 'thanos': CS.DeleteOp
+    , 'waitForIt': CS.AwaitOp
+    // `waitForAll list` is `waitForIt Promise.all(list)`
+    , 'waitForAll': function(e){
+        return new CS.AwaitOp(new CS.FunctionApplication(new CS.MemberAccessOp(new CS.Identifier('Promise'), 'all'), [e]));
+      }
     },
 
   postfixConstructorLookup =
@@ -114,6 +123,7 @@ var CS = require("./nodes"),
     , '[..]': CS.ShallowCopyArray
     , '++': CS.PostIncrementOp
     , '--': CS.PostDecrementOp
+    , 'exists': CS.UnaryExistsOp
     },
 
   foldl = function(fn, memo, list){
@@ -356,6 +366,8 @@ block
 statement
   = structdef
   / module
+  / grab
+  / share
   / expression
   / return
   / continue
@@ -365,7 +377,9 @@ statement
 expression = expressionworthy / seqExpression
 
 secondaryStatement
-  = secondaryExpression
+  = grab
+  / share
+  / secondaryExpression
   / return
   / continue
   / break
@@ -520,7 +534,7 @@ binaryExpression
   binaryOperator
     = $(CompoundAssignmentOperators !"=")
     / "<=" / ">=" / "<" / ">" / "==" / IS / "!=" / ISNT
-    / EXTENDS / INHERITSFROM/ INSTANCEOF / AREYOUA / IN / OF
+    / EXTENDS / INHERITSFROM/ INSTANCEOF / AREYOUA / IN / OF / HAS / ORELSE / AINT
     / NOT _ op:(INSTANCEOF / AREYOUA / IN / OF) { return 'not ' + op;  }
 binaryExpressionNoImplicitObjectCall
   = left:prefixExpressionNoImplicitObjectCall rights:(_ o:binaryOperator TERMINATOR? _ e:(expressionworthy / prefixExpressionNoImplicitObjectCall) { return [o, e]; })* {
@@ -540,7 +554,7 @@ prefixExpression
       }, e, ops));
     }
   PrefixOperators
-    = "++" / "--" / "+" / "-" / "!" / NOT / "~" / DO / TYPEOF / DELETE / THANOS
+    = "++" / "--" / "+" / "-" / "!" / NOT / "~" / DO / TYPEOF / DELETE / THANOS / WAITFORIT / WAITFORALL
   nfe
     = !unassignable a:Assignable _ "=" _ f:functionLiteral { return rp(new CS.AssignOp(a, f)); }
 prefixExpressionNoImplicitObjectCall
@@ -560,6 +574,7 @@ postfixExpression
     }
   PostfixOperators
     = "?" / "[..]" / "++" / "--"
+    / (_ EXISTS { return 'exists'; })
 postfixExpressionNoImplicitObjectCall
   = e:leftHandSideExpressionNoImplicitObjectCall ops:PostfixOperators* {
       return rp(foldl(function(e, op){
@@ -1163,7 +1178,38 @@ regexp
     / "#{" _ e:expression _ "}" { return [e]; }
 
 
-throw = THROW _ e:secondaryExpression { return rp(new CS.Throw(e)); }
+throw
+  = THROW _ e:secondaryExpression { return rp(new CS.Throw(e)); }
+  // `panic 'message'` throws a new Error; `panic err` rethrows
+  / PANIC _ e:secondaryExpression {
+      if(e instanceof CS.String || e instanceof CS.ConcatOp) {
+        var ctor = c(new CS.Identifier('Error'), e);
+        e = c(new CS.NewOp(ctor, [e]), e);
+      }
+      return rp(new CS.Throw(e));
+    }
+// `grab fs from 'fs'`, `grab {readFile} from 'fs'`, `grab 'side-effect-module'`
+grab
+  = GRAB __ a:Assignable _ FROM _ s:string {
+      var req = c(new CS.FunctionApplication(c(new CS.Identifier('require'), s), [s]), s);
+      return rp(new CS.AssignOp(a, req));
+    }
+  / GRAB __ s:string {
+      return rp(new CS.FunctionApplication(c(new CS.Identifier('require'), s), [s]));
+    }
+// `share Thing` -> module.exports = Thing ; `share {a, b}` -> module.exports.a = a; module.exports.b = b
+share
+  = SHARE __ e:secondaryExpression {
+      var exportsRef = function(){ return c(new CS.MemberAccessOp(c(new CS.Identifier('module'), e), 'exports'), e); };
+      if(e instanceof CS.ObjectInitialiser && e.members.length && e.members.every(function(m){ return m.key instanceof CS.Identifier || m.key instanceof CS.String; })) {
+        var assigns = e.members.map(function(m){
+          var name = m.key instanceof CS.Identifier ? m.key.data : m.key.data;
+          return c(new CS.AssignOp(c(new CS.MemberAccessOp(exportsRef(), name), m), m.expression), m);
+        });
+        return rp(new CS.Block(assigns));
+      }
+      return rp(new CS.AssignOp(exportsRef(), e));
+    }
 return = RETURN _ e:secondaryExpression? { return rp(new CS.Return(e || null)); }
 continue = CONTINUE { return rp(new CS.Continue); }
 break = BREAK { return rp(new CS.Break); }
@@ -1262,21 +1308,21 @@ TERMINDENT = $(TERMINATOR INDENT)
 // keywords
 AND = $("and" !identifierPart)
 ALSO = $("also" !identifierPart)
-BREAK = $("break" !identifierPart)
+BREAK = $(("break" / "bail") !identifierPart)
 BY = $("by" !identifierPart)
-CATCH = $("catch" !identifierPart)
-CONTINUE = $("continue" !identifierPart)
+CATCH = $(("catch" / "onFail") !identifierPart)
+CONTINUE = $(("continue" / "keepGoing") !identifierPart)
 CLASS = $("class" !identifierPart)
 BLUEPRINT = $("blueprint" !identifierPart)
 DELETE = $("delete" !identifierPart)
 THANOS = $("thanos" !identifierPart)
 DEBUGGER = $("debugger" !identifierPart)
 DO = $("do" !identifierPart)
-ELSE = $("else" !identifierPart)
+ELSE = $(("else" / "otherwise") !identifierPart)
 EXTENDS = $("extends" !identifierPart)
 INHERITSFROM = $("inheritsFrom" !identifierPart)
 FALSE = $("false" !identifierPart)
-FINALLY = $("finally" !identifierPart)
+FINALLY = $(("finally" / "regardless") !identifierPart)
 FOR = $("for" !identifierPart)
 FOREVERY = $("forEvery" !identifierPart)
 IF = $("if" !identifierPart)
@@ -1286,24 +1332,24 @@ AREYOUA = $("areYouA" !identifierPart)
 IS = $("is" !identifierPart)
 ISNT = $("isnt" !identifierPart)
 LOOP = $("loop" !identifierPart)
-NEW = $("new" !identifierPart)
+NEW = $(("new" / "make") !identifierPart)
 NO = $("no" !identifierPart)
 NOT = $("not" !identifierPart)
-NULL = $("null" !identifierPart)
+NULL = $(("null" / "nothing") !identifierPart)
 OF = $("of" !identifierPart)
 OFF = $("off" !identifierPart)
 ON = $("on" !identifierPart)
 OR = $("or" !identifierPart)
 OWN = $("own" !identifierPart)
 RETURN = $("return" !identifierPart)
-SWITCH = $("switch" !identifierPart)
+SWITCH = $(("switch" / "whenever") !identifierPart)
 THEN = $("then" !identifierPart)
 THIS = $("this" !identifierPart)
 THROW = $("throw" !identifierPart)
 TRUE = $("true" !identifierPart)
-TRY = $("try" !identifierPart)
+TRY = $(("try" / "attempt") !identifierPart)
 TYPEOF = $("typeof" !identifierPart)
-UNDEFINED = $("undefined" !identifierPart)
+UNDEFINED = $(("undefined" / "missing") !identifierPart)
 UNLESS = $("unless" !identifierPart)
 UNTIL = $("until" !identifierPart)
 WHEN = $("when" !identifierPart)
@@ -1312,6 +1358,17 @@ YES = $("yes" !identifierPart)
 IMPLEMENTS = $("implements" !identifierPart)
 SUPER = $("super" !identifierPart)
 STRUCT = $("struct" !identifierPart)
+// MambaScript 2.0 sentence keywords
+WAITFORIT = $("waitForIt" !identifierPart)
+WAITFORALL = $("waitForAll" !identifierPart)
+PANIC = $("panic" !identifierPart)
+EXISTS = $("exists" !identifierPart)
+ORELSE = $("orElse" !identifierPart)
+AINT = $("aint" !identifierPart)
+HAS = $("has" !identifierPart)
+GRAB = $("grab" !identifierPart)
+SHARE = $("share" !identifierPart)
+FROM = $("from" !identifierPart)
 
 SharedKeywords
   = ("true" / "false" / "null" / "this" / "new" / "delete" / "typeof" /
@@ -1324,8 +1381,15 @@ JSKeywords
   "let" / "enum" / "export" / "import" / "native" / "implements" / "interface" /
   "package" / "private" / "protected" / "public" / "static" / "yield") !identifierPart
 
+// NOTE: PEG ordered choice commits to the first alternative that matches, and
+// the trailing !identifierPart does not backtrack into the alternation. So a
+// word must come BEFORE any word that is a prefix of it ("orElse" before "or",
+// "onFail" before "on", "nothing" before "no"/"not", "whenever" before "when",
+// "isnt" before "is").
 CSKeywords
-  = ("undefined" / "then" / "unless" / "until" / "loop" / "off" / "by" / "when" / "thanos" / "areYouA" /
+  = ("waitForIt" / "waitForAll" / "panic" / "attempt" / "onFail" / "regardless" / "otherwise" / "keepGoing" / "bail" /
+  "whenever" / "exists" / "orElse" / "aint" / "nothing" / "missing" / "has" / "grab" / "share" / "make" /
+  "undefined" / "then" / "unless" / "until" / "loop" / "off" / "by" / "when" / "thanos" / "areYouA" /
   "and" / "also" / "or" / "isnt" / "is" / "not" / "yes" / "no" / "on" / "of" / "struct"/ "inheritsFrom" / "forEvery" / "blueprint" ) !identifierPart
 
 reserved

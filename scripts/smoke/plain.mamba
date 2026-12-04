@@ -1,0 +1,20 @@
+# Smoke test: syntax the current compiler must always handle.
+blueprint Animal
+  name :: String
+  constructor: (name :: String) ->
+    @name = name
+  speak: -> "#{@name} makes a sound"
+
+blueprint Dog inheritsFrom Animal
+  speak: -> "#{@name} barks"
+
+sounds = []
+forEvery pet in [new Animal('Cat'), new Dog('Rex')]
+  sounds.push pet.speak()
+
+total :: Int = 0
+forEvery n in [1..4] then total += n
+
+present sounds.join(', ')
+present 'total', total
+throw new Error 'smoke: bad total' unless total is 10 also sounds.length is 2

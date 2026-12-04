@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [master, mambascript-2.0]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - name: Vendored dependencies are intact
+        run: npm run vendor:verify
+      - name: Shipped code has no npm runtime dependencies
+        run: npm run check:deps
+      - name: Self-hosting fixpoint build (no swap)
+        run: node scripts/build.js --no-swap --strict
+      - name: lib/ matches src/
+        run: npm run check:sync
+      - name: Tests
+        run: npm test

@@ -1,41 +1,49 @@
-pj = try require 'prettyjson'
-render = (obj) -> pj?.render obj
-{TypeError} = require './type-helpers'
-{debug} = require './helpers'
-require('colors')
+# The Reporter collects type errors and warnings while the type walker runs,
+# then formats them with a file:line:column header and the same code frame
+# that parse errors get (see `pointToErrorLocation` in helpers).
+{pointToErrorLocation, colourise} = require './helpers'
 
 class Reporter
   constructor: ->
-    @errors = []
-    @warnings = []
-
-  has_errors: ->
-    @errors = @errors.filter ([node, text])->
-      node.raw is not undefined
-    @errors.length > 0
-
-  has_warnings: ->
-    @warnings = @warnings.filter ([node, text])->
-      node.raw is not undefined
-    @warnings.length > 0
-
-  # () -> String
-  report: ->
-    errors = @errors.map ([node, text])->
-      "L#{node.line} #{node.raw.inverse} #{text.red} If you think that you found a bug in the language this error is generated from src/reporter.mamba help me improve it... this reporter is exported and used around the whole language"
-
-    """
-    #{errors.join '\n'}
-    """
-
-  add_error: (node, text) =>
-    @errors.push [node, text]
+    @clean()
 
   clean: =>
     @errors = []
+    @warnings = []
+
+  has_errors: -> @errors.length > 0
+  has_warnings: -> @warnings.length > 0
+
+  add_error: (node, text) =>
+    @errors.push @entry node, text
 
   add_warning: (node, ws...) =>
-    @warnings.push [node, ws.join '']
+    @warnings.push @entry node, ws.join ''
+
+  entry: (node, text) ->
+    {node, text, line: node?.line, column: node?.column, raw: node?.raw}
+
+  # Format one entry. `ctx.file` names the source file, `ctx.source` is the
+  # (preprocessed) source text used for the code frame.
+  format: (e, ctx = {}, label = 'TypeError') ->
+    file = ctx.file ? '<input>'
+    where = "#{file}:#{e.line ? '?'}:#{e.column ? '?'}"
+    colour = if label is 'TypeError' then 'red' else 'yellow'
+    header = "#{colourise 'bold', where} #{colourise colour, label} #{e.text.trim()}"
+    frame =
+      if ctx.source? and e.line?
+        try pointToErrorLocation ctx.source, e.line, (e.column ? 1)
+        catch err then (e.raw ? '')
+      else
+        e.raw ? ''
+    if frame then "#{header}\n#{frame}" else header
+
+  # () -> String
+  report: (ctx) ->
+    (@format e, ctx, 'TypeError' for e in @errors).join '\n\n'
+
+  reportWarnings: (ctx) ->
+    (@format w, ctx, 'TypeWarning' for w in @warnings).join '\n\n'
 
   # for debug
   dump: (node, prefix = '') ->

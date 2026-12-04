@@ -1,0 +1,87 @@
+# Decision: the React / pragma element builder. Tested with a tiny fake pragma.
+Decision = require '../../decision'
+{Decision: DecisionClass} = require '../../lib/decision'
+
+ELEMENT = {}
+Pragma =
+  createElement: (type, props, children...) ->
+    {$$: ELEMENT, type, props: (props ? {}), children}
+  isValidElement: (x) -> x?.$$ is ELEMENT
+
+describe 'Decision', ->
+  $ = null
+  tags = null
+  beforeEach ->
+    tags = Decision Pragma
+    $ = tags.$
+    return
+
+  it 'is reachable as require("mambascript/decision") and MambaScript.Decision', ->
+    expect(typeof Decision).toBe 'function'
+    expect(require('../../lib/module').Decision).toBe Decision
+    expect(tags.div).toBeDefined()
+    expect(tags.br).toBeDefined()
+    return
+
+  it 'builds elements through the pragma', ->
+    el = $ 'div', 'hello'
+    expect(el.type).toBe 'div'
+    expect(el.children).toEqual ['hello']
+    return
+
+  it 'parses #id.class selectors and merges className', ->
+    el = tags.div '#app.dark.wide', className: 'extra'
+    expect(el.props.id).toBe 'app'
+    expect(el.props.className.split(' ').sort()).toEqual ['dark', 'extra', 'wide']
+    return
+
+  it 'expands data attributes', ->
+    el = tags.span data: {icon: 'x', size: 2}
+    expect(el.props['data-icon']).toBe 'x'
+    expect(el.props['data-size']).toBe 2
+    expect(el.props.data).toBeUndefined()
+    return
+
+  it 'collects nested children from a function body', ->
+    el = tags.ul ->
+      tags.li 'one'
+      tags.li 'two'
+    expect(el.children.map (c) -> c.type).toEqual ['li', 'li']
+    expect(el.children[1].children).toEqual ['two']
+    return
+
+  it 'accepts components (functions) as element types', ->
+    Comp = ->
+    el = $ Comp, {x: 1}
+    expect(el.type).toBe Comp
+    expect(el.props.x).toBe 1
+    return
+
+  it 'passes element children straight through', ->
+    inner = tags.b 'x'
+    el = tags.p inner
+    expect(el.children[0]).toBe inner
+    return
+
+  it 'self-closing tags refuse content', ->
+    expect(-> tags.br 'content').toThrow /self closing/
+    return
+
+  it 'pureComponent isolates the child stack', ->
+    Card = tags.pureComponent (props) -> tags.div props.title
+    el = Card {title: 'hi'}
+    expect(el.type).toBe 'div'
+    expect(el.children).toEqual ['hi']
+    return
+
+  it 'text pushes strings onto the current stack', ->
+    el = tags.p ->
+      tags.text 'a'
+      tags.text 1
+    expect(el.children).toEqual ['a', '1']
+    return
+
+  it 'exposes the class for advanced use', ->
+    d = new DecisionClass Pragma
+    expect(d.parseSelector('#x.a.b')).toEqual {id: 'x', classes: ['a', 'b']}
+    return

@@ -1,20 +1,22 @@
 {debug} = require './helpers'
 reporter = require './reporter'
 MS = require './nodes'
-_ = require 'lodash'
+_ = require './underscore'
 
-{checkType, checkTypeAnnotation }      = require './type-checker'
+{checkType, checkTypeAnnotation, isAcceptable} = require './type-checker'
 {resolveType, extendType }             = require './type-resolver'
 {Scope, ClassScope, FunctionScope, ModuleScope}    = require './type-scope'
 {initializeGlobalTypes, ImplicitAny }  = require './types'
 
 # CS_AST -> Scope
-checkNodes = (cs_ast) ->
-  # dirty hack
+checkNodes = (cs_ast, options = {}) ->
   g = window ? global
   return unless cs_ast.body?.statements?
 
-  if g._root_
+  # A fresh root scope per compilation, unless the caller (the REPL) asks to
+  # keep the previous one. `global._root_` stays assigned because the module
+  # system (`hasModule`) reads it.
+  if options.persistScope and g._root_
     root = g._root_
   else
     g._root_ = root = new Scope
@@ -103,6 +105,9 @@ walkVardef = (node, scope) ->
           typeAnnotation: node.expr
     else
       if val.typeAnnotation.implicit and val.typeAnnotation.identifier.typeRef is 'Any'
+        val.typeAnnotation = node.expr
+      else if isAcceptable scope, val.typeAnnotation, node.expr
+        # redeclaring an (inherited) field with a compatible type is fine
         val.typeAnnotation = node.expr
       else
         reporter.add_error node, 'double bind: '+ symbol
@@ -235,7 +240,7 @@ walkSwitch = (node, scope) ->
   canditates = []
   for c in node.cases
     for cond in c.conditions
-      walk c, scope #=> Expr
+      walk cond, scope #=> Expr (walking `c` here walked every consequent twice)
     if c.consequent
       walk c.consequent, scope
       canditates.push c.consequent.typeAnnotation
@@ -396,7 +401,9 @@ walkAssignOp = (node, scope) ->
   right = node.expression
   symbol = left.data
 
-  preAnnotation = left.typeAnnotation #TODO: dirty...
+  # only an explicit annotation (`x :: T = ...`) counts as a declaration; a bare
+  # identifier that was walked before carries an implicit Any
+  preAnnotation = if left.typeAnnotation?.implicit then null else left.typeAnnotation
 
   walk left, scope
 
@@ -897,6 +904,7 @@ walkFunctionApplication = (node, scope) ->
 
   splatsType = null
   for arg, n in node.arguments
+    break if arg instanceof MS.Spread  # `f list...`: positions are unknown from here on
     left = node.function.typeAnnotation?.arguments?[n]
     right = arg?.typeAnnotation
 
@@ -922,6 +930,67 @@ walkFunctionApplication = (node, scope) ->
     if left and right
       checkTypeAnnotation scope, node, left, right
 
+walkAwaitOp = (node, scope) ->
+  walk node.expression, scope
+  t = node.expression?.typeAnnotation
+  # waitForIt on a Promise<T> gives T; anything else is Any
+  node.typeAnnotation =
+    if t?.identifier?.typeRef is 'Promise' and t.identifier.typeArguments?[0]
+      t.identifier.typeArguments[0]
+    else
+      ImplicitAny
+
+walkWhile = (node, scope) ->
+  walk node.condition, scope
+  walk node.body, scope
+  node.typeAnnotation = ImplicitAny
+
+walkTry = (node, scope) ->
+  walk node.body, scope
+  if node.catchAssignee instanceof MS.Identifier
+    unless scope.getVar node.catchAssignee.data
+      scope.addVar
+        nodeType: 'variable'
+        identifier: createIdentifier(node.catchAssignee)
+        typeAnnotation: ImplicitAny
+  walk node.catchBody, scope
+  walk node.finallyBody, scope
+  node.typeAnnotation = ImplicitAny
+
+BooleanType =
+  implicit: true
+  nodeType: 'primitiveIdentifier'
+  isPrimitive: true
+  identifier: typeRef: 'Boolean'
+
+# Any binary operator the specialised walkers don't cover: walk both sides so
+# nested functions and assignments are checked; comparisons are Booleans.
+walkBinOpGeneric = (node, scope) ->
+  walk node.left, scope
+  walk node.right, scope
+  node.typeAnnotation =
+    if node.instanceof MS.ComparisonOps, MS.InOp, MS.InstanceofOp
+      BooleanType
+    else if node.instanceof MS.LogicalOps, MS.ExistsOp
+      # the result is one of the operands; be conservative
+      ImplicitAny
+    else
+      ImplicitAny
+
+walkLogicalNotOp = (node, scope) ->
+  walk node.expression, scope
+  node.typeAnnotation = BooleanType
+
+# Fallback for every node kind without a dedicated walker: visit all children
+# so nothing underneath escapes the checker.
+walkGeneric = (node, scope) ->
+  for childName in node.childNodes when node[childName]?
+    if childName in node.listMembers
+      walk child, scope for child in node[childName]
+    else
+      walk node[childName], scope
+  node.typeAnnotation ?= ImplicitAny
+
 # Traverse all nodes
 # Node -> void
 walk = (node, scope) ->
@@ -932,6 +1001,8 @@ walk = (node, scope) ->
     when not node? then return
     # Nodes Array
     when node.length?                    then  walk s, scope for s in node
+    # plain objects (type annotations, module identifiers) are not AST nodes
+    when typeof node.instanceof isnt 'function' and node.nodeType not in ['struct', 'vardef'] then return
     # Struct
     # Dirty hack on Number
     when node.nodeType is 'struct'       then walkStruct node, scope
@@ -949,6 +1020,13 @@ walk = (node, scope) ->
     # BinaryOperator
     when node.instanceof(MS.PlusOp) or node.instanceof(MS.MultiplyOp) or node.instanceof(MS.DivideOp) or node.instanceof(MS.SubtractOp)
       walkBinOp node, scope
+    # waitForIt
+    when node.instanceof MS.AwaitOp then walkAwaitOp node, scope
+    when node.instanceof MS.LogicalNotOp then walkLogicalNotOp node, scope
+    # While / until / loop
+    when node.instanceof MS.While then walkWhile node, scope
+    # Try
+    when node.instanceof MS.Try then walkTry node, scope
 
     # === Controlle flow ===
     # Switch
@@ -987,9 +1065,13 @@ walk = (node, scope) ->
     # Function
     when (node.instanceof MS.Function) or node.instanceof MS.BoundFunction then walkFunction node, scope
     # FunctionApplication
-    when node.instanceof MS.FunctionApplication then walkFunctionApplication node, scope
+    when node.instanceof MS.FunctionApplications then walkFunctionApplication node, scope
     # left.typeAnnotation.identifier
     when node.instanceof MS.CompoundAssignOp then walkCompoundAssignOp node, scope
     when node.instanceof MS.AssignOp then walkAssignOp node, scope
+    # remaining binary operators (and, or, ?, string interpolation, comparisons ...)
+    when node.instanceof MS.BinOps then walkBinOpGeneric node, scope
+    # everything else: walk the children
+    when node.childNodes? then walkGeneric node, scope
 
 module.exports = {checkNodes}

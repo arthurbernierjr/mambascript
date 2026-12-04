@@ -1,18 +1,20 @@
 {
   "name": "mambascript",
   "author": "arthurbernierjr",
-  "version": "0.5.5",
+  "version": "2.0.0",
   "homepage": "https://github.com/arthurbernierjr/mambascript",
   "bugs": "https://github.com/arthurbernierjr/mambascript/issues",
-  "description": "MambaScript The Love Child Of Typescript and Python",
+  "description": "MambaScript: typed, sentence-like JavaScript. Zero runtime dependencies.",
   "keywords": [
-    "typedcoffeescript",
+    "mambascript",
     "coffeescript",
+    "typedcoffeescript",
     "javascript",
     "language",
     "compiler",
-    "mambascript",
-    "typescript"
+    "typescript",
+    "mambaview",
+    "decision"
   ],
   "main": "./lib/module",
   "bin": {
@@ -24,62 +26,48 @@
     "url": "git://github.com/arthurbernierjr/mambascript.git"
   },
   "scripts": {
-    "buildfiles": "make -j build",
+    "build": "node scripts/build.js",
+    "build:check": "node scripts/build.js --no-swap",
+    "check:sync": "node scripts/check-sync.js",
+    "check:deps": "node scripts/check-deps.js",
+    "vendor:verify": "node scripts/vendor.js --verify",
+    "compat": "node scripts/compat.js",
     "test": "jest",
-    "build": "node build.js",
-    "start": "./bin/mamba",
-    "mambaview": "./bin/mamba examples/mambaviewExample.mamba"
+    "start": "./bin/mamba"
   },
   "devDependencies": {
-    "@babel/core": "^7.11.6",
-    "@babel/preset-env": "^7.11.5",
-    "babel-loader": "^8.1.0",
-    "cluster": "~0.7.7",
-    "grunt": "^1.3.0",
-    "grunt-contrib-coffee": "^2.1.0",
-    "gulp": "^4.0.2",
-    "jest": "^26.4.2",
-    "mocha": "^8.1.3",
-    "pegjs": "git+https://github.com/dmajda/pegjs.git#bea6b1fde74c8aebf802f9bcc3380c65b241e1b7",
-    "semver": "^7.3.2",
-    "webpack": "^4.44.1"
-  },
-  "dependencies": {
-    "arthur-pavlos-string-reversal": "^1.0.0",
-    "coffeescript": "^2.5.1",
-    "colors": "^0.6.2",
-    "consola": "^2.12.1",
-    "globby": "^11.0.1",
-    "inquirer": "^7.0.1",
-    "kofu-optimist": "^0.6.3",
-    "lodash": "^4.17.19",
-    "nopt": "~2.1.2",
-    "pegjs-each-node": "^0.2.1",
-    "StringScanner": "~0.0.3",
-    "transform-imports": "^2.1.1"
-  },
-  "optionalDependencies": {
-    "escodegen": "~0.0.24",
-    "esmangle": "~0.0.8",
-    "mambacodegen": "0.1.1",
-    "prettyjson": "*",
-    "source-map": "0.1.11"
+    "jest": "^29.7.0"
   },
   "engines": {
-    "node": ">=14.8.x"
+    "node": ">=18"
   },
   "jest": {
+    "testEnvironment": "node",
     "moduleFileExtensions": [
       "mamba",
       "js"
     ],
-    "transformIgnorePatterns": [],
     "transform": {
-      ".*": "<rootDir>/tdd/testprocessor.js"
+      "\\.mamba$": "<rootDir>/tdd/testprocessor.js"
     },
     "testMatch": [
-      "<rootDir>/**/*.spec.mamba"
+      "<rootDir>/tdd/**/*.spec.mamba"
     ]
   },
-  "license": "MIT"
+  "license": "MIT",
+  "files": [
+    "lib",
+    "vendor",
+    "bin",
+    "utils/esm.js",
+    "register.js",
+    "decision.js",
+    "stdlib.js",
+    "mambaview.js",
+    "LICENSE",
+    "README.md",
+    "CHANGELOG.md",
+    "docs",
+    "jest.js"
+  ]
 }

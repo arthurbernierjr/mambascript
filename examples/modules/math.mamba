@@ -1,0 +1,4 @@
+# share exports; grab imports. Object form shares each member.
+add = (a :: Number, b :: Number) -> a + b
+sub = (a :: Number, b :: Number) -> a - b
+share {add, sub}

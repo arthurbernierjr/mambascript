@@ -1,69 +1,75 @@
+# `mambascript`: the fine-grained compiler CLI (stdin/stdout friendly).
+# `mamba` (see mamba.mamba) is the everyday command: run, compile, repl, init.
 fs = require 'fs'
 path = require 'path'
-{concat, foldl} = require './functional-helpers'
+{inspect} = require 'util'
+{OptionParser} = require './optparse'
 {numberLines, humanReadable} = require './helpers'
-{Preprocessor} = require './preprocessor'
-{Optimiser} = require './optimiser'
-{runMain} = require './run'
 MambaScript = require './module'
+{Preprocessor} = MambaScript
+{Optimiser} = MambaScript
 Repl = require './repl'
-nopt = require 'nopt'
-mscodegen = try require 'mambacodegen' # Need a Mamba Flavored mscodegen
-escodegen = try require 'escodegen' # Need a Mamba Flavored ESCodegen
-esmangle = try require 'esmangle' # Need a Mamba Flavored EsMangle that doesn't need optimist
+{runMain} = require './run'
 
-inspect = (o) -> (require 'util').inspect o, no, 9e9, yes
+SWITCHES = [
+  ['-b', '--bare',             'omit the top-level function wrapper']
+  ['-c', '--compile',          'output the compiled JS AST (JSON)']
+  ['-e', '--eval',             'evaluate compiled JavaScript']
+  ['-f', '--mscodegen',        'output mscodegen-generated MambaScript code']
+  ['-i', '--input [FILE]',     'file to be used as input instead of STDIN']
+  ['-I', '--require [FILE]',   'require a library before a script is executed']
+  ['-j', '--js',               'generate JavaScript output']
+  ['-l', '--literate',         'treat the input as literate MambaScript code']
+  ['-o', '--output [FILE]',    'file to be used as output instead of STDOUT']
+  ['-p', '--parse',            'output a JSON-serialised AST representation of the input']
+  ['-v', '--version',          'display the version number']
+  [      '--cli [INPUT]',      'pass a string from the command line as input']
+  [      '--debug',            'output intermediate representations on stderr for debug']
+  [      '--help',             'display this help message']
+  [      '--optimise',         'enable optimisations (default: on; --no-optimise to disable)']
+  [      '--raw',              'preserve source position and raw parse information']
+  [      '--repl',             'run an interactive MambaScript REPL']
+  [      '--source-map',       'generate source map']
+  [      '--source-map-file [FILE]', 'file used as output for source map when using --js']
+  [      '--typecheck',        'type check the input (default: on, warnings only; --no-typecheck to disable)']
+  [      '--strict',           'fail compilation on type errors']
+]
 
-knownOpts = {}
-option = -> knownOpts[o] = Boolean for o in arguments; return
-parameter = -> knownOpts[p] = String for p in arguments; return
+BANNER = """
+  Usage: mambascript [OPTIONS] [-- ARGS]
 
-optAliases =
-  b: '--bare'
-  c: '--compile'
-  e: '--eval'
-  f: '--mscodegen'
-  I: '--require'
-  i: '--input'
-  j: '--js'
-  l: '--literate'
-  m: '--minify'
-  o: '--output'
-  p: '--parse'
-  v: '--version'
-  w: '--watch'
-  z: '--svelte'
+    mambascript -j -i input.mamba -o output.js   compile a file
+    mambascript --js < input.mamba               compile stdin to stdout
+    mambascript script.mamba arg0 arg1           run a script (implies --eval)
+    mambascript                                  start the REPL
+"""
 
-option 'parse', 'compile', 'optimise', 'debug', 'literate', 'raw', 'version', 'help', 'typed2cs', 'svelte'
-parameter 'cli', 'input', 'nodejs', 'output', 'watch'
+parser = new OptionParser SWITCHES, BANNER
 
-if escodegen?
-  option 'bare', 'js', 'source-map', 'eval', 'repl'
-  parameter 'source-map-file', 'require'
-  if esmangle?
-    option 'minify'
+try
+  options = parser.parse process.argv[2..]
+catch e
+  console.error "Error: #{e.message}"
+  console.error parser.help()
+  process.exit 1
 
-if mscodegen?
-  option 'mscodegen'
-
-
-options = nopt knownOpts, optAliases, process.argv, 2
-positionalArgs = options.argv.remain
-delete options.argv
+positionalArgs = options.arguments
+additionalArgs = []
 
 # default values
 options.optimise ?= yes
-
+options.typecheck ?= yes
 options.sourceMap = options['source-map']
 options.sourceMapFile = options['source-map-file']
-
+typeCheckMode =
+  if options.typecheck is false then 'off'
+  else if options.strict then 'error'
+  else 'warn'
 
 # input validation
 
-unless options.compile or options.js or options.sourceMap or options.parse or options.eval or options.mscodegen
-  if not escodegen?
-    options.compile = on
-  else if positionalArgs.length
+unless options.compile or options.js or options.sourceMap or options.parse or options.eval or options.mscodegen or options.help or options.version
+  if positionalArgs.length
     options.eval = on
     options.input = positionalArgs.shift()
     additionalArgs = positionalArgs
@@ -72,13 +78,14 @@ unless options.compile or options.js or options.sourceMap or options.parse or op
 
 # mutual exclusions
 # - p (parse), c (compile), j (js), source-map, e (eval), mscodegen, repl
-if 1 isnt (options.parse ? 0) + (options.compile ? 0) + (options.js ? 0) + (options.sourceMap ? 0) + (options.eval ? 0) + (options.mscodegen ? 0) + (options.repl ? 0)
+count = (opts...) -> (1 for o in opts when o).length
+if (count options.parse, options.compile, options.js, options.sourceMap, options.eval, options.mscodegen, options.repl) > 1
   console.error "Error: At most one of --parse (-p), --compile (-c), --js (-j), --source-map, --eval (-e), --mscodegen, or --repl may be used."
   process.exit 1
 
-# - i (input), w (watch), cli
-if 1 < options.input? + options.watch? + options.cli?
-  console.error 'Error: At most one of --input (-i), --watch (-w), or --cli may be used.'
+# - i (input), cli
+if (count options.input?, options.cli?) > 1
+  console.error 'Error: At most one of --input (-i) or --cli may be used.'
   process.exit 1
 
 # dependencies
@@ -87,12 +94,7 @@ if options.require? and not options.eval
   console.error 'Error: --require (-I) depends on --eval (-e)'
   process.exit 1
 
-# - m (minify) depends on escodegen and esmangle and (c (compile) or e (eval))
-if options.minify and not (options.js or options.eval)
-  console.error 'Error: --minify does not make sense without --js or --eval'
-  process.exit 1
-
-# - b (bare) depends on escodegen and (c (compile) or e (eval)
+# - b (bare) depends on (c (compile) or j (js) or source-map or e (eval))
 if options.bare and not (options.compile or options.js or options.sourceMap or options.eval)
   console.error 'Error: --bare does not make sense without --compile, --js, --source-map, or --eval'
   process.exit 1
@@ -103,13 +105,11 @@ if options.sourceMapFile and not options.js
   process.exit 1
 
 # - i (input) depends on o (output) when input is a directory
-if options.input? and (fs.statSync options.input).isDirectory() and (not options.output? or (fs.statSync options.output)?.isFile())
-  console.error 'Error: when --input is a directory, --output must be provided, and --output must not reference a file'
+if options.input? and not (fs.existsSync options.input)
+  console.error "Error: input file not found: #{options.input}"
   process.exit 1
-
-# - mscodegen depends on mscodegen
-if options.mscodegen and not mscodegen?
-  console.error 'Error: mscodegen must be installed to use --mscodegen'
+if options.input? and (fs.statSync options.input).isDirectory() and (not options.output? or (fs.existsSync(options.output) and (fs.statSync options.output).isFile()))
+  console.error 'Error: when --input is a directory, --output must be provided, and --output must not reference a file'
   process.exit 1
 
 
@@ -124,55 +124,24 @@ output = (out) ->
 
 # start processing options
 if options.help
-  $0 = if process.argv[0] is 'node' then process.argv[1] else process.argv[0]
-  $0 = path.basename $0
+  console.log parser.help()
+  console.log """
 
-  console.log "
-  Usage: (OPT is interpreted by #{$0}, ARG is passed to FILE)
+    Unless given --input or --cli flags, `mambascript` operates on stdin/stdout.
+    When none of --{parse,compile,js,source-map,eval,mscodegen,repl} are given,
+      If positional arguments were given
+        * --eval is implied
+        * the first positional argument is used as an input filename
+        * additional positional arguments are passed as arguments to the script
+      Else --repl is implied
 
-    #{$0} OPT* -{p,c,j,f} OPT*
-      example: #{$0} --js --no-optimise <input.mamba >output.js
-    #{$0} [-e] FILE {OPT,ARG}* [-- ARG*]
-      example: #{$0} myfile.mamba arg0 arg1
-    #{$0} OPT* [--repl] OPT*
-      example: #{$0}
-
-  -b, --bare              omit the top-level function wrapper
-  -c, --compile           compile input .mamba file to js
-  -z, --svelte           compile input .mamba file to js svelte
-  -e, --eval              evaluate compiled JavaScript
-  -f, --mscodegen         output mscodegen-generated MambaScript code
-  -i, --input FILE        file to be used as input instead of STDIN
-  -I, --require FILE      require a library before a script is executed
-  -j, --js                generate JavaScript output
-  -l, --literate          treat the input as literate MambaScript code
-  -m, --minify            run compiled javascript output through a JS minifier
-  -o, --output FILE       file to be used as output instead of STDOUT
-  -p, --parse             output a JSON-serialised AST representation of the input
-  -v, --version           display the version number
-  -w, --watch FILE        watch the given file/directory for changes
-  --cli INPUT             pass a string from the command line as input
-  --debug                 output intermediate representations on stderr for debug
-  --help                  display this help message
-  --nodejs OPTS           pass options through to the node binary
-  --optimise              enable optimisations (default: on)
-  --raw                   preserve source position and raw parse information
-  --repl                  run an interactive TypedMambaScript REPL
-  --source-map            generate source map
-  --source-map-file FILE  file used as output for source map when using --js
-
-  Unless given --input or --cli flags, `#{$0}` will operate on stdin/stdout.
-  When none of --{parse,compile,js,source-map,eval,mscodegen,repl} are given,
-    If positional arguments were given
-      * --eval is implied
-      * the first positional argument is used as an input filename
-      * additional positional arguments are passed as arguments to the script
-    Else --repl is implied
-"
+    Type checking: on by default and reports warnings; --strict turns type errors
+    into a failed compile (exit 1); --no-typecheck turns the checker off.
+    Environment: MAMBA_TYPECHECK=off|warn|error sets the default for `require` hooks.
+  """
 
 else if options.version
-  pkg = require './../package.json'
-  console.log "mambascript version #{pkg.version}"
+  console.log "mambascript version #{MambaScript.VERSION}"
 
 else if options.repl
   MambaScript.register()
@@ -204,13 +173,16 @@ else
         preprocessed = Preprocessor.process input, literate: options.literate
         console.error numberLines humanReadable preprocessed
 
-    # parse
+    # parse (+ type check)
     try
       result = MambaScript.parse input,
         optimise: no
         raw: options.raw or options.sourceMap or options.sourceMapFile or options.eval
         inputSource: inputSource
+        filename: inputName
         literate: options.literate
+        typeCheck: typeCheckMode
+        warn: (msg) -> console.error msg
     catch e
       console.error e.message
       process.exit 1
@@ -225,7 +197,7 @@ else
     # --parse
     if options.parse
       if result?
-        output inspect result.toBasicObject()
+        output inspect result.toBasicObject(), false, null
         return
       else
         process.exit 1
@@ -236,7 +208,7 @@ else
 
     # cs code gen
     if options.mscodegen
-      try result = mscodegen.generate result
+      try result = MambaScript.compileTypedToCS result
       catch e
         console.error (e.stack or e.message)
         process.exit 1
@@ -247,12 +219,18 @@ else
         process.exit 1
 
     # compile
-    jsAST = MambaScript.compile result, bare: options.bare
+    try
+      jsAST = MambaScript.compile result,
+        bare: options.bare
+        stdlibPath: if options.eval then MambaScript.stdlibPath else undefined
+    catch e
+      console.error (e.stack or e.message)
+      process.exit 1
 
     # --compile
     if options.compile
       if jsAST?
-        output inspect jsAST
+        output inspect jsAST, false, null
         return
       else
         process.exit 1
@@ -261,17 +239,9 @@ else
       console.error "### COMPILED JS-AST ###"
       console.error inspect jsAST
 
-    # minification
-    if options.minify
-      try
-        jsAST = esmangle.mangle (esmangle.optimize jsAST), destructive: yes
-      catch e
-        console.error (e.stack or e.message)
-        process.exit 1
-
     if options.sourceMap
       # source map generation
-      try sourceMap = MambaScript.sourceMap jsAST, inputName, compact: options.minify
+      try sourceMap = MambaScript.sourceMap jsAST, inputName
       catch e
         console.error (e.stack or e.message)
         process.exit 1
@@ -284,7 +254,7 @@ else
 
     # js code gen
     try
-      {code: js, map: sourceMap} = MambaScript.jsWithSourceMap jsAST, inputName, compact: options.minify
+      {code: js, map: sourceMap} = MambaScript.jsWithSourceMap jsAST, inputName
     catch e
       console.error (e.stack or e.message)
       process.exit 1
@@ -309,6 +279,8 @@ else
     # --eval
     if options.eval
       MambaScript.register()
+      if options.require?
+        require (if options.require[0] is '.' then path.resolve options.require else options.require)
       process.argv = [process.argv[1], options.input].concat additionalArgs
       runMain input, js, jsAST, inputSource
       return
@@ -324,8 +296,6 @@ else
         throw err if err?
         input = contents
         do processInput
-  else if options.watch?
-    options.watch # TODO: watch
   else if options.cli?
     input = options.cli
     do processInput

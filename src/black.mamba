@@ -11,7 +11,7 @@
 
 
 black = module.exports
-mamba = require '../lib/light-module'
+mamba = require './light-module'
 
 black.version = '0.1.3'
 
@@ -35,7 +35,7 @@ black.doctypes =
 # consequently to any helpers it might need. So we need to reintroduce these
 # inside any "rewritten" function.
 mambascript_helpers = """
-  var present = console.log;
+  var present = console.log, complain = console.warn;
 """.replace /\n/g, ''
 
 # Private HTML element reference.
@@ -112,7 +112,7 @@ skeleton = (data = {}) ->
       classes = []
 
       for i in str.split '.'
-        if '#' in i
+        if i.indexOf('#') isnt -1  # (no compiler helper: this code is stringified)
           id = i.replace '#', ''
         else
           classes.push i unless i is ''

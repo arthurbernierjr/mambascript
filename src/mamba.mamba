@@ -1,0 +1,233 @@
+# `mamba`: the everyday MambaScript command.
+#
+#   mamba file.mamba            run a file
+#   mamba -c file.mamba [...]   compile to .js next to the source (or -o DIR)
+#   mamba -z file.mamba         compile to ESM-style output
+#   mamba init my-app           scaffold a new project
+#   mamba                       start the REPL
+fs = require 'fs'
+path = require 'path'
+{OptionParser} = require './optparse'
+MambaScript = require './module'
+repl = require './repl'
+{runMain} = require './run'
+
+SWITCHES = [
+  ['-c', '--compile',        'compile .mamba files to JavaScript']
+  ['-z', '--svelte',         'compile .mamba files to ESM-style JavaScript']
+  ['-e', '--execute [FILE]', 'run a .mamba file (default when a file is given)']
+  ['-o', '--out [DIR]',      'output directory for compiled files']
+  ['-j', '--join [FILE]',    'concatenate all compiled files into FILE']
+  ['-b', '--bare',           'omit the top-level function wrapper']
+  ['-p', '--print',          'print compiled JavaScript to stdout instead of writing files']
+  ['-s', '--strict',         'fail compilation on type errors']
+  ['-d', '--debug',          'print the parsed AST (with --csast) or compiled code on stderr']
+  ['-v', '--version',        'print the version']
+  ['-h', '--help',           'show this help']
+  [      '--typecheck',      'type check (default: on, warnings only; --no-typecheck to disable)']
+  [      '--csast',          'print the MambaScript AST and stop']
+  [      '--mscodegen',      'print the mscodegen rendering of the AST and stop']
+]
+
+BANNER = """
+  Usage: mamba [OPTIONS] [FILE ...] [-- ARGS]
+
+    mamba app.mamba                 run app.mamba
+    mamba -c src/*.mamba -o lib     compile files into lib/
+    mamba -z src/*.mamba -o dist    compile to ESM-style output
+    mamba init my-app               create a new project in ./my-app
+    mamba                           start the REPL
+"""
+
+parser = new OptionParser SWITCHES, BANNER
+
+fail = (message) ->
+  console.error message
+  process.exit 1
+
+try
+  argv = parser.parse process.argv[2..]
+  # compile modes take options anywhere: `mamba -c src/*.mamba -o lib`
+  if argv.compile or argv.svelte
+    argv = parser.parse process.argv[2..], interleaved: yes
+catch e
+  fail "#{e.message}\n#{parser.help()}"
+
+typeCheckMode =
+  if argv.typecheck is false then 'off'
+  else if argv.strict then 'error'
+  else 'warn'
+
+# Runtime support for `module X.Y` namespaces (only injected when used).
+moduleCode = 'var _include_,_module_;_module_=function(e){return function(t,n,r){var i,s,o,u,a,f,l;r==null&&(r=o),o=(f=typeof window!=="undefined"&&window!==null?window:global)!=null?f:e,r==null&&(r=o),i=[],l=t.split(".");for(u=0,a=l.length;u<a;u++)s=l[u],r[s]==null&&(r[s]={}),r=r[s],i.push(r);return n.apply(r,i)}}(this),_include_=function(e,t){var n,r;for(n in t)r=t[n],e[n]=r;return t};'
+
+usesModules = -> global._root_?.hasModule
+
+parseFile = (fpath, source, extra = {}) ->
+  opts =
+    optimise: extra.optimise ? true
+    raw: true
+    inputSource: fpath
+    filename: fpath
+    typeCheck: typeCheckMode
+    warn: (msg) -> console.error msg
+  MambaScript.parse source, opts
+
+compileSource = (fpath, source, {esm, bare, stdlibPath} = {}) ->
+  csAst = parseFile fpath, source, optimise: false
+  if argv.csast
+    console.log JSON.stringify csAst.toBasicObject(), null, 2
+    process.exit 0
+  if argv.mscodegen
+    console.log MambaScript.compileTypedToCS csAst
+    process.exit 0
+  jsAst = MambaScript.compile csAst, {bare: bare ? !!argv.bare, stdlibPath}
+  code = if esm then MambaScript.jsEsm jsAst else MambaScript.js jsAst
+  code = "#{moduleCode}\n#{code}" if usesModules()
+  {code, jsAst}
+
+outputPathFor = (fpath) ->
+  name = path.basename(fpath).replace(/\.(mamba|kofu|coffee)$/, '') + '.js'
+  if argv.out then path.join argv.out, name else path.join (path.dirname fpath), name
+
+writeOut = (to, code) ->
+  fs.mkdirSync (path.dirname to), recursive: true
+  fs.writeFileSync to, code
+  console.error "compile: -> #{to}"
+
+compileFiles = (files, esm) ->
+  fail "mamba: no input files\n#{parser.help()}" unless files.length
+  outputs = []
+  for fpath in files
+    source = fs.readFileSync(fpath).toString()
+    try
+      {code} = compileSource fpath, source, {esm, bare: true}
+    catch e
+      console.error "Error in #{fpath}"
+      fail (if argv.debug then (e.stack or e.message) else e.message)
+    outputs.push {from: fpath, to: outputPathFor(fpath), code}
+  if argv.print
+    process.stdout.write o.code + '\n' for o in outputs
+  else if argv.join
+    to = if argv.out then path.join argv.out, argv.join else argv.join
+    writeOut to, (o.code for o in outputs).join '\n'
+  else
+    writeOut o.to, o.code for o in outputs
+
+execute = (fpath, scriptArgs) ->
+  fail "mamba: file not found: #{fpath}" unless fs.existsSync fpath
+  source = fs.readFileSync(fpath).toString()
+  MambaScript.register()
+  try
+    {code, jsAst} = compileSource fpath, source, {bare: true, stdlibPath: MambaScript.stdlibPath}
+  catch e
+    console.error "Error in #{fpath}"
+    fail (if argv.debug then (e.stack or e.message) else e.message)
+  console.error code if argv.debug
+  process.argv = [process.argv[0], path.resolve(fpath)].concat scriptArgs
+  runMain source, code, jsAst, path.resolve fpath
+
+# --- mamba init ---------------------------------------------------------------
+
+scaffold = (dir) ->
+  fail "mamba init: please name the project directory (mamba init my-app)" unless dir
+  target = path.resolve dir
+  if fs.existsSync(target) and fs.readdirSync(target).length
+    fail "mamba init: #{dir} exists and is not empty"
+  name = path.basename(target).toLowerCase().replace(/[^a-z0-9-_]/g, '-')
+  files =
+    'package.json': JSON.stringify({
+      name: name
+      version: '0.1.0'
+      description: 'A MambaScript project'
+      main: 'src/index.mamba'
+      scripts:
+        start: 'mamba src/index.mamba'
+        build: 'mamba -c src/*.mamba -o lib'
+        test: 'jest'
+      dependencies: mambascript: "^#{MambaScript.VERSION}"
+      devDependencies: jest: '^29.7.0'
+      jest:
+        testEnvironment: 'node'
+        moduleFileExtensions: ['mamba', 'js']
+        transform: '\\.mamba$': 'mambascript/jest'
+        testMatch: ['<rootDir>/tdd/**/*.spec.mamba']
+    }, null, 2) + '\n'
+    'src/index.mamba': """
+      # #{name} - written in MambaScript
+      grab {greet} from './greeter'
+
+      blueprint App
+        name :: String
+        constructor: (name :: String) ->
+          @name = name
+
+        start: ->
+          message = waitForIt greet @name
+          present message
+          message
+
+      app = make App 'world'
+      app.start() if require.main is module
+
+      share {App}
+
+    """
+    'src/greeter.mamba': """
+      # Functions that use waitForIt become async automatically.
+      greet = (name :: String) ->
+        waitForIt new Promise (resolve) -> setTimeout resolve, 10
+        "Hello, #{'#{name}'}!"
+
+      share {greet}
+
+    """
+    'tdd/index.spec.mamba': """
+      {App} = require '../src/index'
+
+      describe 'App', ->
+        it 'greets by name', ->
+          app = make App 'mamba'
+          expect(waitForIt app.start()).toBe 'Hello, mamba!'
+          return
+
+    """
+    '.gitignore': "node_modules/\nlib/\n"
+    'README.md': """
+      # #{name}
+
+      A [MambaScript](https://github.com/arthurbernierjr/mambascript) project.
+
+          npm install
+          npm start        # run src/index.mamba
+          npm test         # jest, with .mamba specs under tdd/
+          npm run build    # compile src/ into lib/
+
+    """
+  for own rel, content of files
+    full = path.join target, rel
+    fs.mkdirSync (path.dirname full), recursive: true
+    fs.writeFileSync full, content
+    console.log "  create #{path.join dir, rel}"
+  console.log "\nDone. Next:\n  cd #{dir}\n  npm install\n  npm start"
+
+# --- dispatch ----------------------------------------------------------------
+
+positional = argv.arguments ? []
+
+if argv.help
+  console.log parser.help()
+else if argv.version
+  console.log "MambaScript #{MambaScript.VERSION}"
+else if positional[0] is 'init'
+  scaffold positional[1]
+else if argv.svelte
+  compileFiles positional, true
+else if argv.compile
+  compileFiles positional, false
+else if argv.execute? or positional.length
+  fpath = if typeof argv.execute is 'string' then argv.execute else positional.shift()
+  execute fpath, positional
+else
+  MambaScript.register()
+  repl.start()

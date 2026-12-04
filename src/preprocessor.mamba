@@ -1,5 +1,5 @@
 {pointToErrorLocation} = require './helpers'
-StringScanner = require 'StringScanner'
+StringScanner = require './string-scanner'
 reminder = 'no big deal take a look at your code. Are you sure you are following the KOFU principles of writing Unfancy Typed JavaScript'
 
 # TODO: better comments

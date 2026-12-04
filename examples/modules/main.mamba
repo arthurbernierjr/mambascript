@@ -1,0 +1,4 @@
+# Run with: mamba examples/modules/main.mamba
+grab {add, sub} from './math'
+present add 2, 3
+present sub 2, 3

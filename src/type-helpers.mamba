@@ -31,8 +31,21 @@
     else if val instanceof Object
       rewrite(val, replacer)
 
-class @TypeError
-  constructor: (@message) ->
+# A real Error subclass carrying the structured reporter entries.
+# `new TypeError(message, errors, file)`; `e instanceof Error` and
+# `e instanceof TypeError` are both true. (A plain constructor function so the
+# `new` call returns the Error object we build.)
+TypeError = (message, errors = [], file = null) ->
+  err = new Error message
+  err.name = 'MambaTypeError'
+  err.errors = errors
+  err.file = file
+  Object.setPrototypeOf err, TypeError.prototype
+  err
+TypeError.prototype = Object.create Error.prototype,
+  constructor: value: TypeError, writable: yes, configurable: yes
+  name: value: 'MambaTypeError', writable: yes, configurable: yes
+@TypeError = TypeError
 
 NumberInterface =
   toString:

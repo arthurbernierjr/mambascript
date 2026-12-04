@@ -1,0 +1,86 @@
+# MambaView (BlackMamba): HTML templates written as MambaScript functions.
+MambaScript = require '../../lib/module'
+{MambaView, BlackMamba} = MambaScript
+
+describe 'MambaView', ->
+  it 'is exported under both names and as require("mambascript/mambaview")', ->
+    expect(BlackMamba).toBe MambaView
+    expect(require '../../mambaview').toBe MambaView
+    expect(typeof MambaView.render).toBe 'function'
+    expect(typeof MambaView.compile).toBe 'function'
+    return
+
+  it 'renders nested tags to an HTML string', ->
+    html = MambaView.render ->
+      doctype 5
+      html ->
+        head -> title 'Hi'
+        body ->
+          h1 '#top.big', 'Hello'
+          p 'world'
+    expect(html).toBe '<!DOCTYPE html><html><head><title>Hi</title></head><body><h1 id="top" class="big">Hello</h1><p>world</p></body></html>'
+    return
+
+  it 'renders attributes, booleans and data attributes', ->
+    html = MambaView.render ->
+      input type: 'checkbox', checked: yes, data: {role: 'x'}
+      a href: '/x', 'link'
+    expect(html).toBe '<input type="checkbox" checked="checked" data-role="x" /><a href="/x">link</a>'
+    return
+
+  it 'self-closes void elements', ->
+    expect(MambaView.render -> br()).toBe '<br />'
+    expect(MambaView.render -> img src: 'a.png').toBe '<img src="a.png" />'
+    return
+
+  it 'passes data as @', ->
+    html = MambaView.render (-> p @name), {name: 'mamba'}
+    expect(html).toBe '<p>mamba</p>'
+    return
+
+  it 'supports locals', ->
+    html = MambaView.render (-> p name), {locals: {name: 'local'}}
+    expect(html).toBe '<p>local</p>'
+    return
+
+  it 'autoescapes when asked, and h() always escapes', ->
+    tpl = -> p '<b>'
+    expect(MambaView.render tpl).toBe '<p><b></p>'
+    expect(MambaView.render tpl, autoescape: yes).toBe '<p>&lt;b&gt;</p>'
+    expect(MambaView.render -> p h '<i>').toBe '<p>&lt;i&gt;</p>'
+    return
+
+  it 'formats with indentation when format is on', ->
+    html = MambaView.render (-> div -> p 'x'), format: yes
+    expect(html).toMatch /<div>\n  <p>x<\/p>\n<\/div>/
+    return
+
+  it 'renders comments, text and the mambascript helper block', ->
+    html = MambaView.render ->
+      comment 'note'
+      text 'raw'
+      mambascript -> window.ready = yes
+    expect(html).toMatch /<!--note-->raw<script>/
+    expect(html).toMatch /window\.ready = true/
+    return
+
+  it 'compile returns a standalone function', ->
+    tpl = MambaView.compile -> ul -> li 'a'
+    expect(typeof tpl).toBe 'function'
+    expect(tpl {}).toBe '<ul><li>a</li></ul>'
+    return
+
+  it 'accepts a MambaScript source string as the template', ->
+    expect(MambaView.render "div -> span 'from source'").toBe '<div><span>from source</span></div>'
+    return
+
+  it 'uses `present` inside templates without a declaration', ->
+    out = []
+    orig = console.log
+    console.log = (args...) -> out.push args.join ' '
+    try
+      MambaView.render -> p -> present 'inside'
+    finally
+      console.log = orig
+    expect(out).toEqual ['inside']
+    return

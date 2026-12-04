@@ -31,7 +31,7 @@
 util = require 'util'
 reporter = require './reporter'
 CS = require './nodes'
-_ = require 'lodash'
+_ = require './underscore'
 {ImplicitAny} = require './types'
 
 # correctExtends :: Scope * TypeAnnotation -> TypeAnnotation[]
@@ -115,12 +115,12 @@ isAcceptable = (scope, left, right) ->
   # debug 'left', leftAnnotation
   # debug 'right', rightAnnotation
 
-  # typeArguments
-  if leftAnnotation.identifier?.identifier?.typeArguments?.length
-    console.error leftAnnotation.identifier.identifier.typeArguments
-
   # Grasp if left is any
   return true if not leftAnnotation? or not rightAnnotation? # FIXME
+  # Gradual typing: `Any` on either side is always acceptable. An untyped value
+  # (implicit Any) flowing into a typed slot is the whole point of optional types.
+  isAny = (ann) -> ann?.identifier?.typeRef is 'Any' and not ann.identifier.isArray
+  return true if isAny(leftAnnotation) or isAny(rightAnnotation)
 
   if leftAnnotation.nodeType is 'primitiveIdentifier'
     if leftAnnotation.identifier.typeRef is 'Any'
@@ -172,7 +172,9 @@ isAcceptable = (scope, left, right) ->
       return true
     else
       return false
-  true # FIXME: pass all unknow pattern
+  # Unknown pattern: assume compatible, but say so (fatal under --strict).
+  reporter.add_warning node, 'type checker: unknown type pattern, assuming compatible'
+  true
 
 
 util = require 'util'
@@ -203,11 +205,9 @@ formatType = (node, prefix = '') ->
     util.inspect node, false, null
 
 typeErrorText = (left, right) ->
-  header = "\nTypeError:"
   l = formatType left, '  '
   r = formatType right, '  '
   """
-  #{header}
   required:
   #{l}
   assignee:

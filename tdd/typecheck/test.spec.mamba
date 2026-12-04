@@ -1,0 +1,105 @@
+# Type checking: errors are reported with file:line:col, modes work, state resets.
+MambaScript = require '../../lib/module'
+
+typed = (src, opts = {}) -> ->
+  options = {raw: yes, optimise: no, typeCheck: 'error', filename: 'inline.mamba', warn: (->)}
+  options[k] = v for own k, v of opts
+  MambaScript.parse src, options
+
+describe 'type checking', ->
+  it 'rejects a bad assignment and names the location', ->
+    expect(typed "x :: Int = 'a'").toThrow /inline\.mamba:1:\d+/
+    return
+
+  it 'accepts a good assignment', ->
+    expect(typed "x :: Int = 1").not.toThrow()
+    return
+
+  it 'reports a typed function returning the wrong type', ->
+    expect(typed "f :: Int -> Int = (n) -> 'nope'").toThrow /inline\.mamba:1:\d+/
+    return
+
+  it 'checks bodies under while and try', ->
+    expect(typed "while yes\n  y :: Int = 'a'").toThrow()
+    expect(typed "try\n  z :: String = 5\ncatch e\n  e").toThrow()
+    return
+
+  it 'checks the right side of and / or', ->
+    expect(typed "ok = yes and (w :: Int = 'a')").toThrow()
+    return
+
+  it 'resets checker state between compiles', ->
+    expect(typed "x :: Int = 'a'").toThrow()
+    expect(typed "x :: Int = 1").not.toThrow()
+    expect(typed "x :: Int = 2").not.toThrow()
+    return
+
+  it 'warn mode reports through the warn callback without throwing', ->
+    messages = []
+    expect(typed "x :: Int = 'a'", typeCheck: 'warn', warn: (m) -> messages.push m).not.toThrow()
+    expect(messages.length).toBe 1
+    expect(messages[0]).toMatch /inline\.mamba:1:\d+/
+    expect(messages[0]).toMatch /TypeError/
+    return
+
+  it 'is warn mode by default', ->
+    messages = []
+    MambaScript.parse "x :: Int = 'a'", {raw: yes, warn: (m) -> messages.push m}
+    expect(messages.length).toBe 1
+    return
+
+  it 'off mode skips the checker entirely', ->
+    expect(typed "x :: Int = 'a'", typeCheck: 'off').not.toThrow()
+    return
+
+  it 'throws a real Error carrying the structured entries', ->
+    try
+      typed("x :: Int = 'a'")()
+    catch e
+      expect(e instanceof Error).toBe yes
+      expect(e instanceof MambaScript.TypeError).toBe yes
+      expect(e.errors.length).toBe 1
+      expect(e.errors[0].line).toBe 1
+      expect(e.file).toBe 'inline.mamba'
+    return
+
+  it 'includes a code frame pointing at the line', ->
+    try
+      typed("a = 1\nb :: String = 2\nc = 3")()
+    catch e
+      expect(e.message).toMatch /2 : b :: String = 2/
+    return
+
+  it 'lets untyped (Any) values flow into typed slots - gradual typing', ->
+    expect(typed "blueprint P\n  name :: String\n  constructor: (name) ->\n    @name = name").not.toThrow()
+    expect(typed "f = (x) -> x\ny :: Int = f 1").not.toThrow()
+    return
+
+  it 'does not report double bind for plain reassignment', ->
+    expect(typed "if tok = scan 1\n  go tok\nif tok = scan 2\n  go tok").not.toThrow()
+    expect(typed "whenever k\n  when 'a'\n    if tok = scan 1 then go tok\n  when 'b'\n    if tok = scan 2 then go tok").not.toThrow()
+    expect(typed "whenever k\n  when 1\n    t = (e) -> e\n  when 2\n    t = (e) -> e").not.toThrow()
+    return
+
+  it 'still reports a conflicting re-declaration', ->
+    expect(typed "x :: Int = 1\nx :: String = 'a'").toThrow /double bind/
+    return
+
+  it 'allows a subclass to redeclare an inherited field with a compatible type', ->
+    expect(typed "blueprint Human\n  name :: String\nblueprint Hero inheritsFrom Human\n  name :: String\n  powers :: String[]").not.toThrow()
+    expect(typed "blueprint Human\n  name :: String\nblueprint Hero inheritsFrom Human\n  name :: Int").toThrow /double bind/
+    return
+
+  it 'does not check positions after a spread argument', ->
+    expect(typed "f = (a :: Number, b :: Number) -> a + b\npair = [1, 2]\nf pair...").not.toThrow()
+    return
+
+  it 'keeps array types through generic substitution', ->
+    expect(typed "map<T, U> :: T[] * (T -> U) -> U[]\nmap = (list, fn) -> (fn i for i in list)\nlist :: String[] = map<Int, String> [1..3], (n) -> 'x'").not.toThrow()
+    expect(typed "map<T, U> :: T[] * (T -> U) -> U[]\nmap = (list, fn) -> (fn i for i in list)\nlist :: Int = map<Int, String> [1..3], (n) -> 'x'").toThrow()
+    return
+
+  it 'rejects a bad argument to a typed function', ->
+    expect(typed "f :: Int -> Int = (n) -> n\nf 'a'").toThrow()
+    expect(typed "f :: Int -> Int = (n) -> n\nf 1").not.toThrow()
+    return

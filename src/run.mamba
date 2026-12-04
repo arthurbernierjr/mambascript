@@ -3,7 +3,7 @@
 path = require 'path'
 Module = require 'module'
 MambaScript = require './module'
-{SourceMapConsumer} = require 'source-map'
+{SourceMapConsumer} = require '../vendor/source-map/lib/source-map'
 
 # NodeJS / V8 have no support for transforming positions in stack traces using
 # sourceMap, so we must monkey-patch Error to display MambaScript source

@@ -1,3 +1,7 @@
+# The compiler core: preprocess -> parse -> type check -> optimise -> compile
+# -> JavaScript. `module.mamba` adds MambaView, Decision, the stdlib and the
+# require hook on top of this. MambaView requires this file directly to avoid
+# a circular dependency.
 {formatParserError} = require './helpers'
 Nodes = require './nodes'
 {Preprocessor} = require './preprocessor'
@@ -7,10 +11,10 @@ TypeWalker = require './type-walker'
 {Compiler} = require './compiler'
 reporter = require './reporter'
 {TypeError} = require './type-helpers'
-mscodegen = try require 'mambacodegen'
-escodegen = try require 'escodegen'
+mscodegen = require '../vendor/mambacodegen/lib/mscodegen'
+escodegen = require '../vendor/escodegen/escodegen'
 ESMRewriter = require '../utils/esm'
-
+path = require 'path'
 
 pkg = require './../package.json'
 
@@ -23,6 +27,8 @@ escodegenFormat =
   quotes: 'auto'
   parentheses: no
 
+TYPE_CHECK_MODES = ['off', 'warn', 'error']
+
 MambaScript =
 
   MambaScript: MambaScript
@@ -31,45 +37,67 @@ MambaScript =
   Parser: Parser
   Preprocessor: Preprocessor
   Nodes: Nodes
+  TypeError: TypeError
+  reporter: reporter
   VERSION: pkg.version
 
+  # Absolute path of the stdlib module, for programs that run from a checkout
+  # (the compiler injects `var _ = require(<stdlibPath>)` when `_` is used).
+  stdlibPath: path.join __dirname, 'underscore'
+
+  # parse :: String * Options -> CS-AST
+  #
+  # options:
+  #   typeCheck     'off' | 'warn' (default) | 'error'
+  #   warn          (String) -> () ; receives formatted warnings (default console.warn)
+  #   filename      used in error locations
+  #   inputSource   same as filename (legacy name)
+  #   raw           keep source positions (forced on when type checking)
+  #   optimise      run the optimiser
+  #   literate      literate input
+  #   persistScope  keep the type scope from the previous parse (REPL)
   parse: (mamba, options = {}) ->
+    mode = options.typeCheck ? 'warn'
+    unless mode in TYPE_CHECK_MODES
+      throw new Error "typeCheck must be one of #{TYPE_CHECK_MODES.join ', '} (got #{mode})"
+    file = options.filename ? options.inputSource
+    raw = options.raw or mode isnt 'off'
+    reporter.clean()
+    preprocessed = null
     try
       preprocessed = Preprocessor.process mamba, literate: options.literate
       parsed = Parser.parse preprocessed,
-        raw: options.raw
-        inputSource: options.inputSource
-      # type check
-      TypeWalker.checkNodes(parsed)
-      if reporter.has_errors()
-        throw new TypeError reporter.report()
+        raw: raw
+        inputSource: options.inputSource ? file
+      unless mode is 'off'
+        TypeWalker.checkNodes parsed, persistScope: options.persistScope
+        ctx = {file, source: preprocessed}
+        warn = options.warn ? (msg) -> console.warn msg
+        if reporter.has_warnings()
+          warn reporter.reportWarnings ctx
+        if reporter.has_errors()
+          if mode is 'error'
+            throw new TypeError (reporter.report ctx), reporter.errors.slice(), file
+          else
+            warn reporter.report ctx
       return (if options.optimise then Optimiser.optimise parsed else parsed)
     catch e
-      throw e.message if e instanceof TypeError
+      throw e if e instanceof TypeError
       throw e unless e instanceof Parser.SyntaxError
       throw new Error formatParserError preprocessed, e
 
-  esCompile: (mamba, options = {}) ->
-    msAst = @parse mamba
-    jsAST = @compile msAst, bare: true
-    return @jsEsm jsAST
-
+  # compile :: CS-AST * Options -> JS-AST (basic object)
+  # options: bare, inScope, stdlibPath
   compile: (msAst, options) ->
     (Compiler.compile msAst, options).toBasicObject()
 
   compileTypedToCS: (msAst, options) ->
-    (mscodegen msAst)
-
-  # TODO
-  cs: (msAst, options) ->
-    # TODO: opt: format (default: nice defaults)
+    mscodegen.generate msAst, options
 
   jsWithSourceMap: (jsAst, name = 'unknown', options = {}) ->
-    # TODO: opt: minify (default: no)
-    throw new Error 'escodegen not found: run `npm install escodegen`' unless escodegen?
     unless {}.hasOwnProperty.call jsAst, 'type'
       jsAst = jsAst.toBasicObject()
-    targetName = options.sourceMapFile or (options.sourceMap and (options.output.match /^.*[\\\/]([^\\\/]+)$/)[1])
+    targetName = options.sourceMapFile or (options.sourceMap and options.output and (options.output.match /^.*[\\\/]([^\\\/]+)$/)?[1])
     escodegen.generate jsAst,
       comment: not options.compact
       sourceMapWithCode: yes
@@ -85,26 +113,27 @@ MambaScript =
 
   sourceMap: (jsAst, name, options) -> (@jsWithSourceMap jsAst, name, options).map
 
-  # Equivalent to original CS compile
+  # cs2js :: String * Options -> String   (whole pipeline, CommonJS output)
   cs2js: (input, options = {}) ->
     options.optimise ?= on
     msAst = MambaScript.parse input, options
-    jsAst = MambaScript.compile msAst, bare: options.bare
-    MambaScript.js jsAst, compact: options.compact or options.minify
+    jsAst = MambaScript.compile msAst, bare: options.bare, stdlibPath: options.stdlibPath
+    MambaScript.js jsAst, compact: options.compact
 
+  # smoothCompile :: String * Options -> String   (ESM-rewritten output)
   smoothCompile: (input, options = {}) ->
     options.optimise ?= on
     msAst = MambaScript.parse input, options
-    jsAst = MambaScript.compile msAst, bare: true
-    MambaScript.jsEsm jsAst, compact: options.compact or options.minify
+    jsAst = MambaScript.compile msAst, bare: true, stdlibPath: options.stdlibPath
+    MambaScript.jsEsm jsAst, compact: options.compact
 
-  svelteCompile: (input) ->
-    options = {
-      optimize: true
-      bare: true
-      header: true
-      compact: true
-    }
-    @cs2js(input, options)
+  esCompile: (mamba, options = {}) ->
+    @smoothCompile mamba, options
+
+  svelteCompile: (input, options = {}) ->
+    options.optimise ?= on
+    options.bare = true
+    options.compact ?= true
+    @cs2js input, options
 
 module.exports = MambaScript

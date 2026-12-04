@@ -1,0 +1,51 @@
+diff -ruN a/estraverse/estraverse.js b/estraverse/estraverse.js
+--- a/estraverse/estraverse.js	2026-12-03 22:47:51.202416243 -0500
++++ b/estraverse/estraverse.js	2026-12-03 22:47:51.203260614 -0500
+@@ -25,19 +25,11 @@
+ /*jslint vars:false, bitwise:true*/
+ /*jshint indent:4*/
+ /*global exports:true, define:true*/
+-(function (root, factory) {
+-    'use strict';
+-
+-    // Universal Module Definition (UMD) to support AMD, CommonJS/Node.js,
+-    // and plain browser loading,
+-    if (typeof define === 'function' && define.amd) {
+-        define(['exports'], factory);
+-    } else if (typeof exports !== 'undefined') {
+-        factory(exports);
+-    } else {
+-        factory((root.estraverse = {}));
+-    }
+-}(this, function (exports) {
++/*
++ * Vendored into MambaScript from estraverse 1.3.2 (BSD-2-Clause, see LICENSE.BSD).
++ * In-house changes: CommonJS only (UMD/AMD wrapper removed), AwaitExpression added.
++ */
++(function (exports) {
+     'use strict';
+ 
+     var Syntax,
+@@ -89,6 +81,7 @@
+         ThrowStatement: 'ThrowStatement',
+         TryStatement: 'TryStatement',
+         UnaryExpression: 'UnaryExpression',
++        AwaitExpression: 'AwaitExpression',
+         UpdateExpression: 'UpdateExpression',
+         VariableDeclaration: 'VariableDeclaration',
+         VariableDeclarator: 'VariableDeclarator',
+@@ -178,6 +171,7 @@
+         AssignmentExpression: ['left', 'right'],
+         ArrayExpression: ['elements'],
+         ArrowFunctionExpression: ['params', 'body'],
++        AwaitExpression: ['argument'],
+         BlockStatement: ['body'],
+         BinaryExpression: ['left', 'right'],
+         BreakStatement: ['label'],
+@@ -680,5 +674,5 @@
+     exports.VisitorKeys = VisitorKeys;
+     exports.VisitorOption = VisitorOption;
+     exports.Controller = Controller;
+-}));
++}(exports));
+ /* vim: set sw=4 ts=4 et tw=80 : */

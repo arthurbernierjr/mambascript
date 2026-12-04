@@ -23,15 +23,28 @@ exports.OptionParser = class OptionParser
   # executing script. This is a simpler API than many option parsers that allow
   # you to attach callback actions for every flag. Instead, you're responsible
   # for interpreting the options object.
-  parse: (args) ->
+  # With `interleaved: yes`, options may appear after positional arguments
+  # (`mamba -c a.mamba b.mamba -o lib`); otherwise parsing stops at the first
+  # positional and the rest is handed to the script untouched.
+  parse: (args, {interleaved} = {}) ->
     options = arguments: [], literals: []
     args    = normalizeArguments args
-    for arg, i in args
+    i = -1
+    # (a while loop, so a flag can consume the following argument)
+    while ++i < args.length
+      arg = args[i]
       if arg is '--'
         options.literals = args[(i + 1)..]
         break
       isOption = !!(arg.match(LONG_FLAG) or arg.match(SHORT_FLAG))
       matchedRule = no
+      # `--no-foo` turns a boolean `--foo` off
+      if negated = arg.match NEGATED_FLAG
+        for rule in @rules when rule.longFlag is "--#{negated[1]}" and not rule.hasArgument
+          options[rule.name] = false
+          matchedRule = yes
+          break
+        continue if matchedRule
       for rule in @rules
         if rule.shortFlag is arg or rule.longFlag is arg
           value = if rule.hasArgument then args[i += 1] else true
@@ -40,8 +53,11 @@ exports.OptionParser = class OptionParser
           break
       throw new Error "unrecognized option: #{arg}" if isOption and not matchedRule
       if not isOption
-        options.arguments = args.slice i
-        break
+        if interleaved
+          options.arguments.push arg
+        else
+          options.arguments = args.slice i
+          break
     options
 
   # Return the help text for this **OptionParser**, listing and describing all
@@ -61,6 +77,7 @@ exports.OptionParser = class OptionParser
 
 # Regex matchers for option flags.
 LONG_FLAG  = /^(--\w[\w\-]+)/
+NEGATED_FLAG = /^--no-(\w[\w\-]*)$/
 SHORT_FLAG = /^(-\w)/
 MULTI_FLAG = /^-(\w{2,})/
 OPTIONAL   = /\[(\w+(\*?))\]/

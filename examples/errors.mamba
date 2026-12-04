@@ -1,0 +1,20 @@
+# Type errors are reported as warnings by default (the program still runs);
+# `mamba --strict` turns them into a failed compile. Run:
+#   mamba examples/errors.mamba
+#   mambascript --js --strict -i examples/errors.mamba ; echo $?
+
+count :: Int = 1
+present count
+
+# panic throws; attempt/onFail/regardless catch and clean up
+divide = (a :: Number, b :: Number) ->
+  panic 'division by zero' if b is 0
+  a / b
+
+forEvery pair in [[6, 3], [1, 0]]
+  attempt
+    present divide pair...
+  onFail err
+    complain "could not divide: #{err.message}"
+  regardless
+    present 'next'

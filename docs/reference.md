@@ -1,0 +1,774 @@
+# MambaScript 2.0 reference
+
+Every keyword and operator with the JavaScript it compiles to, then the API,
+the command lines and the type grammar. The JavaScript shown was produced by
+`MambaScript.cs2js src, {bare: yes, optimise: no}` with the header comment
+removed; with the optimiser on (the default) the stray `0;` statements left by
+type-only declarations disappear.
+
+## Contents
+
+- [Program structure](#program-structure)
+- [Classes](#classes)
+- [Loops](#loops)
+- [Conditionals](#conditionals)
+- [Operators](#operators)
+- [Values](#values)
+- [Existence](#existence)
+- [Async](#async)
+- [Errors](#errors)
+- [Output](#output)
+- [Modules](#modules)
+- [Types](#types)
+- [Standard library](#standard-library)
+- [MambaView](#mambaview)
+- [Decision](#decision)
+- [API](#api)
+- [Command line](#command-line)
+- [Environment variables](#environment-variables)
+- [Reserved words](#reserved-words)
+
+---
+
+## Program structure
+
+Indentation delimits blocks. The last expression of a function is returned.
+Functions are `->` (plain) or `=>` (bound to the enclosing `this`). Calls may
+omit parentheses: `present 'hi', 42`.
+
+## Classes
+
+### `blueprint` → `class`
+
+```coffee
+blueprint Human
+  constructor: (@name) ->
+  greet: -> "hi #{@name}"
+```
+```js
+var Human;
+Human = function () {
+  function Human(param$) {
+    this.name = param$;
+  }
+  Human.prototype.greet = function () {
+    return 'hi ' + this.name;
+  };
+  return Human;
+}();
+```
+
+`class` still works as a synonym.
+
+### `inheritsFrom` → `extends`, `super`
+
+```coffee
+blueprint Hero inheritsFrom Human
+  constructor: (name, @power) ->
+    super name
+  greet: -> super() + '!'
+```
+```js
+var Hero;
+Hero = function (super$) {
+  extends$(Hero, super$);
+  function Hero(name, param$) {
+    this.power = param$;
+    Hero.__super__.constructor.call(this, name);
+  }
+  Hero.prototype.greet = function () {
+    return Hero.__super__.greet.apply(this, arguments) + '!';
+  };
+  return Hero;
+}(Human);
+```
+(the `extends$` helper is emitted once per file.)
+
+### `make` → `new`
+
+```coffee
+art = make Human 'Art', 33
+```
+```js
+art = new Human('Art', 33);
+```
+
+### `@` → `this`
+
+```coffee
+blueprint Counter
+  constructor: -> @count = 0
+  bump: -> @count += 1
+```
+```js
+Counter = function () {
+  function Counter() {
+    this.count = 0;
+  }
+  Counter.prototype.bump = function () {
+    return this.count += 1;
+  };
+  return Counter;
+}();
+```
+
+### `implements`, `struct`
+
+Type-only; see [Types](#types). `struct` declarations produce no code.
+
+### `module` → namespace
+
+```coffee
+module App.Models
+  blueprint @User
+    constructor: (@name) ->
+```
+```js
+_module_('App.Models', function (App, Models) {
+  this.User = function () {
+    function User(param$) {
+      this.name = param$;
+    }
+    return User;
+  }();
+});
+```
+The `_module_` runtime helper is prepended by `mamba` when a file uses
+`module`.
+
+## Loops
+
+### `forEvery … in` → `for` over an array
+
+```coffee
+forEvery n in [1, 2, 3]
+  present n
+```
+```js
+for (var cache$ = [1, 2, 3], i$ = 0, length$ = cache$.length; i$ < length$; ++i$) {
+  n = cache$[i$];
+  present(n);
+}
+```
+
+### `forEvery … of` → `for … in` over keys
+
+```coffee
+forEvery key, value of obj
+  present key, value
+```
+```js
+for (key in obj) {
+  value = obj[key];
+  present(key, value);
+}
+```
+`forEvery own key of obj` adds a `hasOwnProperty` guard. `for` is a synonym.
+
+### `by` → step
+
+```coffee
+forEvery n in [0..10] by 2
+  present n
+```
+```js
+for (var i$ = 0; i$ <= 10; i$ += 2) {
+  n = i$;
+  present(n);
+}
+```
+
+### `when` as a loop filter
+
+```coffee
+eat food forEvery food in menu when food isnt 'cheese'
+```
+
+### `until` → `while (!…)`, `loop` → `while (true)`
+
+```coffee
+until done
+  tick()
+
+loop
+  bail if finished()
+```
+```js
+while (!done) {
+  tick();
+}
+while (true) {
+  if (finished())
+    break;
+}
+```
+
+### `keepGoing` → `continue`, `bail` → `break`
+
+```coffee
+forEvery n in nums
+  keepGoing if n % 2 is 0
+  bail if n > 10
+  present n
+```
+```js
+for (var i$ = 0, length$ = nums.length; i$ < length$; ++i$) {
+  n = nums[i$];
+  if (n % 2 === 0)
+    continue;
+  if (n > 10)
+    break;
+  present(n);
+}
+```
+`continue` and `break` remain available.
+
+### `do` → call immediately
+
+```coffee
+forEvery n in [1, 2]
+  do (n) -> setTimeout (-> present n), 10
+```
+```js
+(function (n) {
+  return setTimeout(function () {
+    return present(n);
+  }, 10);
+}(n));
+```
+
+### Comprehensions
+
+A loop used as a value collects its body:
+
+```coffee
+squares = (n * n forEvery n in [1..3])
+```
+
+## Conditionals
+
+### `if` / `then` / `otherwise` (`else`)
+
+```coffee
+if hungry then eat() otherwise nap()
+```
+```js
+if (hungry) {
+  eat();
+} else {
+  nap();
+}
+```
+Postfix form: `go() if ready`. `else` still works.
+
+### `unless` → `if (!…)`
+
+```coffee
+unless ready then wait()
+```
+```js
+if (!ready)
+  wait();
+```
+
+### `whenever` → `switch`, `when` → `case`, `otherwise` → `default`
+
+```coffee
+whenever n
+  when 1 then present 'one'
+  when 2, 3 then present 'few'
+  otherwise present 'many'
+```
+```js
+switch (n) {
+case 1:
+  present('one');
+  break;
+case 2:
+case 3:
+  present('few');
+  break;
+default:
+  present('many');
+}
+```
+`switch` and `else` are synonyms here. A `whenever` with no subject tests each
+`when` as a boolean.
+
+## Operators
+
+| MambaScript | JavaScript |
+|---|---|
+| `a also b`, `a and b` | `a && b` |
+| `a or b` | `a \|\| b` |
+| `a is b` | `a === b` |
+| `a isnt b`, `a aint b` | `a !== b` |
+| `not a` | `!a` |
+| `a areYouA B` | `a instanceof B` |
+| `thanos a.b` | `delete a.b` |
+| `typeof a` | `typeof a` |
+| `'k' of obj` | `'k' in obj` |
+| `obj has 'k'` | `'k' in obj` |
+| `x in [1, 2, 3]` | `x === 1 \|\| x === 2 \|\| x === 3` (array membership) |
+| `a ** b` | `Math.pow(a, b)` |
+| `a < b < c` | `a < b && b < c` (chained comparison) |
+
+```coffee
+ok = a also b
+same = a is b
+different = a aint b
+flag = not done
+if dog areYouA Animal then present 'yes'
+thanos obj.key
+if config has 'port' then listen config.port
+if 2 in [1, 2, 3] then present 'found'
+```
+```js
+ok = a && b;
+same = a === b;
+different = a !== b;
+flag = !done;
+if (dog instanceof Animal)
+  present('yes');
+delete obj.key;
+if ('port' in config)
+  listen(config.port);
+if (2 === 1 || 2 === 2 || 2 === 3)
+  present('found');
+```
+
+Compound assignment works with the word forms too, on variables that already exist: `flag also= ready`, `name or= 'anon'`.
+
+## Values
+
+| MambaScript | JavaScript |
+|---|---|
+| `yes`, `on`, `true` | `true` |
+| `no`, `off`, `false` | `false` |
+| `nothing`, `null` | `null` |
+| `missing`, `undefined` | `void 0` |
+
+```coffee
+a = nothing
+b = missing
+lights = on
+```
+```js
+a = null;
+b = void 0;
+lights = true;
+```
+
+Strings interpolate with `#{…}`; `"""` and `'''` are multi-line. Ranges:
+`[1..5]` inclusive, `[1...5]` exclusive; slices `list[1..3]`. Regexes `/x/g`
+and heregexes `///…///`. Destructuring `{a, b} = obj`, `[x, y] = pair`; rest
+and spread `(first, rest...) ->`, `f args...`.
+
+## Existence
+
+### `x?`, `x exists`
+
+```coffee
+if token exists then go()
+```
+```js
+if ('undefined' !== typeof token && null != token)
+  go();
+```
+When `token` is known to be declared, the check shortens to `token != null`.
+
+### `a ? b`, `a orElse b` → existential default
+
+```coffee
+name = input orElse 'anon'
+```
+```js
+name = 'undefined' !== typeof input && null != input ? input : 'anon';
+```
+
+### `a?.b`, `a?[i]`, `a?()` → soak
+
+```coffee
+name = user?.profile?.name
+```
+```js
+name = 'undefined' !== typeof user && null != user && null != user.profile ? user.profile.name : void 0;
+```
+
+### `a ?= b` → assign when null
+
+```coffee
+options ?= {}
+```
+```js
+if (null != options)
+  options;
+else
+  options = {};
+```
+
+## Async
+
+### `waitForIt` → `await`
+
+Any function whose own body contains `waitForIt` is emitted as `async`.
+Nested functions are judged separately.
+
+```coffee
+fetchUser = (id) ->
+  res = waitForIt fetch "/users/#{id}"
+  waitForIt res.json()
+```
+```js
+fetchUser = async function (id) {
+  var res;
+  res = await fetch('/users/' + id);
+  return await res.json();
+};
+```
+
+Precedence is that of a unary operator: `(waitForIt p).name` and
+`waitForIt a + b` do what they say. Comprehensions, `whenever` and `attempt`
+used as values become awaited async IIFEs. A top-level `waitForIt` wraps the
+program in an immediately-invoked async function. `waitForIt` inside a
+`blueprint` constructor is a compile error.
+
+### `waitForAll` → `await Promise.all`
+
+```coffee
+load = -> waitForAll [fetchA(), fetchB()]
+```
+```js
+load = async function () {
+  return await Promise.all([fetchA(), fetchB()]);
+};
+```
+
+## Errors
+
+### `attempt` / `onFail` / `regardless` → `try` / `catch` / `finally`
+
+```coffee
+attempt
+  risky()
+onFail err
+  complain err.message
+regardless
+  cleanup()
+```
+```js
+try {
+  risky();
+} catch (e$) {
+  err = e$;
+  complain(err.message);
+} finally {
+  cleanup();
+}
+```
+`try`, `catch` and `finally` remain synonyms. `onFail` without a name is
+allowed.
+
+### `panic` → `throw`
+
+```coffee
+panic 'something broke'
+panic err
+```
+```js
+throw new Error('something broke');
+throw err;
+```
+A string or interpolated string operand becomes `new Error(...)`; anything else
+is thrown as is. `throw` still works.
+
+## Output
+
+### `present` → `console.log`, `complain` → `console.warn`
+
+```coffee
+present 'hello', 42
+complain 'careful now'
+```
+```js
+var present = console.log, complain = console.warn;
+present('hello', 42);
+complain('careful now');
+```
+The declaration is added only when the program uses the name and does not
+define it itself. `present` is an ordinary value, so `list.forEach present`
+works.
+
+## Modules
+
+### `grab … from …`, `grab …` → `require`
+
+```coffee
+grab fs from 'fs'
+grab {readFile} from 'fs'
+grab 'dotenv/config'
+```
+```js
+fs = require('fs');
+readFile = require('fs').readFile;
+require('dotenv/config');
+```
+`from` is a keyword only in this position. When native ESM output lands,
+`grab` will emit `import` with no change to your source.
+
+### `share` → `module.exports`
+
+```coffee
+share Server
+share {add, sub}
+```
+```js
+module.exports = Server;
+module.exports.add = add;
+module.exports.sub = sub;
+```
+Several `share {…}` lines accumulate.
+
+## Types
+
+Annotations are optional. Whatever you leave out is `Any`.
+
+### Grammar
+
+| Form | Meaning |
+|---|---|
+| `x :: T` | declare `x` of type `T` |
+| `x :: T = v` | declare and assign |
+| `(a :: T, b :: U) -> …` | parameter types |
+| `(a) :: T -> …` | return type |
+| `T?` | nullable |
+| `T[]`, `T?[]`, `T[]?` | arrays |
+| `(A, B) -> R`, `A * B -> R` | function types |
+| `A -> B -> C` | curried function type |
+| `()` | `Void` |
+| `{x :: Int, y :: Int}` | structural type |
+| `A.B` | dotted type reference (modules) |
+| `T...` | splat parameter type |
+| `struct Name` + indented `m :: T` lines | named structural type |
+| `struct Name implements A, B` | structural extension |
+| `struct S<T, U>`, `blueprint C<A>`, `f<T> :: …`, `f<Int> x`, `new C<Int>` | generics |
+| `blueprint X inheritsFrom Y implements Z` | class with structural check |
+
+Built-in types: `Any`, `String`, `Int`, `Float` (extends `Int`), `Number`
+(extends `Float`), `Boolean`, `Null`, `Undefined`, `Void`.
+
+```coffee
+n :: Int = 3
+x :: Number? = null
+list :: Int[] = [1, 2, 3]
+add :: (Int, Int) -> Int = (a, b) -> a + b
+mul :: Int * Int -> Int = (a, b) -> a * b
+```
+compiles to plain assignments; types leave no trace in the output.
+
+### Modes
+
+| `typeCheck` | CLI | Behaviour |
+|---|---|---|
+| `'warn'` (default) | | errors and warnings printed via `warn` (stderr), compile continues |
+| `'error'` | `--strict` | errors throw `MambaScript.TypeError`, exit 1 |
+| `'off'` | `--no-typecheck` | walker skipped |
+
+Message format:
+
+```
+app.mamba:1:1 TypeError required:
+Int
+assignee:
+String
+1 : age :: Int = 'thirty'
+^ : ^
+```
+
+Checks performed: assignments to annotated variables, function argument and
+return types (including callbacks passed to typed functions), struct and
+`implements` member sets, nullability, arrays, generics instantiated at the call
+site, double declarations. Unknown patterns are accepted with a warning.
+
+## Standard library
+
+`_` is Underscore ported to MambaScript (`src/underscore.mamba`). Using it
+inserts `var _ = require('mambascript/stdlib')`; it is also
+`MambaScript.stdlib` and `require 'mambascript/stdlib'`. No global is created.
+
+```coffee
+evens = _.filter [1, 2, 3, 4], (n) -> n % 2 is 0
+```
+```js
+var _ = require('mambascript/stdlib');
+evens = _.filter([1, 2, 3, 4], function (n) {
+  return n % 2 === 0;
+});
+```
+
+| Group | Functions |
+|---|---|
+| Collections | `each`/`forEach`, `map`, `reduce`/`inject`, `reduceRight`, `detect`/`find`, `filter`/`select`, `reject`, `every`/`all`, `some`/`any`, `include`/`contains`, `invoke`, `pluck`, `max`, `min`, `sortBy`, `groupBy`, `sortedIndex`, `toArray`, `size` |
+| Arrays | `first`/`head`, `rest`/`tail`, `last`, `compact`, `flatten`, `without`, `uniq`, `intersect`, `zip`, `indexOf`, `lastIndexOf`, `range` |
+| Functions | `bind`, `bindAll`, `memoize`, `delay`, `defer`, `once`, `wrap`, `compose` |
+| Objects | `keys`, `values`, `functions`/`methods`, `extend`, `clone`, `cloneDeep`, `tap`, `isEqual`, `isEmpty`, `isElement`, `isArray`, `isArguments`, `isFunction`, `isString`, `isNumber`, `isBoolean`, `isDate`, `isRegExp`, `isNaN`, `isNull`, `isUndefined` |
+| Utilities | `noConflict`, `identity`, `times`, `mixin`, `uniqueId`, `template`, `templateSettings`, chaining via `_(obj).chain()` |
+
+`cloneDeep` copies plain objects, arrays, dates and regexps, preserves cycles,
+and shares anything else. `each`, `find` and `last` tolerate `null`.
+
+## MambaView
+
+HTML string renderer (`src/black.mamba`). `{MambaView} = require 'mambascript'`,
+`MambaScript.BlackMamba` (alias), `require 'mambascript/mambaview'`.
+
+| | |
+|---|---|
+| `MambaView.render(template, data = {}, options = {})` | returns HTML; `data` is `@` in the template; `options` are merged into `data` |
+| `MambaView.compile(template, options = {})` | returns `(data) -> html`, self-contained |
+| `MambaView.tags` | the tag names a template may use |
+| `MambaView.self_closing` | void elements |
+| `MambaView.doctypes` | map used by `doctype` |
+| `MambaView.adapters.express` | `compile(template, data)` for Express views |
+
+`template` is a MambaScript function or a MambaScript source string.
+
+Inside a template: every HTML tag as a function (`div`, `span`, `h1`, …, and
+`tag 'custom'`), `doctype 5`, `text str`, `h str` (escape), `comment str`,
+`mambascript ->` (a `<script>` whose body is compiled from MambaScript), `ie
+'lt IE 9', ->` (conditional comment), `yieldMe fn`.
+
+Tag arguments: an optional leading `'#id.class'` string, an attribute object,
+then content as a string, number or a function body. `data: {k: v}` renders
+`data-k="v"`; `attr: yes` renders `attr="attr"`; `null`/`false`/`undefined`
+attributes are omitted; function values render as inline handlers.
+
+Options: `locals` (an object whose keys become variables), `hardcode` (same but
+inlined at compile time), `format` (indent and newline), `autoescape`, `cache`.
+
+```coffee
+MambaView.render ->
+  doctype 5
+  html ->
+    head -> title 'Hi'
+    body ->
+      h1 '#top.big', 'Hello'
+      p 'world'
+# <!DOCTYPE html><html><head><title>Hi</title></head><body><h1 id="top" class="big">Hello</h1><p>world</p></body></html>
+```
+
+## Decision
+
+Element builder for React, Preact or any object with `createElement` and
+`isValidElement` (`src/decision.mamba`). `require 'mambascript/decision'` or
+`MambaScript.Decision`.
+
+| | |
+|---|---|
+| `Decision(Pragma)` | returns bound tag functions |
+| `tags.$ type, attrs?, children...` | `Pragma.createElement(type, attrs, ...children)`; `type` is a string or component |
+| `tags.div`, `tags.span`, … | `$ 'div', …` for every HTML tag |
+| `tags.text str` | push a string child |
+| `tags.pureComponent fn` | a component whose children are collected in isolation |
+| `tags.use plugin` | `plugin(decision)` |
+| `require('mambascript/decision').Decision` | the class, for `normalizeArgs`/`parseSelector` |
+
+First-argument selector `'#id.a.b'` sets `id` and merges `className`; `data:
+{k: v}` expands to `data-k`; a function argument's body collects children;
+element or component children pass straight through; void elements throw when
+given content.
+
+```coffee
+Decision = require 'mambascript/decision'
+React = require 'react'
+{useState} = React
+$ = Decision(React).$
+
+Counter = (props) ->
+  [count, setCount] = useState 0
+  $ 'main', {className: 'counter'}, ->
+    $ 'h1', "#{count}"
+    $ 'button', {onClick: -> setCount count + 1}, -> $.text 'more'
+share Counter
+```
+
+## API
+
+`MambaScript = require 'mambascript'`
+
+| Member | Signature | Notes |
+|---|---|---|
+| `parse` | `(source, options) -> CS-AST` | options: `typeCheck` `'off'`/`'warn'`/`'error'`, `warn(msg)`, `filename`, `inputSource`, `raw`, `optimise`, `literate`, `persistScope` |
+| `compile` | `(csAst, options) -> JS-AST` | options: `bare`, `inScope`, `stdlibPath` (the string required for `_`, default `'mambascript/stdlib'`) |
+| `js` | `(jsAst, options) -> String` | options: `compact`, `format` |
+| `jsWithSourceMap` | `(jsAst, name, options) -> {code, map}` | |
+| `sourceMap` | `(jsAst, name, options) -> SourceMapGenerator` | |
+| `jsEsm` | `(jsAst) -> String` | `require`/`module.exports` rewritten to `import`/`export` |
+| `cs2js` | `(source, options) -> String` | whole pipeline; `parse` + `compile` options apply |
+| `smoothCompile`, `esCompile` | `(source, options) -> String` | `cs2js` with ESM-style output |
+| `compileTypedToCS` | `(csAst) -> String` | mscodegen pretty-printer (not aware of `waitForIt`) |
+| `register` | `() -> ` | installs `require` hooks for `.mamba`, `.kofu`, `.coffee`, `.litcoffee` |
+| `TypeError` | `Error` subclass | `.message`, `.errors` `[{line, column, text, raw}]`, `.file` |
+| `reporter` | | the error collector (`errors`, `warnings`, `clean()`) |
+| `stdlib`, `stdlibPath` | | the `_` object and its absolute path |
+| `MambaView`, `BlackMamba`, `Decision` | | see above |
+| `Parser`, `Preprocessor`, `Compiler`, `Optimiser`, `Nodes` | | compiler internals |
+| `VERSION` | | `'2.0.0'` |
+
+Package entry points: `mambascript`, `mambascript/register`,
+`mambascript/stdlib`, `mambascript/mambaview`, `mambascript/decision`,
+`mambascript/jest` (a jest transform).
+
+## Command line
+
+### `mamba`
+
+| Flag | Meaning |
+|---|---|
+| `FILE [args]` | run FILE (`-e FILE` explicitly) |
+| `-c, --compile` | compile FILEs to `.js` beside them or into `-o DIR` |
+| `-z, --svelte` | compile with ESM-style output |
+| `-o, --out DIR` | output directory |
+| `-j, --join FILE` | concatenate compiled output |
+| `-p, --print` | print instead of writing |
+| `-b, --bare` | no top-level wrapper |
+| `-s, --strict` | type errors fail |
+| `--no-typecheck` | checker off |
+| `-d, --debug` | compiled code (or the AST with `--csast`) on stderr |
+| `--csast`, `--mscodegen` | print the AST / mscodegen output and stop |
+| `init DIR` | scaffold a project |
+| `-v`, `-h` | version, help |
+| no arguments | REPL |
+
+### `mambascript`
+
+| Flag | Meaning |
+|---|---|
+| `-j, --js` | emit JavaScript |
+| `-p, --parse` | print the MambaScript AST |
+| `-c, --compile` | print the JavaScript AST |
+| `--source-map` | print only the source map |
+| `--source-map-file FILE` | write a map next to `--js` output |
+| `-e, --eval` | run (implied by a positional file) |
+| `-f, --mscodegen` | mscodegen output |
+| `-i, --input FILE`, `-o, --output FILE`, `--cli STRING` | input/output |
+| `-I, --require FILE` | require before `--eval` |
+| `-b, --bare`, `-l, --literate`, `--raw`, `--no-optimise`, `--debug` | |
+| `--strict`, `--no-typecheck` | type-check modes |
+| `--repl`, `-v`, `--help` | |
+
+### Environment variables
+
+| Variable | Effect |
+|---|---|
+| `MAMBA_TYPECHECK=off\|warn\|error` | default mode for the `require` hook and the jest transform |
+| `NODE_DISABLE_COLORS=1` | plain error output |
+
+## Reserved words
+
+Cannot be used as identifiers. Classic: `and also or is isnt not yes no on off
+of in unless until loop then when by do typeof thanos areYouA struct
+inheritsFrom forEvery blueprint implements super` plus JavaScript's own.
+New in 2.0: `waitForIt waitForAll panic attempt onFail regardless otherwise
+keepGoing bail whenever exists orElse aint nothing missing has grab share make`.
+Contextual (usable as a name elsewhere): `from`.

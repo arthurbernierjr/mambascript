@@ -1,0 +1,157 @@
+# The 2.0 sentence keywords: each one compiles to the expected JavaScript and behaves.
+MambaScript = require '../../lib/module'
+js = (src) -> MambaScript.cs2js src, {bare: yes, typeCheck: 'off', optimise: no}
+
+describe 'panic', ->
+  it 'throws a new Error for a string', ->
+    expect(js "panic 'boom'").toMatch /throw new Error\('boom'\)/
+    expect(-> panic 'boom').toThrow 'boom'
+    return
+  it 'rethrows an existing error', ->
+    expect(js "panic err").toMatch /throw err/
+    err = new Error 'again'
+    expect(-> panic err).toThrow err
+    return
+  it 'wraps interpolated strings', ->
+    expect(js 'panic "bad #{x}"').toMatch /throw new Error\(/
+    return
+
+describe 'attempt / onFail / regardless', ->
+  it 'runs all three blocks', ->
+    log = []
+    attempt
+      log.push 'try'
+      panic 'x'
+    onFail e
+      log.push "catch #{e.message}"
+    regardless
+      log.push 'finally'
+    expect(log).toEqual ['try', 'catch x', 'finally']
+    return
+  it 'compiles to try/catch/finally', ->
+    out = js "attempt\n  a()\nonFail e\n  b e\nregardless\n  c()"
+    expect(out).toMatch /try \{/
+    expect(out).toMatch /catch \(e\$?\)/
+    expect(out).toMatch /finally \{/
+    return
+
+describe 'complain', ->
+  it 'is console.warn', ->
+    expect(js "complain 'x'").toMatch /complain = console\.warn/
+    expect(complain).toBe console.warn
+    return
+
+describe 'otherwise', ->
+  it 'is else in if-chains', ->
+    pick = (n) -> if n > 0 then 'pos' otherwise 'non-pos'
+    expect(pick 1).toBe 'pos'
+    expect(pick -1).toBe 'non-pos'
+    expect(js "if a then b otherwise c").toMatch /else/
+    return
+  it 'is the default in whenever/switch', ->
+    name = (n) ->
+      whenever n
+        when 1 then 'one'
+        when 2 then 'two'
+        otherwise 'many'
+    expect(name 1).toBe 'one'
+    expect(name 9).toBe 'many'
+    expect(js "whenever x\n  when 1 then a\n  otherwise b").toMatch /switch \(x\)/
+    return
+
+describe 'keepGoing / bail', ->
+  it 'continue and break', ->
+    seen = []
+    forEvery n in [1..10]
+      keepGoing if n % 2 is 0
+      bail if n > 7
+      seen.push n
+    expect(seen).toEqual [1, 3, 5, 7]
+    expect(js "for n in ns\n  keepGoing\n  bail").toMatch /continue;[\s\S]*break;/
+    return
+
+describe 'exists / orElse', ->
+  it 'exists is the existential check', ->
+    user = null
+    expect(user exists).toBe no
+    user = {}
+    expect(user exists).toBe yes
+    expect(js "if user exists then go()").toMatch /typeof user/
+    expect(js "if user exists then go()").toMatch /null != user|user != null|user !== null/
+    return
+  it 'orElse is the existential default', ->
+    name = null
+    expect(name orElse 'anon').toBe 'anon'
+    name = 'art'
+    expect(name orElse 'anon').toBe 'art'
+    return
+
+describe 'aint', ->
+  it 'is isnt', ->
+    expect(1 aint 2).toBe yes
+    expect(1 aint 1).toBe no
+    expect(js "a aint b").toMatch /a !== b/
+    return
+
+describe 'nothing / missing', ->
+  it 'are null and undefined', ->
+    expect(nothing).toBe null
+    expect(missing).toBe undefined
+    expect(js "x = nothing").toMatch /x = null/
+    expect(js "x = missing").toMatch /x = void 0|x = undefined/
+    return
+
+describe 'has', ->
+  it 'is key membership with natural operand order', ->
+    obj = {a: 1}
+    expect(obj has 'a').toBe yes
+    expect(obj has 'b').toBe no
+    expect(js "obj has 'k'").toMatch /'k' in obj/
+    return
+
+describe 'grab', ->
+  it 'is require', ->
+    expect(js "grab fs from 'fs'").toMatch /fs = require\('fs'\)/
+    expect(js "grab {readFile} from 'fs'").toMatch /require\('fs'\)/
+    expect(js "grab 'side-effect'").toMatch /require\('side-effect'\)/
+    grab path from 'path'
+    expect(typeof path.join).toBe 'function'
+    grab {basename} from 'path'
+    expect(basename '/a/b.txt').toBe 'b.txt'
+    return
+
+describe 'share', ->
+  it 'exports a single value', ->
+    expect(js "share Server").toMatch /module\.exports = Server/
+    Server = require './fixtures/single'
+    expect((new Server 80).port).toBe 80
+    return
+  it 'exports each member of an object', ->
+    out = js "share {add, sub}"
+    expect(out).toMatch /module\.exports\.add = add/
+    expect(out).toMatch /module\.exports\.sub = sub/
+    {add, sub} = require './fixtures/shared'
+    expect(add 2, 3).toBe 5
+    expect(sub 2, 3).toBe -1
+    return
+
+describe 'make', ->
+  it 'is new', ->
+    blueprint Human
+      constructor: (@name, @age) ->
+    art = make Human 'Art', 33
+    expect(art.name).toBe 'Art'
+    expect(js "h = make Human 'Art', 33").toMatch /new Human\('Art', 33\)/
+    return
+
+describe 'present and the stdlib', ->
+  it 'present is declared as console.log', ->
+    expect(js "present 1").toMatch /var present = console\.log/
+    expect(js "x = 1").not.toMatch /present/
+    return
+  it 'a free _ pulls in the stdlib', ->
+    expect(js "_.map [1], (x) -> x").toMatch /var _ = require\('mambascript\/stdlib'\)/
+    expect(js "_ = 1").not.toMatch /require/
+    expect(_.map [1, 2], (x) -> x * 2).toEqual [2, 4]
+    expect(_.cloneDeep {a: [1, {b: 2}]}).toEqual {a: [1, {b: 2}]}
+    return

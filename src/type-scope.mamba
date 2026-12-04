@@ -1,4 +1,4 @@
-_ = require 'lodash'
+_ = require './underscore'
 {ImplicitAny} = require './types'
 {debug} = require './helpers'
 
