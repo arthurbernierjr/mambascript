@@ -47,6 +47,48 @@ mamba                          # REPL
 Inside a project, `npm install mambascript` and either compile ahead of time or
 register the `require` hook (see [Using with Node and Jest](#using-with-node-and-jest)).
 
+## Start here (from this repository)
+
+Everything below is tested on Node 18 to 24 with nothing installed but jest.
+
+```
+git clone https://github.com/arthurbernierjr/mambascript && cd mambascript
+npm install                 # jest, the only dev dependency
+npm install -g .            # links THIS checkout as the global `mamba` / `mambascript`
+mamba examples/keywords.mamba
+npm test                    # 187 specs, written in MambaScript
+```
+
+`npm install -g .` creates a symlink, so after `npm run build` the global
+commands use the new compiler immediately; nothing to reinstall.
+
+**Playground.** A sibling project with an Express server, a MambaView page, a
+Decision + React page and a 0.5.x legacy page lives in
+[`../mamba-playground`](../mamba-playground) (`npm install && npm start`,
+then open <http://localhost:3030>). Its README lists every script.
+
+**Examples.** Each file in `examples/` runs with `mamba <file>`:
+
+| File | Shows |
+|---|---|
+| `keywords.mamba` | every 2.0 sentence keyword, one per line, commented |
+| `async.mamba` | `waitForIt`, `waitForAll`, implicit async |
+| `errors.mamba` | type warnings with code frames (program still runs); try `--strict` |
+| `stdlib.mamba` | the `_` standard library |
+| `modules/main.mamba` | `grab … from` and `share` across two files |
+| `classes.mamba`, `struct.mamba`, `generics.mamba`, `nullable.mamba` | blueprints, structs and the type system |
+| `mambaview.mamba`, `ks.mamba` | MambaView HTML server on <http://localhost:3389> (Ctrl-C to stop) |
+| `decision.mamba` | Decision element builder with a fake React pragma |
+| `pipeline.mamba` | using the compiler as a library: source → AST → JS |
+| `basics.mamba`, `function.mamba`, `existential.mamba`, `ira.mamba`, `dominique.mamba`, `sandbox.mamba` | classic syntax, unchanged since 0.5 |
+| `require-extension/foo.mamba` | the `require` hook loading `.mamba` files |
+
+**Editors.** Atom: the `language-mambascript` package highlights `.mamba`
+files (version 0.2.0 knows the 2.0 words). VS Code: the extension in
+[`../mambascript-vscode-extension`](../mambascript-vscode-extension)
+(`code --install-extension *.vsix`). Both include snippets for `blueprint`,
+`attempt`, `grab`, `share`, `waitForIt` and `consider`.
+
 ## 60-second tour
 
 The program above compiles to this JavaScript (header comment stripped):
