@@ -1,0 +1,160 @@
+diff -ruN a/source-map/lib/source-map/array-set.js b/source-map/lib/source-map/array-set.js
+--- a/source-map/lib/source-map/array-set.js	2026-12-03 22:47:51.204869647 -0500
++++ b/source-map/lib/source-map/array-set.js	2026-12-03 22:47:51.205988784 -0500
+@@ -4,10 +4,7 @@
+  * Licensed under the New BSD license. See LICENSE or:
+  * http://opensource.org/licenses/BSD-3-Clause
+  */
+-if (typeof define !== 'function') {
+-    var define = require('amdefine')(module);
+-}
+-define(function (require, exports, module) {
++// Vendored into MambaScript from source-map 0.1.11 (BSD-3-Clause, see ../../LICENSE); amdefine wrapper removed.
+ 
+   var util = require('./util');
+ 
+@@ -93,4 +90,3 @@
+ 
+   exports.ArraySet = ArraySet;
+ 
+-});
+diff -ruN a/source-map/lib/source-map/base64.js b/source-map/lib/source-map/base64.js
+--- a/source-map/lib/source-map/base64.js	2026-12-03 22:47:51.204904690 -0500
++++ b/source-map/lib/source-map/base64.js	2026-12-03 22:47:51.206020940 -0500
+@@ -4,10 +4,7 @@
+  * Licensed under the New BSD license. See LICENSE or:
+  * http://opensource.org/licenses/BSD-3-Clause
+  */
+-if (typeof define !== 'function') {
+-    var define = require('amdefine')(module);
+-}
+-define(function (require, exports, module) {
++// Vendored into MambaScript from source-map 0.1.11 (BSD-3-Clause, see ../../LICENSE); amdefine wrapper removed.
+ 
+   var charToIntMap = {};
+   var intToCharMap = {};
+@@ -39,4 +36,3 @@
+     throw new TypeError("Not a valid base 64 digit: " + aChar);
+   };
+ 
+-});
+diff -ruN a/source-map/lib/source-map/base64-vlq.js b/source-map/lib/source-map/base64-vlq.js
+--- a/source-map/lib/source-map/base64-vlq.js	2026-12-03 22:47:51.204891867 -0500
++++ b/source-map/lib/source-map/base64-vlq.js	2026-12-03 22:47:51.206041058 -0500
+@@ -34,10 +34,7 @@
+  * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+-if (typeof define !== 'function') {
+-    var define = require('amdefine')(module);
+-}
+-define(function (require, exports, module) {
++// Vendored into MambaScript from source-map 0.1.11 (BSD-3-Clause, see ../../LICENSE); amdefine wrapper removed.
+ 
+   var base64 = require('./base64');
+ 
+@@ -141,4 +138,3 @@
+     };
+   };
+ 
+-});
+diff -ruN a/source-map/lib/source-map/binary-search.js b/source-map/lib/source-map/binary-search.js
+--- a/source-map/lib/source-map/binary-search.js	2026-12-03 22:47:51.204913333 -0500
++++ b/source-map/lib/source-map/binary-search.js	2026-12-03 22:47:51.206067926 -0500
+@@ -4,10 +4,7 @@
+  * Licensed under the New BSD license. See LICENSE or:
+  * http://opensource.org/licenses/BSD-3-Clause
+  */
+-if (typeof define !== 'function') {
+-    var define = require('amdefine')(module);
+-}
+-define(function (require, exports, module) {
++// Vendored into MambaScript from source-map 0.1.11 (BSD-3-Clause, see ../../LICENSE); amdefine wrapper removed.
+ 
+   /**
+    * Recursive implementation of binary search.
+@@ -78,4 +75,3 @@
+       : null;
+   };
+ 
+-});
+diff -ruN a/source-map/lib/source-map/source-map-consumer.js b/source-map/lib/source-map/source-map-consumer.js
+--- a/source-map/lib/source-map/source-map-consumer.js	2026-12-03 22:47:51.204924587 -0500
++++ b/source-map/lib/source-map/source-map-consumer.js	2026-12-03 22:47:51.206089282 -0500
+@@ -4,10 +4,7 @@
+  * Licensed under the New BSD license. See LICENSE or:
+  * http://opensource.org/licenses/BSD-3-Clause
+  */
+-if (typeof define !== 'function') {
+-    var define = require('amdefine')(module);
+-}
+-define(function (require, exports, module) {
++// Vendored into MambaScript from source-map 0.1.11 (BSD-3-Clause, see ../../LICENSE); amdefine wrapper removed.
+ 
+   var util = require('./util');
+   var binarySearch = require('./binary-search');
+@@ -405,4 +402,3 @@
+ 
+   exports.SourceMapConsumer = SourceMapConsumer;
+ 
+-});
+diff -ruN a/source-map/lib/source-map/source-map-generator.js b/source-map/lib/source-map/source-map-generator.js
+--- a/source-map/lib/source-map/source-map-generator.js	2026-12-03 22:47:51.204936723 -0500
++++ b/source-map/lib/source-map/source-map-generator.js	2026-12-03 22:47:51.206124173 -0500
+@@ -4,10 +4,7 @@
+  * Licensed under the New BSD license. See LICENSE or:
+  * http://opensource.org/licenses/BSD-3-Clause
+  */
+-if (typeof define !== 'function') {
+-    var define = require('amdefine')(module);
+-}
+-define(function (require, exports, module) {
++// Vendored into MambaScript from source-map 0.1.11 (BSD-3-Clause, see ../../LICENSE); amdefine wrapper removed.
+ 
+   var base64VLQ = require('./base64-vlq');
+   var util = require('./util');
+@@ -230,4 +227,3 @@
+ 
+   exports.SourceMapGenerator = SourceMapGenerator;
+ 
+-});
+diff -ruN a/source-map/lib/source-map/source-node.js b/source-map/lib/source-map/source-node.js
+--- a/source-map/lib/source-map/source-node.js	2026-12-03 22:47:51.204947166 -0500
++++ b/source-map/lib/source-map/source-node.js	2026-12-03 22:47:51.206143340 -0500
+@@ -4,10 +4,7 @@
+  * Licensed under the New BSD license. See LICENSE or:
+  * http://opensource.org/licenses/BSD-3-Clause
+  */
+-if (typeof define !== 'function') {
+-    var define = require('amdefine')(module);
+-}
+-define(function (require, exports, module) {
++// Vendored into MambaScript from source-map 0.1.11 (BSD-3-Clause, see ../../LICENSE); amdefine wrapper removed.
+ 
+   var SourceMapGenerator = require('./source-map-generator').SourceMapGenerator;
+ 
+@@ -202,4 +199,3 @@
+ 
+   exports.SourceNode = SourceNode;
+ 
+-});
+diff -ruN a/source-map/lib/source-map/util.js b/source-map/lib/source-map/util.js
+--- a/source-map/lib/source-map/util.js	2026-12-03 22:47:51.204960332 -0500
++++ b/source-map/lib/source-map/util.js	2026-12-03 22:47:51.206161731 -0500
+@@ -4,10 +4,7 @@
+  * Licensed under the New BSD license. See LICENSE or:
+  * http://opensource.org/licenses/BSD-3-Clause
+  */
+-if (typeof define !== 'function') {
+-    var define = require('amdefine')(module);
+-}
+-define(function (require, exports, module) {
++// Vendored into MambaScript from source-map 0.1.11 (BSD-3-Clause, see ../../LICENSE); amdefine wrapper removed.
+ 
+   /**
+    * This is a helper function for getting values from parameter/options
+@@ -58,4 +55,3 @@
+   }
+   exports.relative = relative;
+ 
+-});

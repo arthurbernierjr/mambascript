@@ -2,7 +2,6 @@
 {beingDeclared, usedAsExpression, envEnrichments} = require './helpers'
 CS = require './nodes'
 JS = require './js-nodes'
-MainCoffee = require 'coffeescript'
 exports = module?.exports ? this
 
 # TODO: this whole file could use a general cleanup
@@ -13,7 +12,7 @@ jsReserved = [
   'else', 'enum', 'export', 'extends', 'false', 'finally', 'for', 'function', 'if', 'implements',
   'import', 'in', 'instanceof', 'interface', 'let', 'native', 'new', 'null', 'package', 'private',
   'protected', 'public', 'return', 'static', 'super', 'switch', 'this', 'throw', 'true', 'try',
-  'typeof', 'var', 'void', 'while', 'with', 'yield', 'arguments', 'eval', 'present'
+  'typeof', 'var', 'void', 'while', 'with', 'yield', 'arguments', 'eval', 'present', 'complain'
 ]
 
 
@@ -109,6 +108,99 @@ generateMutatingWalker = (fn) -> (node, args...) ->
       else
         fn.apply node[childName], args
   node
+
+# --- async (waitForIt) support -------------------------------------------------
+
+# Does this JS subtree contain an AwaitExpression, without descending into
+# nested (non-generated) functions?
+isNode = (node) -> node? and typeof node.instanceof is 'function'
+
+containsAwaitShallow = (node) ->
+  return no unless isNode node
+  return yes if node.instanceof JS.AwaitExpression
+  return no if (node.instanceof JS.FunctionExpression, JS.FunctionDeclaration) and not node.generated
+  any node.childNodes, (childName) ->
+    child = node[childName]
+    return no unless child?
+    if childName in node.listMembers then any child, containsAwaitShallow
+    else containsAwaitShallow child
+
+# The function behind an IIFE callee: `fn`, `fn.call` or `fn.apply`.
+iifeFunction = (callee) ->
+  return callee if callee.instanceof JS.FunctionExpression
+  return null unless callee.instanceof JS.MemberExpression
+  return null if callee.computed
+  return null unless callee.object.instanceof JS.FunctionExpression
+  return callee.object if callee.property.name in ['call', 'apply']
+  null
+
+# Bottom-up pass: any function whose own body awaits becomes `async`; calls of
+# generated IIFEs (comprehensions, switch/try used as values) that became async
+# are awaited so the enclosing function picks them up; a program that awaits at
+# the top level is wrapped in an async IIFE.
+asyncifyChildren = generateMutatingWalker -> asyncify this
+asyncify = (node) ->
+  return node unless isNode node
+  asyncifyChildren node
+  if node.instanceof JS.FunctionExpression, JS.FunctionDeclaration
+    node.async = yes if containsAwaitShallow node.body
+    node
+  else if (node.instanceof JS.CallExpression) and (fn = iifeFunction node.callee)? and fn.generated and fn.async
+    new JS.AwaitExpression node
+  else if (node.instanceof JS.Program) and containsAwaitShallow node
+    wrapper = (new JS.FunctionExpression null, [], new JS.BlockStatement node.body).g()
+    wrapper.async = yes
+    node.body = [stmt new JS.CallExpression (memberAccess wrapper, 'call'), [new JS.ThisExpression]]
+    node
+  else node
+
+# --- built-in globals ----------------------------------------------------------
+
+# Names that every MambaScript program may use without declaring them. When a
+# program references one of these as a free variable, the compiler prepends the
+# matching declaration (this replaces the old `var present = console.log`
+# comment hack).
+builtinGlobals = (options) ->
+  stdlibPath = options.stdlibPath ? 'mambascript/stdlib'
+  present: -> new JS.VariableDeclarator (new JS.Identifier 'present'), memberAccess (new JS.Identifier 'console'), 'log'
+  complain: -> new JS.VariableDeclarator (new JS.Identifier 'complain'), memberAccess (new JS.Identifier 'console'), 'warn'
+  _: -> new JS.VariableDeclarator (new JS.Identifier '_'), new JS.CallExpression (new JS.Identifier 'require'), [new JS.Literal stdlibPath]
+
+# All identifier names referenced as values (not member names or object keys).
+referencedIdentifiers = (node) ->
+  return [] unless isNode node
+  if node.instanceof JS.Identifier then return [node.name]
+  concatMap node.childNodes, (childName) ->
+    child = node[childName]
+    return [] unless child?
+    return [] if (node.instanceof JS.MemberExpression) and childName is 'property' and not node.computed
+    return [] if (node.instanceof JS.Property) and childName is 'key'
+    if childName in node.listMembers then concatMap child, referencedIdentifiers
+    else referencedIdentifiers child
+
+# All names declared anywhere in the tree (any scope).
+declaredIdentifiersDeep = (node) ->
+  return [] unless isNode node
+  own = switch
+    when node.instanceof JS.VariableDeclarator then [node.id.name]
+    when node.instanceof JS.FunctionDeclaration then [node.id.name]
+    when (node.instanceof JS.AssignmentExpression) and node.operator is '=' and node.left.instanceof JS.Identifier then [node.left.name]
+    when (node.instanceof JS.ForInStatement) and node.left.instanceof JS.Identifier then [node.left.name]
+    else []
+  params = if node.instanceof JS.FunctionExpression, JS.FunctionDeclaration then concatMap node.params, collectIdentifiers else []
+  union own, union params, concatMap node.childNodes, (childName) ->
+    child = node[childName]
+    return [] unless child?
+    if childName in node.listMembers then concatMap child, declaredIdentifiersDeep
+    else declaredIdentifiersDeep child
+
+builtinDeclarations = (block, inScope, options) ->
+  builtins = builtinGlobals options
+  referenced = nub concatMap block, referencedIdentifiers
+  declared = union inScope, concatMap block, declaredIdentifiersDeep
+  decls = for own name, declare of builtins when name in referenced and name not in declared
+    declare()
+  if decls.length then [new JS.VariableDeclaration 'var', decls] else []
 
 declarationsNeeded = (node) ->
   return [] unless node?
@@ -370,12 +462,20 @@ helpers =
     ]
     new JS.FunctionDeclaration helperNames.in, [member, list], makeReturn new JS.BlockStatement map functionBody, stmt
 
+# Helpers are recorded per compilation; `resetHelpers` runs at the start of
+# every `compile` so helpers never leak between programs.
 enabledHelpers = []
+usedHelpers = {}
 for own h, fn of helpers
   helperNames[h] = genSym h
   helpers[h] = do (h, fn) -> ->
-    enabledHelpers.push fn()
-    (helpers[h] = -> new JS.CallExpression helperNames[h], arguments).apply this, arguments
+    unless usedHelpers[h]
+      usedHelpers[h] = yes
+      enabledHelpers.push fn()
+    new JS.CallExpression helperNames[h], arguments
+resetHelpers = ->
+  enabledHelpers.length = 0
+  usedHelpers = {}
 
 inlineHelpers =
   exp: -> new JS.CallExpression (memberAccess (new JS.Identifier 'Math'), 'pow'), arguments
@@ -414,6 +514,7 @@ class exports.Compiler
       [].push.apply block, fnDeclHelpers
       [].unshift.apply block, otherHelpers
 
+      [].unshift.apply block, builtinDeclarations block, inScope, options
       decls = nub concatMap block, declarationsNeededRecursive
       if decls.length > 0
         if options.bare
@@ -426,7 +527,7 @@ class exports.Compiler
       program = new JS.Program block
       program.leadingComments = [
         type: 'Line'
-        value: " Generated by MambaScript #{pkg.version} \nvar present = console.log; \n// Generated by MambaScript #{pkg.version} "
+        value: " Generated by MambaScript #{pkg.version}"
       ]
       program
     ]
@@ -1092,6 +1193,17 @@ class exports.Compiler
     [CS.LogicalNotOp, ({expression: e}) -> new JS.UnaryExpression '!', expr e]
     [CS.BitNotOp, ({expression: e}) -> new JS.UnaryExpression '~', expr e]
     [CS.TypeofOp, ({expression: e}) -> new JS.UnaryExpression 'typeof', expr e]
+    [CS.AwaitOp, ({expression: e, ancestry}) ->
+      # waitForIt: find the enclosing function; constructors and class bodies may not await
+      for node, i in ancestry
+        if node.instanceof CS.Function, CS.BoundFunction
+          if ancestry[i + 1]?.instanceof CS.Constructor
+            throw new Error "waitForIt cannot be used in a blueprint constructor (line #{@line}, column #{@column})"
+          break
+        if node.instanceof CS.Class
+          throw new Error "waitForIt cannot be used directly in a blueprint body; put it in a method (line #{@line}, column #{@column})"
+      new JS.AwaitExpression expr e
+    ]
     [CS.DeleteOp, ({expression: e}) -> new JS.UnaryExpression 'delete', expr e]
 
     # primitives
@@ -1209,6 +1321,16 @@ class exports.Compiler
           decls = map declNames, (name) -> new JS.Identifier name
           newNode.body.body.unshift makeVarDeclaration decls if decls.length > 0
           newNode
+        else if @instanceof JS.Program
+          # bare programs: declare generated symbols (e.g. cache$ from destructuring)
+          # that were only named during this pass
+          newNode = generateSymbols this, state
+          undeclared = map (declarationsNeededRecursive newNode), (id) -> id.name
+          undeclared = difference undeclared, map (variableDeclarations newNode), (id) -> id.name
+          declNames = nub difference undeclared, declaredSymbols
+          decls = map declNames, (name) -> new JS.Identifier name
+          newNode.body.unshift makeVarDeclaration decls if decls.length > 0
+          newNode
         else generateSymbols this, state
         state.declaredSymbols = union declaredSymbols, map (declarationsNeededRecursive newNode), (id) -> id.name
         newNode
@@ -1218,9 +1340,11 @@ class exports.Compiler
 
     (ast, options = {}) ->
       options.bare ?= no
+      resetHelpers()
       rules = @rules
       inScope = options.inScope ? []
       jsAST = walk.call ast, (-> (rules[@className] ? defaultRule).apply this, arguments), inScope, [], options
+      jsAST = asyncify jsAST
       generateSymbols jsAST,
         declaredSymbols: inScope
         usedSymbols: union jsReserved[..], collectIdentifiers jsAST

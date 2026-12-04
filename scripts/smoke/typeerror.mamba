@@ -1,0 +1,3 @@
+# Smoke test: this file MUST fail to compile under typeCheck: 'error'.
+count :: Int = 'not a number'
+present count

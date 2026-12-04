@@ -118,7 +118,7 @@ module.exports =
       # empty command
       return cb null if /^\s*$/.test input
       try
-        inputAst = MambaScript.parse input, {filename, raw: yes}
+        inputAst = MambaScript.parse input, {filename, raw: yes, persistScope: yes, typeCheck: 'warn'}
         transformedAst = new MS.AssignOp (new MS.Identifier '_'), inputAst.body
         jsAst = MambaScript.compile transformedAst, bare: yes, inScope: Object.keys context
         js = MambaScript.js jsAst
@@ -128,6 +128,11 @@ module.exports =
         reporter.clean()
 
     repl = nodeREPL.start opts
+    # built-ins that compiled programs get for free (`_` is the REPL's last result,
+    # so the standard library is `stdlib` here)
+    repl.context.present ?= console.log
+    repl.context.complain ?= console.warn
+    repl.context.stdlib ?= require './underscore'
     repl.on 'exit', -> repl.outputStream.write '\n'
     addMultilineHandler repl
     if opts.historyFile

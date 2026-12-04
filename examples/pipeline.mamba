@@ -1,0 +1,19 @@
+# Using the compiler as a library: source -> AST -> JavaScript AST -> JS.
+MambaScript = require '../lib/module'
+
+source = """
+voltron = (parts...) ->
+  Object.assign {}, parts...
+"""
+
+ast = MambaScript.parse source, {typeCheck: 'warn', filename: 'inline.mamba'}
+present "top-level statements: #{ast.body.statements.length}"
+
+jsAst = MambaScript.compile ast, bare: yes
+present "first JS node: #{jsAst.body[0].type}"
+
+present MambaScript.js jsAst            # CommonJS-style output
+present MambaScript.jsEsm jsAst         # the same, with require/module.exports rewritten to import/export
+
+# or all at once:
+present MambaScript.cs2js "present waitForIt Promise.resolve 42", bare: yes

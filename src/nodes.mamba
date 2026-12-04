@@ -113,6 +113,7 @@ createNodes
       PostDecrementOp: null # :: Exprs -> PostDecrementOp
       PostIncrementOp: null # :: Exprs -> PostIncrementOp
       TypeofOp: null # :: Exprs -> TypeofOp
+      AwaitOp: null # :: Exprs -> AwaitOp   (waitForIt)
       UnaryExistsOp: null # :: Exprs -> UnaryExistsOp
       UnaryNegateOp: null # :: Exprs -> UnaryNegateOp
       UnaryPlusOp: null # :: Exprs -> UnaryPlusOp
