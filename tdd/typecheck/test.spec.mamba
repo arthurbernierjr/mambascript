@@ -99,6 +99,11 @@ describe 'type checking', ->
     expect(typed "map<T, U> :: T[] * (T -> U) -> U[]\nmap = (list, fn) -> (fn i for i in list)\nlist :: Int = map<Int, String> [1..3], (n) -> 'x'").toThrow()
     return
 
+  it 'accepts an object literal for the Object type', ->
+    expect(typed "cart :: Object = {tee: 2}").not.toThrow()
+    expect(typed "bad :: Object = 5").toThrow()
+    return
+
   it 'rejects a bad argument to a typed function', ->
     expect(typed "f :: Int -> Int = (n) -> n\nf 'a'").toThrow()
     expect(typed "f :: Int -> Int = (n) -> n\nf 1").not.toThrow()

@@ -15,10 +15,12 @@ MambaScript.BlackMamba = MambaView
 MambaScript.Decision = Decision
 MambaScript.stdlib = stdlib
 
+# Install the `require` hook for .mamba files (works under Node and jest).
+MambaScript.register = -> require './register'
+
 module.exports = MambaScript
 
 if require.extensions?['.node']?
-  MambaScript.register = -> require './register'
   # Throw a helpful error when depending upon implicit `require.extensions` registration
   for ext in ['.mamba', '.kofu', '.coffee', '.litcoffee']
     require.extensions[ext] ?= ->
