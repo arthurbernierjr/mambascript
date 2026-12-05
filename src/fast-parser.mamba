@@ -1021,8 +1021,11 @@ class Parser
       ctor = @parseNew noObj
     else
       ctorStart = @i
+      # `make(X).method()`: a parenthesised constructor is the whole constructor; the chain after it
+      # applies to the instance (as CoffeeScript's new(X).method())
+      parenthesised = @at T.LPAREN
       ctor = @parsePrimary noObj
-      ctor = @parseChain ctor, ctorStart, noObj, no
+      ctor = @parseChain ctor, ctorStart, noObj, no unless parenthesised
     if @at(T.LT) and not @spaceBefore(@i)
       typeArgs = @speculate => @parseTypeArgumentList()
     else

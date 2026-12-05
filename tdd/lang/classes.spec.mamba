@@ -58,6 +58,9 @@ describe.each(parsers) 'blueprints (%s)', (parser) ->
     src = "blueprint G\n  constructor: (@name :: String, @age :: Int = 1) ->\n  greet: -> \"hi \#{@name} \#{@age}\"\npresent (make G 'Ana').greet()"
     expect(first src, parser).toBe 'hi Ana 1'
 
+  it 'make(X).method() constructs X and then calls the method (the PEG fallback rejects the form)', ->
+    expect(first "blueprint Clock\n  year: -> 2026\npresent make(Clock).year()", parser).toBe 2026 if parser is 'fast'
+
   it 'an external constructor function', ->
     src = "ctor = (@x) ->\nblueprint P\n  constructor: ctor\npresent (make P 4).x"
     expect(first src, parser).toBe 4

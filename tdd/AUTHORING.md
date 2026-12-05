@@ -89,6 +89,10 @@ only where they read as one sentence. Do not add tests the source does not have.
   `.map((x) -> x * 2)` then `\n  .filter((x) -> x > 2)`.
 - `f 1,\n  2`: a trailing comma does not continue an implicit call; use `f(\n  1\n  2\n)` or one line.
 - `x or= v` and `x and= v` need `x` assigned earlier in the file (`x ?= v` declares it).
+- A postfix loop after an `if … then a else b` expression attaches to the else branch
+  (`(if c then a else b for x in xs)` loops only over `b`): parenthesise the `if` or write a block loop.
+- `make(X).method()` constructs `X` and then calls the method (like CoffeeScript's `new(X).method()`);
+  `make X.method()` constructs `X.method`. The PEG fallback rejects the parenthesised form.
 - `arguments` inside `=>` is the bound function's own; use `(args...) ->` instead.
 - Variables are function scoped and hoisted (`var`): closures created in a loop share the variable;
   use `do (x) -> ...` to capture per iteration. There is no block scope and no temporal dead zone.

@@ -24,12 +24,14 @@ const dirs = [];
 argv.forEach((a, i) => { if (a === '--dir') dirs.push(path.resolve(B.ROOT, argv[i + 1])); });
 if (!dirs.length) dirs.push(...B.sisterDirs());
 
+const excluded = new Set(B.excludedDirs());
 function mambaFiles(dir) {
   const out = [];
   (function walk(d) {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       if (e.name === 'node_modules' || e.name.startsWith('.')) continue;
       const p = path.join(d, e.name);
+      if (excluded.has(p)) continue;
       if (e.isDirectory()) walk(p); else if (e.name.endsWith('.mamba')) out.push(p);
     }
   })(dir);
