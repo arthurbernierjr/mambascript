@@ -9,7 +9,8 @@ mamba = path.join root, 'bin', 'mamba'
 mambascript = path.join root, 'bin', 'mambascript'
 
 exec = (bin, args, options = {}) ->
-  r = child_process.spawnSync process.execPath, [bin].concat(args), Object.assign {encoding: 'utf8', env: Object.assign({}, process.env, NODE_DISABLE_COLORS: '1')}, options
+  # the CLI suite is about the default parser's rendering: do not inherit MAMBA_PARSER=peg from a peg run
+  r = child_process.spawnSync process.execPath, [bin].concat(args), Object.assign {encoding: 'utf8', env: Object.assign({}, process.env, NODE_DISABLE_COLORS: '1', MAMBA_PARSER: 'fast')}, options
   {status: r.status, out: r.stdout, err: r.stderr}
 
 tmp = null
