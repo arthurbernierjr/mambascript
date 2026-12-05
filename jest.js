@@ -2,7 +2,15 @@
 //   "jest": { "moduleFileExtensions": ["mamba", "js"],
 //             "transform": { "\\.mamba$": "mambascript/jest" } }
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const MambaScript = require('./lib/module');
+
+// The compiler's own files are part of the cache key: a project that links a
+// checkout (`"mambascript": "file:../mambascript"`) must not be served output
+// compiled by the previous build.
+const libDir = path.join(__dirname, 'lib');
+const compilerStamp = fs.readdirSync(libDir).filter((f) => f.endsWith('.js')).map((f) => fs.statSync(path.join(libDir, f)).mtimeMs).join(',');
 
 module.exports = {
   process(src, filename) {
@@ -17,6 +25,6 @@ module.exports = {
     return { code };
   },
   getCacheKey(src, filename) {
-    return crypto.createHash('md5').update(src).update(filename).update(MambaScript.VERSION).update(process.env.MAMBA_PARSER || '').digest('hex');
+    return crypto.createHash('md5').update(src).update(filename).update(MambaScript.VERSION).update(compilerStamp).update(process.env.MAMBA_PARSER || '').update(process.env.MAMBA_TYPECHECK || '').digest('hex');
   },
 };

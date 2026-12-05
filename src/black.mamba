@@ -44,13 +44,16 @@ mambascript_helpers = """
 elements =
   # Valid HTML 5 elements requiring a closing tag.
   # Note: the `var` element is out for obvious reasons, please use `tag 'var'`.
+  # `data` and `text` are out too: `data` is the render context, `text` the
+  # helper that writes a string; use `tag 'data'` / `tag 'text'`.
   regular: 'a abbr address article aside audio b bdi bdo blockquote body button
- canvas caption cite code colgroup datalist dd del details dfn div dl dt em
+ canvas caption cite code colgroup datalist dd del details dfn dialog div dl dt em
  fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 head header hgroup
  html i iframe ins kbd label legend li main map mark menu meter nav noscript object
- ol optgroup option output p pre progress q rp rt ruby s samp script section
- select small span strong style sub summary sup table tbody td textarea tfoot
- th thead time title tr u ul video'
+ ol optgroup option output p picture pre progress q rp rt ruby s samp script search section
+ select slot small span strong style sub summary sup table tbody td template textarea tfoot
+ th thead time title tr u ul video
+ svg g defs use path circle rect line polyline polygon'
 
   # Valid self-closing HTML 5 elements.
   void: 'area base br col command embed hr img input keygen link meta param
@@ -62,11 +65,14 @@ elements =
 
   obsolete_void: 'basefont frame'
 
-# Create a unique list of element names merging the desired groups.
+# Create a unique list of element names merging the desired groups. The lists
+# above span several lines, so split on any whitespace (splitting on a single
+# space left `button\n`, `em\n`, `section\n` ... in the table, and those tags
+# were never defined inside a template).
 merge_elements = (args...) ->
   result = []
   for a in args
-    for element in elements[a].split ' '
+    for element in elements[a].split /\s+/ when element
       result.push element unless element in result
   result
 

@@ -97,4 +97,19 @@ function writeEntryFiles() {
   for (const [name, body] of Object.entries(entries)) writeAtomic(path.join(ROOT, name), body);
 }
 
-module.exports = { ROOT, SRC, GRAMMAR, log, fail, writeAtomic, rmrf, sourceFiles, genParser, loadCompiler, compileAll, listJs, diffDirs, writeEntryFiles };
+// Sister projects written in MambaScript, relative to ROOT. They are compiled by the compat and
+// parity gates and, when they carry a jest suite, run by scripts/sister-tests.js. Absent ones are
+// skipped (GitHub CI has none of them).
+const SISTERS = [
+  { dir: '../mambascript.org' },
+  { dir: '../bigpoppacode.io' },
+  { dir: '../mamba-playground', tests: true },
+  { dir: '../mamba-cookout', tests: true, parsers: ['fast', 'peg'] },
+  // the original private reference API (0.5.x code, 43 files): compile-only
+  { dir: '../private-reference-api' }
+];
+function sisterDirs(filter = () => true) {
+  return SISTERS.filter(filter).map((s) => path.resolve(ROOT, s.dir));
+}
+
+module.exports = { ROOT, SRC, GRAMMAR, SISTERS, sisterDirs, log, fail, writeAtomic, rmrf, sourceFiles, genParser, loadCompiler, compileAll, listJs, diffDirs, writeEntryFiles };
