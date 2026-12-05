@@ -1,0 +1,76 @@
+# Tagged template literals: a string glued to a tag (no whitespace) calls the tag with the string
+# pieces and the interpolated values. Backticks stay embedded JavaScript.
+vm = require 'vm'
+path = require 'path'
+libDir = process.env.MAMBA_LIB ? path.join(__dirname, '..', '..', 'lib')
+MambaScript = require path.resolve(libDir, 'module')
+
+js = (src, parser) ->
+  ast = MambaScript.parse src, {parser, typeCheck: 'off', raw: yes, optimise: yes}
+  MambaScript.js MambaScript.compile ast, bare: yes
+
+run = (src, parser) ->
+  ctx = {out: [], JSON, String, Array}
+  ctx.console = {log: (x) -> ctx.out.push x}
+  vm.runInNewContext js(src, parser), ctx
+  ctx
+
+TAG = "tag = (strings, values...) -> {strings: Array.from(strings), raw: Array.from(strings.raw), values}\n"
+
+describe.each([['fast'], ['peg']]) 'tagged templates (%s)', (parser) ->
+  it 'strings has one more entry than values', ->
+    {out} = run TAG + "present tag\"a \#{1} b \#{2} c\"", parser
+    expect(out[0]).toEqual {strings: ['a ', ' b ', ' c'], raw: ['a ', ' b ', ' c'], values: [1, 2]}
+
+  it 'an empty string and an interpolation-only string', ->
+    {out} = run TAG + "present [tag\"\", tag\"\#{1}\"]", parser
+    expect(out[0]).toEqual [{strings: [''], raw: [''], values: []}, {strings: ['', ''], raw: ['', ''], values: [1]}]
+
+  it 'adjacent interpolations get an empty string between them', ->
+    {out} = run TAG + "present tag\"\#{1}\#{2}\"", parser
+    expect(out[0]).toEqual {strings: ['', '', ''], raw: ['', '', ''], values: [1, 2]}
+
+  it 'single quotes, heredocs and nested tags', ->
+    # built from plain strings: inside a MambaScript heredoc, \#{ is not an escape
+    src = TAG + "present tag'plain'\npresent tag\"\"\"\n  line one\n    indented \#{'x'}\n  \"\"\"\npresent tag\"outer \#{tag\"inner \#{1}\"} done\".values[0].strings"
+    {out} = run src, parser
+    expect(out[0]).toEqual {strings: ['plain'], raw: ['plain'], values: []}
+    expect(out[1].strings).toEqual ['line one\n  indented ', '']
+    expect(out[2]).toEqual ['inner ', '']
+
+  it 'the tag can be a member, a call result or an index', ->
+    src = TAG + "o = {t: tag, f: -> tag}\nk = 't'\npresent [o.t\"a\".strings, o.f()\"b\".strings, o[k]\"c\".strings]"
+    {out} = run src, parser
+    expect(out[0]).toEqual [['a'], ['b'], ['c']]
+
+  it 'a space before the string is an ordinary call', ->
+    {out} = run "f = (s) -> typeof s\npresent f \"x\"", parser
+    expect(out[0]).toBe 'string'
+
+  it 'escapes in the cooked and raw views', ->
+    {out} = run TAG + "present tag\"back\\\\slash tick ` dollar $ brace {\"", parser
+    expect(out[0].strings).toEqual ['back\\slash tick ` dollar $ brace {']
+    expect(out[0].raw).toEqual ['back\\\\slash tick \\` dollar $ brace {']
+
+  it 'is passed as an argument like any value', ->
+    {out} = run TAG + "g = (a, b) -> [a.strings, b]\npresent g tag\"x\", 2", parser
+    expect(out[0]).toEqual [['x'], 2]
+
+  it 'compiles to a JavaScript tagged template', ->
+    code = js "present upper\"hello \#{name}, you are \#{age}\"", parser
+    expect(code).toMatch /present\(upper`hello \$\{name\}, you are \$\{age\}`\);/
+
+  it 'both parsers agree on the tree', ->
+    src = "x = tag\"a \#{b} c\"\ny = t2'q'\nz = a.b\"\"\"\n  hi\n  \"\"\""
+    expect(js(src, 'fast')).toBe js(src, 'peg')
+  return
+
+describe 'tagged templates (fast parser diagnostics)', ->
+  it 'a backtick glued to a tag is an error with a hint', ->
+    try
+      js "x = tag`abc`", 'fast'
+      throw new Error 'expected an error'
+    catch e
+      expect(e.code).toBe 'MS1132'
+      expect(e.message).toMatch /tag"…"/
+  return

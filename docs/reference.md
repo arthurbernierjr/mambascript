@@ -460,6 +460,28 @@ merged = Object.assign({}, defaults, options, { version: 2 });
 A pattern may have one `rest...` (MS1302). `{...a}` with the dots in front
 is an error with a hint (MS1128).
 
+### Tagged templates
+
+A string written directly after a value, with no space between them, is a
+tagged template: the value is called with the string pieces (and their raw
+forms in `strings.raw`) followed by the interpolated values. `#{…}` becomes
+`${…}`; heredocs strip indentation as usual. `tag "…"` with a space is an
+ordinary call, and `` tag`…` `` is an error (MS1132), because backticks hold
+embedded JavaScript.
+
+```coffee
+present upper"hello #{name}, you are #{age}"
+query = sql"""
+  SELECT * FROM users
+  WHERE id = #{id}
+  """
+```
+```js
+present(upper`hello ${name}, you are ${age}`);
+query = sql`SELECT * FROM users
+WHERE id = ${id}`;
+```
+
 ### Computed keys
 
 `{[expr]: value}` computes the key; members keep their source order and the

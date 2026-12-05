@@ -1,0 +1,15 @@
+# Tagged templates: a string glued to a function name calls it with the pieces.
+upper = (strings, values...) ->
+  strings.reduce ((out, s, i) -> out + s + (if i < values.length then String(values[i]).toUpperCase() else '')), ''
+
+name = 'ann'
+age = 30
+present upper"hello #{name}, you are #{age}"      # hello ANN, you are 30
+
+sql = (strings, params...) -> {text: strings.join('?'), params}
+present sql"""
+  SELECT * FROM users
+  WHERE id = #{7}
+  """
+
+present upper "not tagged"                           # a space makes it an ordinary call

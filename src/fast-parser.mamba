@@ -88,6 +88,23 @@ CAN_START_STATEMENT = new Uint8Array KIND_NAMES.length
 for kindId in [T.RETURN, T.BREAK, T.CONTINUE, T.THROW, T.PANIC, T.DEBUGGER, T.GRAB, T.SHARE, T.STRUCT]
   CAN_START_STATEMENT[kindId] = 1
 CONTROL_FLOW = new Uint8Array KIND_NAMES.length
+
+# Split the pieces of a tagged template's string into quasis (string literals, one more than the
+# expressions) and expressions, merging adjacent strings and inserting empty strings between
+# adjacent expressions. Shared by both parsers through the parity gate (the grammar has a copy).
+templateParts = (pieces) ->
+  quasis = []
+  expressions = []
+  current = null
+  for piece in pieces
+    if piece instanceof CS.String
+      if current? then current.data += piece.data else current = piece
+    else
+      quasis.push (current ? (new CS.String '').g())
+      expressions.push (piece.expr ? piece)
+      current = null
+  quasis.push (current ? (new CS.String '').g())
+  {quasis, expressions}
 for kindId in [T.IF, T.UNLESS, T.WHILE, T.UNTIL, T.LOOP, T.FOR, T.FOREVERY, T.SWITCH]
   CONTROL_FLOW[kindId] = 1
 # the eight member access node classes (assignable targets)
@@ -1149,6 +1166,12 @@ class Parser
         else
           name = @parseMemberName()
           e = @chain new CS.ProtoMemberAccessOp(e, name), base, e, accessStart, accessEnd
+      else if k is T.STRING_START and not sp and allowCalls
+        # tag"text #{value}": a tagged template (no whitespace between the tag and the string)
+        {quasis, expressions} = @parseTemplatePieces()
+        e = @chain new CS.TaggedTemplate(e, quasis, expressions), base, e, accessStart, accessEnd
+      else if k is T.JSLITERAL and not sp and allowCalls
+        @fail 'backticks are embedded JavaScript, not a template', null, {code: 'MS1132', why: 'In MambaScript a backtick string is raw JavaScript pasted into the output; a tagged template is written with an ordinary string glued to the tag.', fix: "write #{@text(t - 1) ? 'tag'}\"…\" for a tagged template, or put a space before the backtick to pass raw JavaScript to a call."}
       else if k is T.LPAREN and not sp and allowCalls
         args = @parseArgumentList()
         e = @chain new CS.FunctionApplication(e, args), base, e, accessStart, accessEnd
@@ -1630,6 +1653,35 @@ class Parser
     data = pieces[0].data
     data = stripLeadingWhitespace data if heredoc
     @rp new CS.String(data), t
+
+  # the pieces of the string that follows a tag: cooked quasis (always one more than the
+  # expressions) and the interpolated expressions
+  parseTemplatePieces: ->
+    t = @i
+    flags = @flags[t]
+    heredoc = (flags & FLAG_HEREDOC) isnt 0
+    dq = (flags & FLAG_DOUBLE_QUOTE) isnt 0
+    @next()
+    pieces = []
+    until @at T.STRING_END
+      k = @kind()
+      if k is T.STRING_PIECE
+        pt = @next()
+        pieces.push @rp new CS.String(@vals[pt]), pt
+      else if k is T.INTERP_START
+        @next()
+        # wrapped so a string-valued interpolation (#{'x'}) is not mistaken for template text
+        pieces.push {expr: @parseExpression()}
+        @expect T.INTERP_END, '} to close the interpolation'
+      else
+        @fail "unexpected #{@describe @i} inside a string interpolation", null, {code: 'MS1011', why: 'Inside #{…} there is exactly one expression, then the closing }.', fix: 'close the interpolation with }, or check the expression inside it.'}
+    @next()
+    if heredoc
+      if dq
+        stripLeadingWhitespaceInterpolation pieces
+      else if pieces.length
+        pieces[0].data = stripLeadingWhitespace pieces[0].data
+    templateParts pieces
 
   # ---- heregexes (grammar.pegjs:1152-1183) ----------------------------------
 

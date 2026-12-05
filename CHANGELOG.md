@@ -33,6 +33,11 @@
   `scripts/perf-gate.js` enforces the speed-up in CI; a nightly workflow fuzzes.
 - Known deviations are listed in `tdd/parser/parity-exceptions.txt`;
   pre-existing compiler bugs found along the way are in `todos.md`.
+- **Tagged template literals** (2026-12-05): a string glued to a value (`upper"hello #{name}"`,
+  `sql"""…"""`, `a.b"x"`, `f()"x"`) calls it with the string pieces (and `strings.raw`) and the
+  interpolated values, compiled to a JavaScript tagged template. `tag "x"` with a space stays a call;
+  `` tag`x` `` is an error with a hint (MS1132), because backticks hold embedded JavaScript. Both
+  parsers; `examples/tagged-templates.mamba`; `tdd/lang/tagged-templates.spec.mamba`.
 - **Generators** (2026-12-05): a function that contains `yield` is a generator (`function*`); `yield`
   receives the value passed to `next`, `yield from` delegates and returns the inner value, the last
   expression is the final value. `for x from iterable` / `forEvery x from …` walk any iterable

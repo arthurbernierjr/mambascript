@@ -6,3 +6,4 @@ src/preprocessor.mamba         # grammar.pegjs:1173 heregex: a String piece insi
 tdd/parser/fixtures/backslash-newline.mamba   # the preprocessor deletes a backslash-newline inside a string, so PEG reports every later line one too low; tdd/parser/positions.spec.mamba checks the fast parser's (correct) lines
 tdd/errors/type-missing.mamba   # grammar.pegjs accepts `name :: )` (an empty type after ::); the fast parser rejects it
 tdd/errors/unknown-macro.mamba   # the fast parser reserves __NAME__ for macros and reports an unknown one (MS1115); the PEG grammar reads it as an identifier
+tdd/errors/tagged-backtick.mamba   # the fast parser rejects tag`…` with a hint (MS1132); the PEG grammar reads an implicit call with a JavaScript literal

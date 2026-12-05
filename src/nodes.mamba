@@ -90,6 +90,7 @@ createNodes
       PlusOp: null # :: Exprs -> Exprs -> PlusOp
       Range: [['isInclusive', 'left', 'right']] # :: bool -> Exprs -> Exprs -> Range
       Yield: [['isDelegate', 'expression']] # :: bool -> Maybe Exprs -> Yield  (yield / yield from)
+      TaggedTemplate: [['tag', 'quasis', 'expressions']] # :: Exprs -> [String] -> [Exprs] -> TaggedTemplate  (tag"a #{b} c")
       SeqOp: null # :: Exprs -> Exprs -> SeqOp
     ]
 
@@ -206,7 +207,7 @@ createNodes
 
 
 {
-  Nodes, Primitives, CompoundAssignOp, StaticMemberAccessOps, Range, ObjectInitialiserMember, Break, Continue, ForFrom, Yield,
+  Nodes, Primitives, CompoundAssignOp, StaticMemberAccessOps, Range, ObjectInitialiserMember, Break, Continue, ForFrom, Yield, TaggedTemplate,
   ArrayInitialiser, ObjectInitialiser, NegatedConditional, Conditional,
   Identifier, ForOf, Functions, While, Class, Block, NewOp, Bool,
   FunctionApplications, RegExps, RegExp, HeregExp, Super, Slice, Switch,
@@ -304,6 +305,7 @@ handlePrimitives StaticMemberAccessOps, 'memberName'
 handleLists = (ctor, listProps...) -> ctor::listMembers = listProps
 
 handleLists ArrayInitialiser, 'members'
+handleLists TaggedTemplate, 'quasis', 'expressions'
 handleLists Block, 'statements'
 handleLists Functions, 'parameters'
 handleLists FunctionApplications, 'arguments'

@@ -1387,6 +1387,16 @@ class exports.Compiler
     [CS.LogicalNotOp, ({expression: e}) -> new JS.UnaryExpression '!', expr e]
     [CS.BitNotOp, ({expression: e}) -> new JS.UnaryExpression '~', expr e]
     [CS.TypeofOp, ({expression: e}) -> new JS.UnaryExpression 'typeof', expr e]
+    [CS.TaggedTemplate, ({tag, quasis, expressions}) ->
+      # the raw text is rebuilt from the cooked value (the build compiles without source raw)
+      escapeRaw = (s) -> s.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${')
+      elements = for q, i in quasis
+        el = new JS.TemplateElement
+        el.value = {cooked: q.value, raw: escapeRaw q.value}
+        el.tail = i is quasis.length - 1
+        el
+      new JS.TaggedTemplateExpression (expr tag), new JS.TemplateLiteral elements, map expressions, expr
+    ]
     [CS.Yield, ({expression: e, ancestry}) ->
       # yield: the enclosing function becomes a generator; constructors and class bodies cannot yield
       enclosing = null
