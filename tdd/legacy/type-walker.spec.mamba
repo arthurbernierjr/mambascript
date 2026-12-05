@@ -1456,8 +1456,7 @@ suite 'TypeChecker', ->
       """
 
   suite 'Generics', ->
-    # the PEG fallback crashes on `struct Entity.Id<A, B>` used as `Id<Int>` (todos.md); the fast parser reports the TypeError
-    (if process.env.MAMBA_PARSER is 'peg' then test.skip else test) 'generics', ->
+    test 'generics', ->
       struct Id<A>
         id :: A
       obj :: Id<Int> = {id: 1}
@@ -1468,7 +1467,8 @@ suite 'TypeChecker', ->
         content :: B
       obj1 :: Entity.Id<Int, String> = {id: 1, content: ''}
 
-    test 'generics', ->
+    # the PEG fallback crashes on `struct Entity.Id<A, B>` used as `Id<Int>` (todos.md); the fast parser reports the TypeError
+    (if process.env.MAMBA_PARSER is 'peg' then test.skip else test) 'generics', ->
       shouldBeTypeError """
       struct Entity.Id<A, B>
         id :: A
