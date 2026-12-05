@@ -1030,6 +1030,9 @@ objectLiteral
         var key = p(new CS.String(v.memberName).g());
         return rp(new CS.ObjectInitialiserMember(key, v));
       }
+    / i:identifier _ "=" !"=" _ d:secondaryExpression {
+        return rp(new CS.ObjectInitialiserMember(i, rp(new CS.DefaultParam(i, d))));
+      }
     / v:ObjectInitialiserKeys {
         return rp(new CS.ObjectInitialiserMember(v, v));
       }
@@ -1245,7 +1248,9 @@ positionalDestructuring
     = e:positionalDestructuringMember es:(_ "," _ positionalDestructuringMember)* {
         return [e].concat(es.map(function(e){ return e[3]; }));
       }
-  positionalDestructuringMember = rest / Assignable
+  positionalDestructuringMember
+    = a:Assignable _ "=" !"=" _ d:secondaryExpression { return rp(new CS.DefaultParam(a, d)); }
+    / rest / Assignable
 
 namedDestructuring
   = "{" members:namedDestructuringBody TERMINATOR? _ "}" {
@@ -1259,8 +1264,14 @@ namedDestructuring
         return [e].concat(es.map(function(e){ return e[5]; }));
       }
   namedDestructuringMember
-    = key:ObjectInitialiserKeys _ ":" _ val:Assignable {
+    = key:ObjectInitialiserKeys _ ":" _ a:Assignable _ "=" !"=" _ d:secondaryExpression {
+        return rp(new CS.ObjectInitialiserMember(key, rp(new CS.DefaultParam(a, d))));
+      }
+    / key:ObjectInitialiserKeys _ ":" _ val:Assignable {
         return rp(new CS.ObjectInitialiserMember(key, val));
+      }
+    / !unassignable i:identifier _ "=" !"=" _ d:secondaryExpression {
+        return rp(new CS.ObjectInitialiserMember(i, rp(new CS.DefaultParam(i, d))));
       }
     / v:contextVar {
         var key = rp(new CS.String(v.memberName));

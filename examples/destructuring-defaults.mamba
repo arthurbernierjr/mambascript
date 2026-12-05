@@ -1,0 +1,20 @@
+# Destructuring defaults: a default applies when the value is nothing or missing.
+person = {name: 'Ann', address: {zip: '11201'}}
+
+{name, age = 18, address: {city = 'NYC', zip}} = person
+present "#{name} is #{age} and lives in #{city} #{zip}"
+
+[first = 'a', second = 'b', others...] = ['x']
+present [first, second, others]
+
+greet = ({name, greeting = 'Hello'}) -> "#{greeting}, #{name}"
+present greet {name: 'Bo'}
+present greet {name: 'Cy', greeting: 'Yo'}
+
+# a later default can use an earlier binding
+{width, height = width} = {width: 10}
+present width * height
+
+# in a loop variable
+forEvery {n, label = 'item'} in [{n: 1}, {n: 2, label: 'two'}]
+  present "#{label} #{n}"

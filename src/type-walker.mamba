@@ -436,12 +436,14 @@ walkAssignOp = (node, scope) ->
             checkTypeAnnotation scope, node, lprop.typeAnnotation, rpropAnn
 
     for member in left.members
-      symbol = member.data
+      target = if member instanceof MS.DefaultParam then member.param else member
+      walk member.default, scope if member instanceof MS.DefaultParam
+      symbol = target.data
       unless scope.getVarInScope(symbol)
         scope.addVar
           nodeType: 'variable'
           identifier: createIdentifier(left)
-          typeAnnotation: member.typeAnnotation
+          typeAnnotation: target.typeAnnotation
 
   # Destructive Assignment
   else if left instanceof MS.ObjectInitialiser
@@ -451,12 +453,15 @@ walkAssignOp = (node, scope) ->
       return unless checkType scope, node, left, right
 
     for member in left.members
-      symbol = member.key.data
+      value = member.expression
+      value = value.param if value instanceof MS.DefaultParam
+      walk member.expression.default, scope if member.expression instanceof MS.DefaultParam
+      symbol = if value instanceof MS.Identifier then value.data else member.key.data
       unless scope.getVarInScope(symbol)
         scope.addVar
           nodeType: 'variable'
           identifier: createIdentifier(left)
-          typeAnnotation: member.typeAnnotation
+          typeAnnotation: value.typeAnnotation ? member.typeAnnotation
 
   # Member
   else if left.instanceof MS.MemberAccessOp
@@ -766,6 +771,7 @@ walkClass = (node, scope) ->
 addValuesByInitializer = (scope, initializerNode, preAnnotation = null) ->
   if initializerNode instanceof MS.ArrayInitialiser
     for member in initializerNode.members
+      member = member.param if member instanceof MS.DefaultParam
       symbol = member.data
       unless scope.getVar(symbol)
         scope.addVar
@@ -774,11 +780,14 @@ addValuesByInitializer = (scope, initializerNode, preAnnotation = null) ->
           typeAnnotation: member.typeAnnotation ? ImplicitAny
   else if initializerNode instanceof MS.ObjectInitialiser
     for member in initializerNode.members
+      target = member.expression
+      target = target.param if target instanceof MS.DefaultParam
+      symbol = if target instanceof MS.Identifier then target.data else member.key.data
       unless scope.getVar(symbol)
         scope.addVar
           nodeType: 'variable'
-          identifier: createIdentifier(member.key)
-          typeAnnotation: member.typeAnnotation ? ImplicitAny
+          identifier: createIdentifier(if target instanceof MS.Identifier then target else member.key)
+          typeAnnotation: target.typeAnnotation ? member.typeAnnotation ? ImplicitAny
 
 # walkFunction :: Node * Scope * TypeAnnotation? -> ()
 walkFunction = (node, scope, preAnnotation = null) ->
@@ -812,10 +821,14 @@ walkFunction = (node, scope, preAnnotation = null) ->
           identifier: createIdentifier(param)
           typeAnnotation: param.typeAnnotation
       else if param instanceof MS.Rest
-        preLastArg = preAnnotation.arguments[n]
-        argType = _.cloneDeep preLastArg
-        delete argType.identifier.splats
-        argType.identifier.isArray = true
+        # a non-function pre-annotation (Any) says nothing about the parameters
+        preLastArg = preAnnotation.arguments?[n]
+        if preLastArg?.identifier?
+          argType = _.cloneDeep preLastArg
+          delete argType.identifier.splats
+          argType.identifier.isArray = true
+        else
+          argType = {nodeType: 'identifier', implicit: true, identifier: {typeRef: 'Any', isArray: true}}
         param.typeAnnotation = argType
         functionScope.addVar
           nodeType: 'variable'
