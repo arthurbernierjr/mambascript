@@ -105,6 +105,8 @@ const SISTERS = [
   { dir: '../bigpoppacode.io' },
   { dir: '../mamba-playground', tests: true },
   { dir: '../mamba-cookout', tests: true, parsers: ['fast', 'peg'] },
+  // the full-stack standard (Express 5 API + Decision/React client), with its supertest/jsdom/Playwright suite
+  { dir: '../mamba-goat-cafe', tests: true },
   // the original private reference API (0.5.x code, 43 files): compile-only
   { dir: '../private-reference-api' }
 ];
