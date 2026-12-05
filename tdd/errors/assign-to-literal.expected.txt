@@ -1,0 +1,10 @@
+assign-to-literal.mamba:1:3  SyntaxError  the left side of = is not something that can be assigned to
+
+> 1 | 3 = x
+    |   ^
+
+  The left side of = must be a variable, a property (a.b or a[i]) or a destructuring pattern ({a, b} or [x, y]).
+
+  Fix: swap the sides if the value is on the left, or assign to a variable.
+
+  See https://mambascript.org/docs/reference/errors#ms1105

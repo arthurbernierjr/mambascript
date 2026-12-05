@@ -67,7 +67,7 @@ describe 'type checking', ->
     try
       typed("a = 1\nb :: String = 2\nc = 3")()
     catch e
-      expect(e.message).toMatch /2 : b :: String = 2/
+      expect(e.message).toMatch /2 \| b :: String = 2/
     return
 
   it 'lets untyped (Any) values flow into typed slots - gradual typing', ->
@@ -82,12 +82,12 @@ describe 'type checking', ->
     return
 
   it 'still reports a conflicting re-declaration', ->
-    expect(typed "x :: Int = 1\nx :: String = 'a'").toThrow /double bind/
+    expect(typed "x :: Int = 1\nx :: String = 'a'").toThrow /declared again with a different type/
     return
 
   it 'allows a subclass to redeclare an inherited field with a compatible type', ->
     expect(typed "blueprint Human\n  name :: String\nblueprint Hero inheritsFrom Human\n  name :: String\n  powers :: String[]").not.toThrow()
-    expect(typed "blueprint Human\n  name :: String\nblueprint Hero inheritsFrom Human\n  name :: Int").toThrow /double bind/
+    expect(typed "blueprint Human\n  name :: String\nblueprint Hero inheritsFrom Human\n  name :: Int").toThrow /declared again with a different type/
     return
 
   it 'does not check positions after a spread argument', ->

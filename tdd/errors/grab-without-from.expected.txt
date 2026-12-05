@@ -1,0 +1,11 @@
+grab-without-from.mamba:1:13  SyntaxError  expected from after the name in a grab statement, found newline
+
+> 1 | grab express
+    |             ^
+  2 |   x
+
+  grab x from 'module' binds the module's export to x; grab 'module' alone just loads the module.
+
+  Fix: add from 'module-name' after the name.
+
+  See https://mambascript.org/docs/reference/errors#ms1122

@@ -1,0 +1,11 @@
+loop-header.mamba:1:12  SyntaxError  expected in or of in the loop header, found 'list'
+
+> 1 | forEvery x list
+    |            ^^^^
+  2 |   x
+
+  A loop header is forEvery item in list (values), or forEvery key, value of object (keys).
+
+  Fix: add in or of after the loop variables.
+
+  See https://mambascript.org/docs/reference/errors#ms1121

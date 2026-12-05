@@ -1,0 +1,11 @@
+own-with-in.mamba:1:16  SyntaxError  own can only be used with of
+
+> 1 | forEvery own x in list
+    |                ^^
+  2 |   x
+
+  own keeps only the keys an object owns (forEvery own key, value of obj); arrays and iterables have no own keys to filter.
+
+  Fix: remove own, or loop with of over an object.
+
+  See https://mambascript.org/docs/reference/errors#ms1121

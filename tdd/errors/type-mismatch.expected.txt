@@ -1,0 +1,11 @@
+type-mismatch.mamba:2:1  TypeError  x is declared as Int, but this value is String
+
+  1 | # typecheck
+> 2 | x :: Int = "a"
+    | ^^^^^^^^^^^^^^
+
+  x :: Int means every value assigned to x must be Int. The value on this line is String.
+
+  Fix: make the value Int, or change the annotation to x :: String if String is what you meant.
+
+  See https://mambascript.org/docs/reference/errors#ms2001

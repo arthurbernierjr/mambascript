@@ -1,0 +1,11 @@
+indent-after-operator.mamba:2:5  SyntaxError  the right side of + is indented
+
+  1 | a = b +
+> 2 |     c
+    |     ^
+
+  After an operator at the end of a line, the right operand may follow on the next line only at the same indentation; an indented line starts a block, and + does not take a block.
+
+  Fix: put the right operand on the same line, or outdent it to match the start of this line.
+
+  See https://mambascript.org/docs/reference/errors#ms1107

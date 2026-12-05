@@ -2,7 +2,8 @@
 # -> JavaScript. `module.mamba` adds MambaView, Decision, the stdlib and the
 # require hook on top of this. MambaView requires this file directly to avoid
 # a circular dependency.
-{formatParserError, formatSyntaxError, literateToCode} = require './helpers'
+{literateToCode, cleanMarkers, humanReadable} = require './helpers'
+Diagnostics = require './diagnostics'
 Nodes = require './nodes'
 {Preprocessor} = require './preprocessor'
 Parser = require './parser'
@@ -54,6 +55,7 @@ MambaScript =
   Nodes: Nodes
   TypeError: TypeError
   reporter: reporter
+  Diagnostics: Diagnostics
   VERSION: pkg.version
 
   # Absolute path of the stdlib module, for programs that run from a checkout
@@ -109,9 +111,55 @@ MambaScript =
     catch e
       throw e if e instanceof TypeError
       if e instanceof Parser.SyntaxError
-        throw new Error formatParserError errorSource, e
+        # The PEG fallback only knows the position and the token it saw.
+        column = (cleanMarkers "#{(errorSource.split '\n')[e.line - 1]}\n"[...e.column]).length
+        found = if e.found? then humanReadable e.found else null
+        headline = if found? then "unexpected #{JSON.stringify found}" else 'unexpected end of input'
+        err = new Error headline
+        err.name = 'SyntaxError'
+        err.line = e.line
+        err.column = column
+        err.found = e.found
+        throw Diagnostics.attach err,
+          kind: 'SyntaxError'
+          code: 'MS1900'
+          file: file ? '<input>'
+          line: e.line
+          column: column
+          endColumn: column + (if found? and found.indexOf('\n') < 0 then Math.max(1, found.length) else 1)
+          headline: headline
+          why: 'The fallback parser (--parser peg) stopped here and cannot name the construct that is incomplete. Run without --parser peg for a precise message.'
+          source: errorSource
+      if which is 'peg' and not (e instanceof FastParser.SyntaxError)
+        # preprocessor errors and other PEG-side failures: position when known, generic otherwise
+        headline = "#{e.message}".split('\n')[0]
+        err = new Error headline
+        err.name = 'SyntaxError'
+        err.line = e.line ? 1
+        err.column = e.column ? 1
+        throw Diagnostics.attach err,
+          kind: 'SyntaxError'
+          code: 'MS1900'
+          file: file ? '<input>'
+          line: err.line
+          column: err.column
+          endColumn: err.column + 1
+          headline: headline
+          why: 'The fallback parser (--parser peg) stopped here and cannot name the construct that is incomplete. Run without --parser peg for a precise message.'
+          source: errorSource
       if e instanceof FastParser.SyntaxError
-        throw new Error formatSyntaxError errorSource, e
+        throw Diagnostics.attach e,
+          kind: 'SyntaxError'
+          code: e.code ? 'MS1125'
+          file: file ? '<input>'
+          line: e.line
+          column: e.column
+          endColumn: e.endColumn
+          headline: e.message
+          why: e.why
+          fix: e.fix
+          related: e.related
+          source: errorSource
       throw e
 
   # compile :: CS-AST * Options -> JS-AST (basic object)

@@ -1,0 +1,10 @@
+top-level-return.mamba:1:1  SyntaxError  return is not allowed at the top level of a program
+
+> 1 | return 5
+    | ^^^^^^
+
+  return leaves a function; there is no function to leave at the top level.
+
+  Fix: move it inside a function, or remove it.
+
+  See https://mambascript.org/docs/reference/errors#ms1104

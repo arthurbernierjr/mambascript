@@ -1,0 +1,14 @@
+mismatched-bracket.mamba:1:10  SyntaxError  ] does not match the ( opened on line 1, column 5
+
+> 1 | x = (1, 2]
+    |          ^
+
+  the ( was opened here
+> 1 | x = (1, 2]
+    |     ^
+
+  Brackets close in the reverse order they were opened.
+
+  Fix: close the ( with ) first, or change this ] to ).
+
+  See https://mambascript.org/docs/reference/errors#ms1023
