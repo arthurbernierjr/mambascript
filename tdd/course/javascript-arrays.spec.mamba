@@ -117,7 +117,6 @@ describe 'course: javascript/arrays', ->
     sparse = new Array 3                                         # [ <3 empty items> ]
     expect(sparse.map -> 1).toEqual new Array 3                  # map SKIPS holes
     expect(Array.from {length: 3}, -> 1).toEqual [1, 1, 1]
-    # differs from JavaScript: `[sparse...]` compiles to [].slice.call(sparse), which keeps the holes
-    # (JavaScript's spread walks the iterator and fills them); Array.from does what the spread did.
+    # `[sparse...]` compiles to Array.from(sparse), which fills the holes like JavaScript's spread
     expect(Array.from sparse).toEqual [missing, missing, missing]   # Array.from fills them
   return

@@ -62,6 +62,12 @@ Still open:
 - a destructuring default makes a missing key an error against a record literal written in place
   (`{width, height = width} = {width: 8}` is MS2001 under `--strict`; against a variable it passes):
   a defaulted member should be optional;
+- an object literal whose members come from `Any` values does not fit a struct (`(json :: String) :: Player ->
+  raw = JSON.parse json; {name: raw.name, level: raw.level}` is MS2001 "expected Player, but this value is
+  {name :: Any, level :: Any}") although an `Any` variable fits any slot: a literal of `Any` members should
+  be gradual too;
+- generics instantiated with an array type do not match (`words :: Box<String[]> = {value: ['one']}` is
+  rejected while `Box<Int>` works);
 - generics: a generic function called without type arguments crashes the checker (`reading
   'identifier'`), a generic function type with a structural return crashes (`reading 'typeRef'`), a
   generic struct return type is not instantiated (`Box<T>` vs `Box<Int>`), `make Cell 5` on

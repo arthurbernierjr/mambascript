@@ -129,6 +129,7 @@ indent = (text, n) -> (spaces(n) + l for l in text.split '\n').join '\n'
   MS1022: 'dedent inside an open bracket'
   MS1023: 'unmatched closing bracket'
   MS1024: 'a backslash is only allowed at the end of a line'
+  MS1025: 'empty regular expression'
   # parser (MS11xx)
   MS1101: 'this line is indented but nothing opened a block'
   MS1102: 'the file ended inside an open construct'
