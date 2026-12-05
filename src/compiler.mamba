@@ -37,6 +37,8 @@ stmt = (e) ->
 
 expr = (s) ->
   return s unless s?
+  # pattern markers ({param, default}, {rest, expression}, {spread, expression}) are not JS nodes
+  return s unless typeof s.instanceof is 'function'
   if s.isExpression then s
   else if s.instanceof JS.BlockStatement
     switch s.body.length
@@ -297,12 +299,48 @@ dynamicMemberAccess = (e, index) ->
   then memberAccess e, index.value
   else new JS.MemberExpression yes, (expr e), expr index
 
+# A compile-stage error with a position; light-module.compile turns it into a rendered diagnostic.
+compileError = (node, headline, extra = {}) ->
+  err = new Error headline
+  err.name = 'SyntaxError'
+  err.line = node?.line
+  err.column = node?.column
+  if node?.column? and typeof node.raw is 'string' and node.raw.indexOf('\n') < 0
+    err.endColumn = node.column + Math.max 1, node.raw.length
+  err.code = extra.code
+  err.why = extra.why
+  err.fix = extra.fix
+  err.compileStage = yes
+  throw err
+
+# Is this ObjectInitialiser/ArrayInitialiser a destructuring pattern? Walk out of enclosing
+# pattern nodes, then look at what holds the outermost one: an assignment's left side, a
+# parameter list, a loop variable or a catch variable.
+inPatternPosition = (node, ancestry) ->
+  i = 0
+  while ancestry[i]? and ancestry[i].instanceof CS.ObjectInitialiser, CS.ObjectInitialiserMember, CS.ArrayInitialiser, CS.DefaultParam, CS.Rest
+    outer = ancestry[i]
+    node = outer unless outer.instanceof CS.ObjectInitialiserMember
+    i++
+  holder = ancestry[i]
+  return no unless holder?
+  return holder.assignee is node if holder.instanceof CS.AssignOp
+  return yes if holder.instanceof CS.Functions
+  return holder.valAssignee is node or holder.keyAssignee is node if holder.instanceof CS.ForIn, CS.ForOf
+  return holder.catchAssignee is node if holder.instanceof CS.Try
+  no
+
 # TODO: rewrite this whole thing using the CS AST nodes
 assignment = (assignee, expression, valueUsed = no) ->
   assignments = []
   expression = expr expression
   switch
     when assignee.rest then # do nothing for right now
+    when assignee.param? and assignee.default?
+      # `{a = 1}` / `[a = 1]`: the default applies when the value is null or undefined
+      ref = genSym 'ref'
+      test = new JS.BinaryExpression '!=', (new JS.Literal null), new JS.AssignmentExpression '=', ref, expression
+      assignments.push assignment assignee.param, (new JS.ConditionalExpression test, ref, assignee.default), valueUsed
     when assignee.instanceof JS.ArrayExpression
       e = expression
       # TODO: only cache expression when it needs it
@@ -730,11 +768,16 @@ class exports.Compiler
           new JS.ArrayExpression map members, expr
     ]
     [CS.Spread, ({expression}) -> {spread: yes, expression: expr expression}]
-    [CS.ObjectInitialiser, ({members}) -> new JS.ObjectExpression members]
+    [CS.ObjectInitialiser, ({members, ancestry}) ->
+      unless inPatternPosition this, ancestry
+        for m, i in members when m.value?.param? and m.value?.default?
+          compileError @members[i].expression, "a default value (= …) only belongs in a destructuring pattern", {code: 'MS1301', why: 'This object is used as a value, so each member must be key: value or a shorthand name; a default only makes sense where values are taken apart.', fix: "write key: value here, or move the default into the pattern that reads this object: {name = 'x'} = obj."}
+      new JS.ObjectExpression members
+    ]
     [CS.ObjectInitialiserMember, ({key, expression}) ->
       keyName = @key.data
       key = if isIdentifierName keyName then new JS.Identifier keyName else new JS.Literal keyName
-      new JS.Property key, expr expression
+      new JS.Property key, (if expression?.param? then expression else expr expression)
     ]
     [CS.DefaultParam, ({param, default: d}) -> {param, default: d}]
     [CS.Function, CS.BoundFunction, do ->

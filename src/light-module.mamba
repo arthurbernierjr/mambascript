@@ -96,6 +96,9 @@ MambaScript =
           inputSource: options.inputSource ? file
           filename: file
           pegCompat: options.pegCompat
+      # the compile stage needs the source to draw code frames for its own errors
+      Object.defineProperty parsed, 'sourceText', {value: errorSource, enumerable: no, configurable: yes}
+      Object.defineProperty parsed, 'sourceFile', {value: file ? '<input>', enumerable: no, configurable: yes}
       unless mode is 'off'
         TypeWalker.checkNodes parsed, persistScope: options.persistScope
         ctx = {file, source: errorSource}
@@ -165,7 +168,21 @@ MambaScript =
   # compile :: CS-AST * Options -> JS-AST (basic object)
   # options: bare, inScope, stdlibPath
   compile: (msAst, options) ->
-    (Compiler.compile msAst, options).toBasicObject()
+    try
+      (Compiler.compile msAst, options).toBasicObject()
+    catch e
+      throw e unless e?.compileStage and e.line?
+      throw Diagnostics.attach e,
+        kind: 'SyntaxError'
+        code: e.code ? 'MS1300'
+        file: msAst.sourceFile ? '<input>'
+        line: e.line
+        column: e.column
+        endColumn: e.endColumn
+        headline: e.message
+        why: e.why
+        fix: e.fix
+        source: msAst.sourceText
 
   compileTypedToCS: (msAst, options) ->
     mscodegen.generate msAst, options

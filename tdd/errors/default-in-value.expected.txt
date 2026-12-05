@@ -1,0 +1,10 @@
+default-in-value.mamba:1:6  SyntaxError  a default value (= …) only belongs in a destructuring pattern
+
+> 1 | x = {a = 1, b: 2}
+    |      ^^^^^
+
+  This object is used as a value, so each member must be key: value or a shorthand name; a default only makes sense where values are taken apart.
+
+  Fix: write key: value here, or move the default into the pattern that reads this object: {name = 'x'} = obj.
+
+  See https://mambascript.org/docs/reference/errors#ms1301
