@@ -38,6 +38,13 @@
 @union = (listA, listB) ->
   listA.concat (b for b in (nub listB) when b not in listA)
 
+# `union` for a scope list that is never mutated in place: the same array comes
+# back when nothing is new, instead of a copy per node of the tree
+@extendScope = (listA, listB) ->
+  return listA unless listB.length
+  added = (b for b in (nub listB) when b not in listA)
+  if added.length then listA.concat added else listA
+
 @flip = (fn) -> (b, a) -> fn.call this, a, b
 
 @owns = do (hop = {}.hasOwnProperty) -> (a, b) -> hop.call a, b
