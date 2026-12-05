@@ -55,6 +55,9 @@
   what to do; Decision's tag table no longer carries newlines in `button`, `em`, `hgroup`, `object`,
   `section`, `tfoot`, `param` (the element lists span lines); the type walker no longer crashes on a
   typed function assigned to a member of an imported constructor's instance.
+- **Typed `@` parameters** (2026-12-05): `constructor: (@name :: String, @age :: Int = 1) ->` parses in
+  both parsers (it used to compile to a call of a declaration placeholder, `0(function () {})`); the
+  checker does not yet check calls against the annotation (todos).
 - **`//` is rejected with a hint** (2026-12-05): `7 // 2` used to compile to an empty regular
   expression applied as a call (`7(/(?:)/(2))`); both parsers now report MS1025 "// is not an
   operator, and an empty regular expression is not allowed" with the `Math.floor(a / b)` fix. The type

@@ -1325,7 +1325,11 @@ CompoundAssignable
   / !unassignable i:identifier { return i; }
 ExistsAssignable = CompoundAssignable
 Assignable
-  = m:memberAccess !{ return m instanceof CS.Slice; } { return m; }
+  = m:memberAccess !{ return m instanceof CS.Slice; } ann:(_ typeAnnotation)? {
+      // `(@name :: String) ->`: a typed @ parameter
+      if (ann && m instanceof CS.MemberAccessOp && m.expression instanceof CS.This) m.typeAnnotation = ann[1];
+      return m;
+    }
   / !unassignable i:identifier _ typeAnnotation:typeAnnotation? { i.typeAnnotation = typeAnnotation || null; return rp(i); }
   / positionalDestructuring
   / namedDestructuring
