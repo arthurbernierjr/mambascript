@@ -1,0 +1,40 @@
+# Node module customization hooks: compile .mamba files on import. A file compiles to an ES module
+# when the nearest package.json says "type": "module", otherwise to CommonJS. Registered by
+# `node --import mambascript/esm` (esm.js at the package root) or MambaScript.registerEsm().
+fs = require 'fs'
+path = require 'path'
+{fileURLToPath} = require 'url'
+MambaScript = require './module'
+
+EXTENSIONS = ['.mamba', '.kofu']
+
+packageType = (file) ->
+  dir = path.dirname file
+  loop
+    candidate = path.join dir, 'package.json'
+    if fs.existsSync candidate
+      try
+        return JSON.parse(fs.readFileSync candidate, 'utf8').type
+      catch e
+        return undefined
+    parent = path.dirname dir
+    return undefined if parent is dir
+    dir = parent
+
+isMamba = (url) -> url.startsWith('file:') and EXTENSIONS.some (ext) -> url.endsWith ext
+
+exports.resolve = (specifier, context, nextResolve) -> nextResolve specifier, context
+
+exports.load = (url, context, nextLoad) ->
+  return nextLoad url, context unless isMamba url
+  file = fileURLToPath url
+  source = fs.readFileSync file, 'utf8'
+  esm = packageType(file) is 'module'
+  js = MambaScript.cs2js source,
+    bare: yes
+    raw: yes
+    filename: file
+    inputSource: file
+    typeCheck: process.env.MAMBA_TYPECHECK or 'warn'
+    modules: (if esm then 'esm' else 'cjs')
+  {format: (if esm then 'module' else 'commonjs'), source: js, shortCircuit: yes}

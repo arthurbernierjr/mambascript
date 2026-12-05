@@ -33,6 +33,18 @@
   `scripts/perf-gate.js` enforces the speed-up in CI; a nightly workflow fuzzes.
 - Known deviations are listed in `tdd/parser/parity-exceptions.txt`;
   pre-existing compiler bugs found along the way are in `todos.md`.
+- **ES modules** (2026-12-05): `grab`/`share` stay the syntax; `modules: 'esm'` (API), `mamba -c --esm`
+  or a `"type": "module"` package produce `import`/`export`: `grab x from 'm'`, `grab {a, b: c} from
+  'm'`, `grab * as ns from 'm'`, `grab 'm'`, `share X` (default), `share {a, b}`, `share {name: expr}`,
+  `share {a, b} from 'm'`, `share * from 'm'`, and `waitForIt import('m')` in both modes. ES-module
+  output is bare, imports first, the stdlib imported, top-level `waitForIt` a top-level `await`.
+  CommonJS output is byte-identical to before (the two new forms lower to `require`). Node runs
+  `.mamba` files as ES modules through `node --import mambascript/esm app.mamba` (`esm.js`,
+  `lib/esm-hooks.js`) and `mamba app.mamba` picks the mode from `package.json`; the jest transform
+  emits ES modules when jest runs in ESM mode. Errors: MS3001 nested grab pattern, MS3002 grab/share
+  not at top level, MS3003 two default shares or a default share after named shares in CommonJS,
+  MS3004 `grab *` without `as`. `-z/--svelte` is now an alias of `--esm`; the regex rewriter
+  (`jsEsm`) is kept only for compatibility.
 - **Tagged template literals** (2026-12-05): a string glued to a value (`upper"hello #{name}"`,
   `sql"""…"""`, `a.b"x"`, `f()"x"`) calls it with the string pieces (and `strings.raw`) and the
   interpolated values, compiled to a JavaScript tagged template. `tag "x"` with a space stays a call;

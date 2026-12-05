@@ -1,0 +1,2 @@
+# modules: esm
+grab {a: {b}} from 'm'

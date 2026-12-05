@@ -1,0 +1,12 @@
+esm-grab-in-function.mamba:3:3  SyntaxError  grab must be at the top level of the file
+
+  1 | # modules: esm
+  2 | f = ->
+> 3 |   grab x from 'm'
+    |   ^^^^^^^^^^^^^^^
+
+  ES modules are static: every import and export is known before the code runs, so they cannot sit inside a function, a loop or an if.
+
+  Fix: move the grab to the top of the file, or load on demand with waitForIt import('module').
+
+  See https://mambascript.org/docs/reference/errors#ms3002
