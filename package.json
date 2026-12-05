@@ -37,7 +37,8 @@
     "bench": "node scripts/bench.js",
     "compat:test": "node scripts/sister-tests.js",
     "parity": "node scripts/parity.js",
-    "perf-gate": "node scripts/perf-gate.js"
+    "perf-gate": "node scripts/perf-gate.js",
+    "profile": "node scripts/profile.js"
   },
   "devDependencies": {
     "jest": "^29.7.0"

@@ -861,9 +861,11 @@ walkFunction = (node, scope, preAnnotation = null) ->
     else
       walk node.body, functionScope
 
+    # a declared return type (`(v :: String) :: String[] -> ...`) stays and the
+    # body is checked against it below; only an undeclared one is inferred
     unless preAnnotation
       if node.typeAnnotation?
-        node.typeAnnotation.returnType = node.body.typeAnnotation
+        node.typeAnnotation.returnType ?= node.body.typeAnnotation
 
     node.typeAnnotation ?=
       implicit: true

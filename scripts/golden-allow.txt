@@ -1,0 +1,4 @@
+# Files whose generated JavaScript is allowed to differ between the committed compiler (lib/) and the
+# one being built. One path substring per line. The compat gate (scripts/compat.js --golden) fails on
+# any other difference, so a compiler change that alters output must be listed here on purpose and the
+# list emptied again once lib/ is committed.

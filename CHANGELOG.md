@@ -48,6 +48,15 @@
   elements are new); the `mambascript/jest` cache key now includes the
   compiler's own files, so a project that links a checkout is never served
   output from the previous build. Open findings are in `todos.md`.
+- **Compiler fixes** (`tdd/compiler/regressions.spec.mamba`): raw mode no
+  longer crashes on a member access whose object is a sliced comprehension of
+  interpolated strings; a comprehension may iterate over another comprehension
+  (`(f r for r in (g i for i in v))`); a declared return type
+  (`(v :: String) :: String[] -> ...`) is kept instead of being replaced by
+  the inferred body type, and an array of untyped values (`Any[]`) fits any
+  array type. `scripts/compat.js --golden lib` byte-compares the JavaScript of
+  the committed and the new compiler over the sister corpus; the build runs it
+  (`scripts/golden-allow.txt` lists intended output changes).
 - Deprecated: the PEG parser, `src/preprocessor.mamba` and `tools/pegjs/`;
   removed in the next release. `src/grammar.pegjs` stays as the reference
   grammar (`tdd/parser/tables.spec.mamba` checks the tables against it).

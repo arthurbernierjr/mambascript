@@ -91,7 +91,9 @@ function smoke(compilerDir) {
 
 function compatGate(compilerDir) {
   for (const parser of ['fast', 'peg']) {
-    const r = spawnSync(process.execPath, [path.join(__dirname, 'compat.js'), '--compiler', compilerDir, '--baseline', path.join(B.ROOT, 'lib'), '--parser', parser], { encoding: 'utf8' });
+    // --golden: the new compiler must generate the same JavaScript as the committed one for every
+    // sister file; intended output changes are listed in scripts/golden-allow.txt
+    const r = spawnSync(process.execPath, [path.join(__dirname, 'compat.js'), '--compiler', compilerDir, '--baseline', path.join(B.ROOT, 'lib'), '--golden', path.join(B.ROOT, 'lib'), '--golden-allow', path.join(__dirname, 'golden-allow.txt'), '--parser', parser], { encoding: 'utf8' });
     process.stdout.write(r.stdout);
     if (r.status !== 0) { process.stderr.write(r.stderr); B.fail(`compat gate failed with the ${parser} parser (sister sites no longer compile); lib/ untouched`); }
   }
