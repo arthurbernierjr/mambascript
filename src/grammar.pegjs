@@ -1227,8 +1227,8 @@ share
       return rp(new CS.AssignOp(exportsRef(), e));
     }
 return = RETURN _ e:secondaryExpression? { return rp(new CS.Return(e || null)); }
-continue = CONTINUE { return rp(new CS.Continue); }
-break = BREAK { return rp(new CS.Break); }
+continue = CONTINUE l:(__ identifier)? { var n = rp(new CS.Continue); n.label = l ? l[1].data : null; return n; }
+break = BREAK l:(__ identifier)? { var n = rp(new CS.Break); n.label = l ? l[1].data : null; return n; }
 debugger = DEBUGGER { return rp(new CS.Debugger); }
 
 undefined = UNDEFINED { return rp(new CS.Undefined); }

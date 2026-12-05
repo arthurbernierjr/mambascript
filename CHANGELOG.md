@@ -33,6 +33,12 @@
   `scripts/perf-gate.js` enforces the speed-up in CI; a nightly workflow fuzzes.
 - Known deviations are listed in `tdd/parser/parity-exceptions.txt`;
   pre-existing compiler bugs found along the way are in `todos.md`.
+- **Labeled loops** (2026-12-05): `rows: forEvery row, r in grid` on its own line labels the loop, and
+  `bail rows` / `keepGoing rows` leave or advance it from inside a nested loop (compiled to a
+  JavaScript label). The line keeps its usual reading as an implicit object with one member; in
+  statement position that object would be thrown away, so it is a label; as a value (the last line
+  of a function) it stays an object, and `bail name` with no enclosing label says which case it hit
+  (MS1131). Both parsers; `examples/labeled-loops.mamba`; `tdd/lang/labeled-loops.spec.mamba`.
 - **Computed object keys** (2026-12-05): `{[key]: 10, ["#{key}Max"]: 100, total: 1}` keeps source
   order and evaluates each key once (lowered to assignments on a temporary); `{[key]: v} = obj`
   reads `obj[key]`, with defaults and rest allowed alongside. Braces are required (MS1129). Both

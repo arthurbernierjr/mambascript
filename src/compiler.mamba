@@ -49,6 +49,9 @@ expr = (s) ->
     s.expression
   else if s.instanceof JS.ThrowStatement
     new JS.CallExpression (new JS.FunctionExpression null, [], forceBlock s), []
+  else if s.instanceof JS.LabeledStatement
+    # a labeled loop in value position (the tail of a block) runs for its effects; its value is undefined
+    new JS.CallExpression (memberAccess (new JS.FunctionExpression null, [], forceBlock s).g(), 'call'), [new JS.ThisExpression]
   else if s.instanceof JS.IfStatement
     consequent = expr (s.consequent ? helpers.undef())
     alternate = expr (s.alternate ? helpers.undef())
@@ -95,7 +98,7 @@ makeReturn = (node) ->
   else if node.instanceof JS.CatchClause
     new JS.CatchClause node.param, makeReturn node.body
   # These are MambaScript statements. They can't be used in expression position and they don't trigger auto-return behaviour in functions.
-  else if node.instanceof JS.ThrowStatement, JS.ReturnStatement, JS.BreakStatement, JS.ContinueStatement, JS.DebuggerStatement then node
+  else if node.instanceof JS.ThrowStatement, JS.ReturnStatement, JS.BreakStatement, JS.ContinueStatement, JS.DebuggerStatement, JS.LabeledStatement then node
   else if (node.instanceof JS.UnaryExpression) and node.operator is 'void' then new JS.ReturnStatement
   else new JS.ReturnStatement expr node
 
@@ -312,6 +315,34 @@ compileError = (node, headline, extra = {}) ->
   err.fix = extra.fix
   err.compileStage = yes
   throw err
+
+# `outer: forEvery row in grid` on its own line parses as an implicit object with one member whose
+# value is a loop. In statement position (its value unused) it is a labeled loop; as a value it stays
+# an object, exactly as CoffeeScript reads it.
+loopLike = (node) -> node?.instanceof CS.ForIn, CS.ForOf, CS.While
+labelOf = (node, ancestry) ->
+  return null unless node.instanceof(CS.ObjectInitialiser) and node.members.length is 1
+  m = node.members[0]
+  return null unless m.key instanceof CS.Identifier and not m.computed and loopLike m.expression
+  return null if usedAsExpression node, ancestry
+  m.key.data
+
+# `bail outer`: an enclosing statement-position object `outer: <loop>` must carry the label
+checkLoopLabel = (node, ancestry, word) ->
+  labels = []
+  for a, i in ancestry when a.instanceof CS.ObjectInitialiser
+    label = labelOf a, ancestry[i + 1..]
+    labels.push label if label?
+  return if node.label in labels
+  # the same shape in value position (the last line of a function, the right side of =) is an object
+  shadowed = no
+  for a in ancestry when a.instanceof(CS.ObjectInitialiser) and a.members.length is 1
+    m = a.members[0]
+    shadowed = yes if m.key instanceof CS.Identifier and m.key.data is node.label and loopLike m.expression
+  known = if labels.length then " The labels in scope are: #{labels.join ', '}." else ''
+  why = if shadowed then "#{node.label}: … here is the last line of its block, so its value is used and it is read as an object with one member, not as a label." else "#{word} #{node.label} jumps out of the loop labeled #{node.label}, so that label must be on a loop that encloses this line.#{known}"
+  fix = if shadowed then "put a line after the loop (its result, or `return`) so the labeled loop is a statement." else "label the loop on its own line: #{node.label}: forEvery …, or use plain #{word} for the nearest loop."
+  compileError node, "no loop is labeled #{node.label} here", {code: 'MS1131', why, fix}
 
 # Is this ObjectInitialiser/ArrayInitialiser a destructuring pattern? Walk out of enclosing
 # pattern nodes, then look at what holds the outermost one: an assignment's left side, a
@@ -789,6 +820,8 @@ class exports.Compiler
     ]
     [CS.Spread, ({expression}) -> {spread: yes, expression: expr expression}]
     [CS.ObjectInitialiser, ({members, ancestry}) ->
+      if (label = labelOf this, ancestry)?
+        return new JS.LabeledStatement (new JS.Identifier label), members[0].labelBody
       if inPatternPosition this, ancestry
         rests = (i for m, i in members when m.rest)
         if rests.length > 1
@@ -825,7 +858,10 @@ class exports.Compiler
           return new JS.CallExpression (memberAccess (new JS.Identifier 'Object'), 'assign'), [new JS.ObjectExpression []].concat groups
       new JS.ObjectExpression members
     ]
-    [CS.ObjectInitialiserMember, ({key, expression}) ->
+    [CS.ObjectInitialiserMember, ({key, expression, ancestry}) ->
+      # the one member of a labeled loop keeps its loop as a statement
+      if ancestry[0]?.instanceof(CS.ObjectInitialiser) and labelOf(ancestry[0], ancestry[1..])?
+        return {labelBody: stmt expression}
       value = if expression?.param? then expression else expr expression
       if @computed
         return {computed: yes, key: (expr key), value, isExpression: yes}
@@ -1253,8 +1289,14 @@ class exports.Compiler
         compile new CS.FunctionApplication @expression, args
     ]
     [CS.Return, ({expression: e}) -> new JS.ReturnStatement expr e]
-    [CS.Break, -> new JS.BreakStatement]
-    [CS.Continue, -> new JS.ContinueStatement]
+    [CS.Break, ({ancestry}) ->
+      checkLoopLabel this, ancestry, 'bail' if @label
+      new JS.BreakStatement (if @label then new JS.Identifier @label else null)
+    ]
+    [CS.Continue, ({ancestry}) ->
+      checkLoopLabel this, ancestry, 'keepGoing' if @label
+      new JS.ContinueStatement (if @label then new JS.Identifier @label else null)
+    ]
     [CS.Debugger, -> new JS.DebuggerStatement]
 
     # straightforward operators

@@ -491,6 +491,8 @@ handlePrimitives = function (ctor) {
 };
 handlePrimitives(Class, 'boundMembers');
 handlePrimitives(ObjectInitialiserMember, 'computed');
+handlePrimitives(Break, 'label');
+handlePrimitives(Continue, 'label');
 handlePrimitives(CompoundAssignOp, 'op');
 handlePrimitives(ForOf, 'isOwn');
 handlePrimitives(HeregExp, 'flags');

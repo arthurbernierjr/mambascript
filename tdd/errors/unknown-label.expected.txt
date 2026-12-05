@@ -1,0 +1,12 @@
+unknown-label.mamba:3:5  SyntaxError  no loop is labeled inner here
+
+  1 | outer: forEvery a in xs
+  2 |   forEvery b in ys
+> 3 |     bail inner
+    |     ^^^^
+
+  bail inner jumps out of the loop labeled inner, so that label must be on a loop that encloses this line.
+
+  Fix: label the loop on its own line: inner: forEvery …, or use plain bail for the nearest loop.
+
+  See https://mambascript.org/docs/reference/errors#ms1131

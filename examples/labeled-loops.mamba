@@ -1,0 +1,12 @@
+# Labeled loops: name a loop so bail and keepGoing can reach it from inside a nested loop.
+find = (grid, target) ->
+  found = nothing
+  rows: forEvery row, r in grid
+    forEvery cell, c in row
+      keepGoing rows if cell is missing
+      if cell is target
+        found = [r, c]
+        bail rows
+  found
+
+present find [[1, 2], [3, 4]], 3

@@ -223,6 +223,36 @@ for (var i$ = 0, length$ = nums.length; i$ < length$; ++i$) {
 ```
 `continue` and `break` remain available.
 
+
+### Labeled loops
+
+`name: forEvery …` (or `while`, `until`, `loop`) on its own line labels the
+loop; `bail name` and `keepGoing name` leave or advance that loop from inside
+a nested one. The line is read exactly as CoffeeScript reads it: an object
+with one member whose value is a loop. In statement position, where that
+object would be thrown away, it is a label instead; as a value (the last line
+of a function, the right side of `=`) it stays an object, so put a result line
+after a labeled loop that ends a function. `bail name` must sit inside the
+loop it names (MS1131).
+
+```coffee
+rows: forEvery row, r in grid
+  forEvery cell, c in row
+    bail rows if cell is target
+```
+```js
+rows:
+  for (var i$ = 0, length$ = grid.length; i$ < length$; ++i$) {
+    row = grid[i$];
+    r = i$;
+    for (var i$1 = 0, length$1 = row.length; i$1 < length$1; ++i$1) {
+      cell = row[i$1];
+      c = i$1;
+      if (cell === target)
+        break rows;
+    }
+  }
+```
 ### `do` → call immediately
 
 ```coffee

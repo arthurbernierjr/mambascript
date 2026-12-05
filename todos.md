@@ -57,3 +57,10 @@ the name as constant in scope, and reports any later assignment (`PI = 3`, `PI +
 destructuring into PI) as a diagnostic (MS12xx, "PI was declared with `the` and cannot change"),
 including inside nested functions. Block scoping stays as it is. For 2.1, with the style guide
 marking it Basics.
+
+## Principle (user, 2026-12-05): MambaScript is not a CoffeeScript superset
+CoffeeScript 2 input does not have to be valid MambaScript; the resemblance is historical. Keep the
+language's own rules (stricter indentation, keywords, lowering) and, when a CoffeeScript-derived test
+encodes behaviour that conflicts with them, rewrite or drop the test instead of bending the language.
+Labeled loops are an example: `name: forEvery …` as a statement is a label; the same shape as a value
+is an implicit object, which is the MambaScript reading of that line.

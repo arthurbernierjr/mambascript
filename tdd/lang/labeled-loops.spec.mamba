@@ -1,0 +1,107 @@
+# Labeled loops: `name: forEvery …` names a loop so `bail name` and `keepGoing name` can leave or
+# advance it from inside a nested loop.
+vm = require 'vm'
+path = require 'path'
+libDir = process.env.MAMBA_LIB ? path.join(__dirname, '..', '..', 'lib')
+MambaScript = require path.resolve(libDir, 'module')
+
+js = (src, parser) ->
+  ast = MambaScript.parse src, {parser, typeCheck: 'off', raw: yes, optimise: yes}
+  MambaScript.js MambaScript.compile ast, bare: yes
+
+run = (src, parser) ->
+  ctx = {out: [], JSON}
+  ctx.console = {log: (x) -> ctx.out.push x}
+  vm.runInNewContext js(src, parser), ctx
+  ctx
+
+describe.each([['fast'], ['peg']]) 'labeled loops (%s)', (parser) ->
+  it 'bail label leaves the outer loop', ->
+    src = """
+      find = (grid, target) ->
+        found = nothing
+        rows: forEvery row, r in grid
+          forEvery cell, c in row
+            if cell is target
+              found = [r, c]
+              bail rows
+        found
+      present find [[1, 2], [3, 4]], 3
+    """
+    {out} = run src, parser
+    expect(out[0]).toEqual [1, 0]
+
+  it 'keepGoing label advances the outer loop', ->
+    src = """
+      seen = []
+      outer: forEvery row in [[1, 0, 2], [3, 4]]
+        forEvery cell in row
+          keepGoing outer if cell is 0
+          seen.push cell
+      present seen
+    """
+    {out} = run src, parser
+    expect(out[0]).toEqual [1, 3, 4]
+
+  it 'labels on while, until and loop', ->
+    src = """
+      i = 0
+      hits = 0
+      a: while i < 5
+        i += 1
+        j = 0
+        b: until j >= 5
+          j += 1
+          keepGoing a if j is 3
+          hits += 1
+        j = 0   # a labeled loop that ends a block would be an object; keep it a statement
+      k = 0
+      c: loop
+        k += 1
+        bail c if k > 2
+      present [hits, k]
+    """
+    {out} = run src, parser
+    expect(out[0]).toEqual [10, 3]
+
+  it 'a plain bail still leaves the nearest loop', ->
+    {out} = run "n = 0\nouter: forEvery x in [1, 2, 3]\n  forEvery y in [1, 2, 3]\n    bail if y is 2\n    n += 1\npresent n", parser
+    expect(out[0]).toBe 3
+
+  it 'a key: value line that is not a loop is still an implicit object', ->
+    {out} = run "present name: 'x'\no = rows: 2\npresent o.rows", parser
+    expect(out).toEqual [{name: 'x'}, 2]
+
+  it 'compiles to a JavaScript label', ->
+    code = js "rows: forEvery r in list\n  forEvery c in r\n    bail rows if c\n", parser
+    expect(code).toMatch /rows:\s*\n?\s*for \(/
+    expect(code).toMatch /break rows;/
+
+  it 'both parsers agree on the tree', ->
+    src = "outer: forEvery a in xs\n  inner: while b\n    keepGoing outer if c\n    bail inner\n  a"
+    expect(js(src, 'fast')).toBe js(src, 'peg')
+  return
+
+describe 'labeled loops (fast parser diagnostics)', ->
+  fail = (src) ->
+    try
+      js src, 'fast'
+    catch e
+      return e
+    throw new Error 'expected an error'
+
+  it 'an unknown label is reported with the labels in scope', ->
+    e = fail "outer: forEvery a in xs\n  forEvery b in ys\n    bail inner"
+    expect(e.code).toBe 'MS1131'
+    expect(e.message).toMatch /labels in scope are: outer/
+
+  it 'a label outside any labeled loop', ->
+    e = fail "forEvery a in xs\n  bail outer"
+    expect(e.code).toBe 'MS1131'
+
+  it 'a labeled loop that ends a function is an object, and the diagnostic says so', ->
+    e = fail "f = ->\n  a: forEvery x in xs\n    forEvery y in ys\n      bail a if y\n"
+    expect(e.code).toBe 'MS1131'
+    expect(e.message).toMatch /last line of its block/
+    expect(-> js "f = ->\n  a: forEvery x in xs\n    forEvery y in ys\n      bail a if y\n  return\n", 'fast').not.toThrow()
+  return
