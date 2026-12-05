@@ -1026,6 +1026,7 @@ objectLiteral
   objectLiteralMemberSeparator = arrayLiteralMemberSeparator
   objectLiteralMember
     = implicitObjectLiteralMember
+    / e:memberExpressionNoImplicitObjectCall "..." { return rp(new CS.Spread(e)); }
     / v:contextVar {
         var key = p(new CS.String(v.memberName).g());
         return rp(new CS.ObjectInitialiserMember(key, v));
@@ -1264,7 +1265,8 @@ namedDestructuring
         return [e].concat(es.map(function(e){ return e[5]; }));
       }
   namedDestructuringMember
-    = key:ObjectInitialiserKeys _ ":" _ a:Assignable _ "=" !"=" _ d:secondaryExpression {
+    = a:Assignable "..." { return rp(new CS.Rest(a)); }
+    / key:ObjectInitialiserKeys _ ":" _ a:Assignable _ "=" !"=" _ d:secondaryExpression {
         return rp(new CS.ObjectInitialiserMember(key, rp(new CS.DefaultParam(a, d))));
       }
     / key:ObjectInitialiserKeys _ ":" _ val:Assignable {

@@ -1,0 +1,10 @@
+member-without-spread.mamba:1:9  SyntaxError  expected ... after a to spread it into the object, found '}'
+
+> 1 | x = {a.b}
+    |         ^
+
+  Inside braces a member expression can only appear as a spread (expr...); a key is a plain name, string or number.
+
+  Fix: write a... to spread it, or give the member a key: name: a.x.
+
+  See https://mambascript.org/docs/reference/errors#ms1128

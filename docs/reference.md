@@ -397,6 +397,31 @@ greet = function (param$) {
 A default only makes sense where a value is taken apart: `x = {a = 1}` is an
 error (MS1301), because that object is a value.
 
+### Object rest and spread
+
+`rest...` inside a pattern collects the keys the pattern did not name;
+`expr...` inside an object literal copies that object's keys in place. Both
+copy own enumerable keys only, shallowly, in source order; a later spread
+overwrites an earlier key; spreading `nothing` or `missing` adds nothing. The
+dots go after the expression, as in `f args...` and `[first, rest...]`.
+
+```coffee
+{id, password, safe...} = user
+clone = {user..., active: yes}
+merged = {defaults..., options..., version: 2}
+```
+```js
+cache$ = user;
+id = cache$.id;
+password = cache$.password;
+safe = objectWithoutKeys$(cache$, ['id', 'password']);
+clone = Object.assign({}, user, { active: true });
+merged = Object.assign({}, defaults, options, { version: 2 });
+```
+
+A pattern may have one `rest...` (MS1302). `{...a}` with the dots in front
+is an error with a hint (MS1128).
+
 
 ## Existence
 

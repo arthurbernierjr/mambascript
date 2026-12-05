@@ -390,9 +390,14 @@ assignment = (assignee, expression, valueUsed = no) ->
         e = genSym 'cache'
         assignments.push new JS.AssignmentExpression '=', e, expression
 
-      for m in assignee.properties
+      [rests, props] = partition assignee.properties, (p) -> p.rest
+      for m in props
         propName = if m.key.instanceof JS.Identifier then new JS.Literal m.key.name else m.key
         assignments.push assignment m.value, (dynamicMemberAccess e, propName), valueUsed
+      if rests.length
+        # `{a, b, rest...}`: an own-enumerable copy of the source without the named keys
+        named = new JS.ArrayExpression (for m in props then (if m.key.instanceof JS.Identifier then new JS.Literal m.key.name else m.key))
+        assignments.push assignment rests[0].expression, (helpers.objectWithoutKeys e, named), valueUsed
 
     when assignee.instanceof JS.Identifier, JS.GenSym, JS.MemberExpression
       assignments.push new JS.AssignmentExpression '=', assignee, expr expression
@@ -501,6 +506,20 @@ helpers =
     params = args = [(new JS.Identifier 'o'), new JS.Identifier 'p']
     functionBody = [new JS.CallExpression (memberAccess hop, 'call'), args]
     new JS.FunctionDeclaration helperNames.isOwn, params, makeReturn new JS.BlockStatement map functionBody, stmt
+  objectWithoutKeys: ->
+    obj = new JS.Identifier 'obj'
+    keys = new JS.Identifier 'keys'
+    result = new JS.Identifier 'result'
+    key = new JS.Identifier 'key'
+    hop = memberAccess (memberAccess (new JS.Identifier 'Object'), 'prototype'), 'hasOwnProperty'
+    test = new JS.LogicalExpression '&&', (new JS.CallExpression (memberAccess hop, 'call'), [obj, key]), new JS.BinaryExpression '<', (new JS.CallExpression (memberAccess keys, 'indexOf'), [key]), new JS.Literal 0
+    loop_ = new JS.ForInStatement key, obj, new JS.IfStatement test, stmt new JS.AssignmentExpression '=', (new JS.MemberExpression yes, result, key), new JS.MemberExpression yes, obj, key
+    functionBody = [
+      new JS.VariableDeclaration 'var', [(new JS.VariableDeclarator result, new JS.ObjectExpression []), new JS.VariableDeclarator key, null]
+      loop_
+      new JS.ReturnStatement result
+    ]
+    new JS.FunctionDeclaration helperNames.objectWithoutKeys, [obj, keys], new JS.BlockStatement map functionBody, stmt
   in: ->
     member = new JS.Identifier 'member'
     list = new JS.Identifier 'list'
@@ -769,9 +788,26 @@ class exports.Compiler
     ]
     [CS.Spread, ({expression}) -> {spread: yes, expression: expr expression}]
     [CS.ObjectInitialiser, ({members, ancestry}) ->
-      unless inPatternPosition this, ancestry
+      if inPatternPosition this, ancestry
+        rests = (i for m, i in members when m.rest)
+        if rests.length > 1
+          compileError @members[rests[1]], 'a pattern can collect the rest only once', {code: 'MS1302', why: 'rest... gathers every key that the other members did not name; a second rest... would have nothing left to gather.', fix: 'keep one rest... member, e.g. {id, rest...} = user.'}
+      else
         for m, i in members when m.value?.param? and m.value?.default?
           compileError @members[i].expression, "a default value (= …) only belongs in a destructuring pattern", {code: 'MS1301', why: 'This object is used as a value, so each member must be key: value or a shorthand name; a default only makes sense where values are taken apart.', fix: "write key: value here, or move the default into the pattern that reads this object: {name = 'x'} = obj."}
+        if any members, (m) -> m.spread
+          # `{defaults..., options..., version: 2}` -> Object.assign({}, defaults, options, {version: 2})
+          groups = []
+          plain = []
+          for m in members
+            if m.spread
+              groups.push new JS.ObjectExpression plain if plain.length
+              plain = []
+              groups.push m.expression
+            else
+              plain.push m
+          groups.push new JS.ObjectExpression plain if plain.length
+          return new JS.CallExpression (memberAccess (new JS.Identifier 'Object'), 'assign'), [new JS.ObjectExpression []].concat groups
       new JS.ObjectExpression members
     ]
     [CS.ObjectInitialiserMember, ({key, expression}) ->

@@ -453,6 +453,14 @@ walkAssignOp = (node, scope) ->
       return unless checkType scope, node, left, right
 
     for member in left.members
+      if member instanceof MS.Rest
+        symbol = member.expression.data
+        unless scope.getVarInScope(symbol)
+          scope.addVar
+            nodeType: 'variable'
+            identifier: createIdentifier(left)
+            typeAnnotation: ImplicitAny
+        continue
       value = member.expression
       value = value.param if value instanceof MS.DefaultParam
       walk member.expression.default, scope if member.expression instanceof MS.DefaultParam
@@ -647,6 +655,8 @@ walkObjectInitializer = (node, scope) ->
 
   props = []
 
+  for member in node.members when not member.key?
+    walk member.expression, nextScope
   for {expression, key} in node.members when key?
     walk expression, nextScope
     props.push
@@ -780,6 +790,13 @@ addValuesByInitializer = (scope, initializerNode, preAnnotation = null) ->
           typeAnnotation: member.typeAnnotation ? ImplicitAny
   else if initializerNode instanceof MS.ObjectInitialiser
     for member in initializerNode.members
+      if member instanceof MS.Rest
+        unless scope.getVar(member.expression.data)
+          scope.addVar
+            nodeType: 'variable'
+            identifier: createIdentifier(member.expression)
+            typeAnnotation: ImplicitAny
+        continue
       target = member.expression
       target = target.param if target instanceof MS.DefaultParam
       symbol = if target instanceof MS.Identifier then target.data else member.key.data
