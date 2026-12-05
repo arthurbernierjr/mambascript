@@ -880,6 +880,9 @@ class Parser
       blockState = 2 if blockState is 1 or blockState is 3
       if k is T.DOT
         @next()
+        # `a.\nb`: a trailing dot continues the access on the next line (PEG: MemberAccessOps)
+        if @at(NEWLINE) and (@flags[@i] & FLAG_NL_BEFORE_INDENT) is 0 and isWordKind(@kindAt(@i + 1))
+          @skip()
         name = @parseMemberName()
         e = @chain new CS.MemberAccessOp(e, name), base, e, accessStart, accessEnd
       else if k is NEWLINE and @kindAt(t + 1) is T.DOT

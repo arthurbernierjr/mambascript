@@ -34,3 +34,14 @@ overwritten by the inferred body type, so a comprehension body made the call sit
 struct assignments failed; `Any[]` is now acceptable against any array type, like `Any` is.
 Still open:
 - Grammar (both parsers agree, inherited from the PEG grammar): a postfix `if`/`unless` after an implicit object argument binds to the last value, not the statement. `f a: 1 if c` compiles to `f({a: c ? 1 : void 0})`; CoffeeScript gives `if (c) f({a: 1})`. Express code writes `res.status(403).json msg: 'nope' unless ok` and silently always responds. Fixing it means changing `singleLineImplicitObjectLiteral` values in grammar.pegjs and the fast parser together (and the parity corpus). Until then: braces (`res.json {msg: 'x'} unless ok`) or a block.
+
+## Type checker regressions found by the resurrected 0.x suites (2026-12-05)
+`tdd/legacy/type-walker.spec.mamba` has nine `test.skip` cases the 0.x checker rejected and 2.0 accepts
+(search `TODO(type-checker)`). All are real gaps, to fix in the types conformance work:
+- an `if`/`switch`/comprehension used as a value whose branches disagree (`Int` and `String`) is not
+  checked against the annotation (`n :: Int = if c then 1 else ''`, `x :: String = switch …`, `arr :: Number[] = (i for i in [1, 2, ''])`);
+- `return` statements inside nested blocks are not checked against the declared return type;
+- a member read on a variable declared as a parent class (`b :: A = new B; b.b`) is accepted although `A` has no `b`;
+- a method whose declared member type is `Number -> Number` may return a `String`;
+- a `constructor :: String -> ()` annotation is not compared with the constructor's parameter list.
+The tenth case (`f :: Int -> Int = (@n) -> n`, an untyped `Any` body) is accepted on purpose: 2.0 types are gradual.

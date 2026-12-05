@@ -1,0 +1,20 @@
+require './_harness'
+
+# `mamba` patches Error.prepareStackTrace (src/run.mamba) to map stack frames back to .mamba
+# sources. The prelude of the patched stack must stay identical to V8's. jest installs its own
+# prepareStackTrace, so this runs the check in a real `mamba` process.
+child_process = require 'child_process'
+os = require 'os'
+
+suite 'Error Messages', ->
+
+  test 'patched stack trace prelude consistency with V8', ->
+    file = path.join os.tmpdir(), "mamba-stack-#{process.pid}.mamba"
+    fs.writeFileSync file, '''
+      err0 = new Error
+      err1 = new Error 'message'
+      present JSON.stringify [err0.stack[...6], err1.stack[...15]]
+    '''
+    out = child_process.execFileSync path.join(__dirname, '..', '..', 'bin', 'mamba'), [file], encoding: 'utf8'
+    fs.unlinkSync file
+    arrayEq ['Error\n', 'Error: message\n'], JSON.parse out

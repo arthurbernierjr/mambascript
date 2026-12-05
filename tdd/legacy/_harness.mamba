@@ -1,0 +1,80 @@
+# Jest adapter for the legacy CoffeeScript-Redux style suites (`suite`, `test`, `eq`, `arrayEq`, ...).
+# Each legacy spec starts with `require './_harness'`; everything below becomes a global, exactly as
+# tdd/old-tests/_setup.mamba did for the old mocha runner. `this` is shared between `setup` hooks and
+# tests through `ctx`, which jest-circus does not do by itself.
+assert = require 'assert'
+util   = require 'util'
+path   = require 'path'
+fs     = require 'fs'
+
+libDir = path.join __dirname, '..', '..', 'lib'
+MambaScript = require path.join(libDir, 'module')
+
+global.fs = fs
+global.path = path
+global[name] = func for name, func of assert
+
+inspect = (o) -> util.inspect o, no, 2, yes
+
+# See http://wiki.ecmascript.org/doku.php?id=harmony:egal
+egal = (a, b) ->
+  if a is b
+    a isnt 0 or 1/a is 1/b
+  else
+    a isnt a and b isnt b
+
+# A recursive functional equivalence helper; uses egal for testing equivalence.
+arrayEgal = (a, b) ->
+  if egal a, b then yes
+  else if a instanceof Array and b instanceof Array
+    return no unless a.length is b.length
+    return no for el, idx in a when not arrayEgal el, b[idx]
+    yes
+
+global.eq      = (a, b, msg) -> ok (egal a, b), msg ? "#{inspect a} === #{inspect b}"
+global.neq     = (a, b, msg) -> ok (not egal a, b), msg ? "#{inspect a} !== #{inspect b}"
+global.arrayEq = (a, b, msg) -> ok arrayEgal(a,b), msg ? "#{inspect a} === #{inspect b}"
+global.inspect = inspect
+
+# Run compiled MambaScript in this process, like the browser build's `run`.
+MambaScript.run ?= (code, options = {}) ->
+  options.bare ?= yes
+  options.optimise ?= yes
+  do Function MambaScript.cs2js code, options
+MambaScript.eval ?= (code, options = {}) ->
+  options.bare ?= yes
+  options.optimise ?= yes
+  eval MambaScript.cs2js code, options
+
+global.CoffeeScript = global.MambaScript = MambaScript
+global.CS = require path.join(libDir, 'nodes')
+global.JS = require path.join(libDir, 'js-nodes')
+global.Repl = require path.join(libDir, 'repl')
+global.Parser = MambaScript.Parser
+{Optimiser: global.Optimiser} = require path.join(libDir, 'optimiser')
+{Preprocessor: global.Preprocessor} = require path.join(libDir, 'preprocessor')
+
+# `parse` goes through the configured parser (MAMBA_PARSER), exactly like the CLI.
+global.parse = (input, options = {}) ->
+  options.parser ?= process.env.MAMBA_PARSER
+  options.typeCheck ?= 'off'
+  MambaScript.parse input, options
+optimiser = new global.Optimiser
+global.optimise = (ast) -> optimiser.optimise ast
+
+# mocha-style suite/test/setup over jest's describe/it/beforeEach with a shared `this`.
+ctx = {}
+# jest rejects non-promise return values from describe/it callbacks; legacy bodies return whatever
+# their last expression was, so only promises are passed through.
+quiet = (fn) -> (args...) ->
+  result = fn.apply ctx, args
+  if result?.then? then result else undefined
+global.suite = (name, fn) -> describe name, quiet fn
+global.suite.skip = (name, fn) -> describe.skip name, quiet fn
+global.setup = (fn) -> beforeEach quiet fn
+global.teardown = (fn) -> afterEach quiet fn
+global.test = (name, fn) ->
+  if fn.length then it name, ((done) -> quiet(fn) done) else it name, quiet fn
+global.test.skip = (name, fn) -> it.skip name, (->)
+global.test.only = (name, fn) ->
+  if fn.length then it.only name, ((done) -> quiet(fn) done) else it.only name, quiet fn
