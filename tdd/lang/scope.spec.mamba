@@ -45,8 +45,10 @@ describe.each(parsers) 'scope (%s)', (parser) ->
     src = "counter = ->\n  n = 0\n  -> n += 1\nc = counter()\nc()\nc()\npresent c()"
     expect(first src, parser).toBe 3
 
-  it 'blueprint names are scoped like variables', ->
+  it 'blueprint names are scoped like variables, inside functions too', ->
     expect(code "blueprint A\nf = -> blueprint B", parser).toMatch /^var A, f;/
+    expect(code "f = ->\n  blueprint B\n    m: -> 1\n  make B", parser).toMatch /function \(\) \{\n\s+var B;/
+    expect(first "f = ->\n  blueprint B\n    m: -> 1\n  make B\npresent [f().m(), typeof B]", parser).toEqual [1, 'undefined']
 
   it 'parity', ->
     agree "x = 1\nf = (x) ->\n  y = x\n  do (y) -> y\ng = -> (z for z in w)\nattempt\n  h()\nonFail e\n  e"

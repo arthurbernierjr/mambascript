@@ -851,7 +851,7 @@ walkFunction = (node, scope, preAnnotation = null) ->
     node.typeAnnotation = preAnnotation
     node.parameters?.map (param, n) ->
       if param.typeAnnotation?
-        return unless checkTypeAnnotation scope, node, preAnnotation.arguments[n], param.typeAnnotation
+        return unless checkTypeAnnotation scope, node, preAnnotation.arguments?[n], param.typeAnnotation
       # FIXME: we should always walk param
       if param instanceof MS.MemberAccessOp
         walk param, functionScope

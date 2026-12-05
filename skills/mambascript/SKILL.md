@@ -19,7 +19,8 @@ JavaScript it becomes); `reference.md` next to this file is the condensed versio
 ## Readability first (the style guide, enforced by review and by you)
 
 1. Words over symbols: `is`, `isnt`, `and`, `or`, `not`, `has`, `areYouA`, `yes`/`no`,
-   `nothing`/`missing`. Symbols compile the same; the words are the point of the language.
+   `nothing`/`missing`. The two-character symbols (`==`, `!=`, `&&`, `||`, `!`) compile to the same
+   strict JavaScript; `===` and `!==` are errors with a hint. The words are the point of the language.
 2. One idea per line. Prefer `forEvery x in list` with a body to a comprehension unless the
    comprehension reads as one sentence (`(n * 2 for n in numbers when n > 0)`).
 3. Braces around an object passed to a call: `save {name: name, age: age}` (a brace-less trailing
