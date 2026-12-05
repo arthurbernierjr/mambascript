@@ -9,6 +9,7 @@ and ES-module output with a Node loader. What comes next, roughly in order:
 1. Leading-dot chaining past a trailing callback (`list\n  .map (x) -> x\n  .filter ...`): the fast parser attaches `.filter` to the callback body, the PEG rejects it; CoffeeScript closes the callback and chains on the call. Today the recipe is to parenthesise the callback. Make both parsers chain like CoffeeScript.
 1. PEG fallback: an implicit call on a leading-dot continuation line (`x = list\n  .join ', '`) is rejected (grammar.pegjs:736 allows only member accesses there); the fast parser accepts it. Fix the rule or retire the PEG.
 1. PEG fallback: a statement that starts with `(` (`(f)()`, `(d) = 4`) fails with an internal "v is not defined" in the generated grammar; the fast parser compiles both.
+1. A default on an `@` target in an object pattern (`{@name, @level = 1} = options`) does not parse in either parser; `{@name, @level} = options` does.
 1. `??` and native `?.` output (ES2020) behind an output-target option; `let`/`const` emission; native `**` (so BigInt exponents work).
 1. `mamba --watch` for compile-on-save.
 1. Fold the `mambascript` low-level CLI into `mamba` (one command, sub-commands).
@@ -58,6 +59,9 @@ Still open:
   enclosing scope's object, so `s.get -> f @` reports "expected OS, but this value is {}"
   (`mamba-goat-cafe/models/order.mamba`): `this` in a `->` should be `Any` unless the function is a
   method of a known blueprint;
+- a destructuring default makes a missing key an error against a record literal written in place
+  (`{width, height = width} = {width: 8}` is MS2001 under `--strict`; against a variable it passes):
+  a defaulted member should be optional;
 - generics: a generic function called without type arguments crashes the checker (`reading
   'identifier'`), a generic function type with a structural return crashes (`reading 'typeRef'`), a
   generic struct return type is not instantiated (`Box<T>` vs `Box<Int>`), `make Cell 5` on
