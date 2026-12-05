@@ -453,6 +453,14 @@ Jest needs one line in `package.json`:
 MambaScript (`describe`, `it`, `expect`); end each `it` body with an explicit
 `return` so the implicit return value is not handed to jest.
 
+**Reference project.** [`../mamba-cookout`](../mamba-cookout) is a complete
+Express 5 API (JWT auth, bcrypt passwords, an in-memory Mongoose-shaped store,
+MambaView pages) written in 2.0 with a supertest suite that boots it and hits
+every route, under both parsers and with the type checker in error mode. It is
+a rewrite of a production MambaScript 0.5 app and shows the shape of a real
+project: `grab`/`share` modules, `blueprint`s, `waitForIt` handlers, typed
+config, `mambascript/jest`.
+
 Source maps: `mambascript --js --source-map-file`, and the hook maps runtime
 stack traces back to `.mamba` lines.
 
@@ -467,14 +475,16 @@ suites, `examples/` runnable programs, `docs/` the reference.
 ```
 npm install              # jest only
 npm run build            # bootstrap: lib -> stage1 -> stage2 -> stage3 (must be identical),
-                         # smoke tests, sister-project compatibility gate, atomic swap, jest;
-                         # rolls back lib/ if anything fails
+                         # smoke tests, parity gate, sister-project compatibility gate, atomic swap,
+                         # jest, sister suites; rolls back lib/ if anything fails before the swap
 npm run build:check      # the same, without swapping lib/
 npm test
 npm run check:sync       # lib/ matches compile(src/)
 npm run check:deps       # nothing requires a package outside Node's builtins
 npm run vendor:verify    # vendored trees match their recorded versions and patches
-npm run compat           # compile the sister projects with the current compiler
+npm run compat           # compile the sister projects with the current compiler (the two sites, the
+                         # playground, mamba-cookout, the original private-reference-api: SISTERS in scripts/lib.js)
+npm run compat:test      # run the sister projects' own jest suites against lib/ (the build does this last)
 npm run bench            # load, parse and compile throughput per parser; `node scripts/bench.js lib lib.prev` compares builds
 node scripts/parity.js   # both parsers over every .mamba file: positions, JS, source maps, warnings must match
 node scripts/perf-gate.js  # the fast parser must stay >= 5x the PEG parser

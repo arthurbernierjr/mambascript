@@ -59,7 +59,7 @@ function mambaFiles(dir) {
 
 function defaultDirs() {
   const list = ['src', 'examples', 'tdd', 'scripts/smoke'].map((d) => path.join(B.ROOT, d));
-  for (const s of ['mambascript.org', 'bigpoppacode.io', 'mamba-playground']) list.push(path.resolve(B.ROOT, '..', s));
+  list.push(...B.sisterDirs());
   return list.filter((d) => fs.existsSync(d));
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // MambaScript self-hosting build.
 //
-//   node scripts/build.js            fixpoint build, smoke tests, parity gate, compat gate, atomic swap into lib/, jest
+//   node scripts/build.js            fixpoint build, smoke tests, parity gate, compat gate, atomic swap into lib/, jest, sister suites
 //   node scripts/build.js --no-swap  stop after fixpoint + gates; report diff against lib/ (CI mode)
 //   --skip-parity                    local debugging only: skip the parser parity gate (refused with --strict)
 //
@@ -184,6 +184,13 @@ function main() {
   B.rmrf(PREV);
   for (const s of STAGES) B.rmrf(s);
   B.log('build complete: lib/ updated, tests green');
+  // Sister projects with their own jest suites (../mamba-playground, ../mamba-cookout) link this
+  // checkout, so they test the compiler that was just swapped in. Local only: CI has no sisters.
+  if (args.has('--skip-sisters')) { B.log('sister-tests skipped (--skip-sisters)'); return; }
+  const sisters = spawnSync(process.execPath, [path.join(__dirname, 'sister-tests.js')], { encoding: 'utf8', cwd: B.ROOT });
+  process.stdout.write(sisters.stdout || '');
+  process.stderr.write(sisters.stderr || '');
+  if (sisters.status !== 0) B.fail('a sister project suite failed against the new lib/ (lib/ is swapped; fix or `git checkout lib`)');
 }
 
 main();

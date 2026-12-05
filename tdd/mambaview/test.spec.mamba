@@ -28,6 +28,16 @@ describe 'MambaView', ->
     expect(html).toBe '<input type="checkbox" checked="checked" data-role="x" /><a href="/x">link</a>'
     return
 
+  it 'knows every tag in its lists, including the ones that began a line', ->
+    forEvery t in MambaView.tags then expect(t).toMatch /^[a-z][a-z0-9]*$/
+    forEvery t in ['button', 'em', 'hgroup', 'object', 'section', 'tfoot', 'dialog', 'template', 'svg', 'path'] then expect(MambaView.tags).toContain t
+    html = MambaView.render ->
+      section ->
+        em 'hi'
+        button type: 'submit', 'Go'
+    expect(html).toBe '<section><em>hi</em><button type="submit">Go</button></section>'
+    return
+
   it 'self-closes void elements', ->
     expect(MambaView.render -> br()).toBe '<br />'
     expect(MambaView.render -> img src: 'a.png').toBe '<img src="a.png" />'

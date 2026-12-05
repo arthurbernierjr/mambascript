@@ -33,6 +33,21 @@
   `scripts/perf-gate.js` enforces the speed-up in CI; a nightly workflow fuzzes.
 - Known deviations are listed in `tdd/parser/parity-exceptions.txt`;
   pre-existing compiler bugs found along the way are in `todos.md`.
+- **Verified against a real application** (2026-12-05): the sibling project
+  `../mamba-cookout`, a rewrite of the production private reference API in 2.0
+  (Express 5, JWT, bcrypt, an in-memory Mongoose-shaped store, MambaView pages,
+  a supertest suite run under both parsers and with the type checker in error
+  mode), and the original `private-reference-api` (43 files of 0.5.x code) are in the
+  compat and parity corpus (`SISTERS` in `scripts/lib.js`);
+  `npm run compat:test` runs the sister suites and the build does so last.
+  Writing it found and fixed: the fast parser rejected keywords as implicit
+  object keys (`label for: 'email'`, `f if: 1`) and `make X` followed by an
+  indented implicit object; MambaView's tag table carried newlines in `button`,
+  `em`, `hgroup`, `object`, `section` and `tfoot`, so templates could not use
+  them (and `dialog`, `picture`, `search`, `slot`, `template` and the basic SVG
+  elements are new); the `mambascript/jest` cache key now includes the
+  compiler's own files, so a project that links a checkout is never served
+  output from the previous build. Open findings are in `todos.md`.
 - Deprecated: the PEG parser, `src/preprocessor.mamba` and `tools/pegjs/`;
   removed in the next release. `src/grammar.pegjs` stays as the reference
   grammar (`tdd/parser/tables.spec.mamba` checks the tables against it).

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Real-world compatibility gate: compile every .mamba file of the sister projects
-// (../mambascript.org, ../bigpoppacode.io) with a given compiler. Any compile failure exits 1.
+// Real-world compatibility gate: compile every .mamba file of the sister projects (the SISTERS
+// list in scripts/lib.js: the two sites, the playground, mamba-cookout and the original
+// private-reference-api) with a given compiler. Any compile failure exits 1.
 //
 //   node scripts/compat.js [--compiler lib.stage2] [--dir ../other-project]...
 'use strict';
@@ -16,7 +17,7 @@ const baselineDir = opt('--baseline', null) ? path.resolve(B.ROOT, opt('--baseli
 const parser = opt('--parser', undefined); // 'fast' | 'peg' | undefined (the compiler's default)
 const dirs = [];
 argv.forEach((a, i) => { if (a === '--dir') dirs.push(path.resolve(B.ROOT, argv[i + 1])); });
-if (!dirs.length) dirs.push(path.resolve(B.ROOT, '..', 'mambascript.org'), path.resolve(B.ROOT, '..', 'bigpoppacode.io'));
+if (!dirs.length) dirs.push(...B.sisterDirs());
 
 function mambaFiles(dir) {
   const out = [];
