@@ -1,0 +1,3 @@
+outer: forEvery a in xs
+  forEvery b in ys
+    bail inner
