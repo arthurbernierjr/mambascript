@@ -1,0 +1,45 @@
+# The operator tables and reserved words in src/syntax-tables.mamba must match
+# src/grammar.pegjs, which stays the reference grammar.
+fs = require 'fs'
+path = require 'path'
+tables = require '../../lib/syntax-tables'
+
+grammar = fs.readFileSync (path.join __dirname, '..', '..', 'src', 'grammar.pegjs'), 'utf8'
+
+# every quoted word in a grammar alternation such as ("a" / "b")
+# (matchAll returns an iterator: materialise it before the comprehension)
+words = (text) -> (m[1] for m in Array.from text.matchAll /"([^"]+)"/g)
+singleQuoted = (text) -> (m[1] for m in Array.from text.matchAll /'([^']+)'/g)
+section = (name) ->
+  m = (new RegExp "#{name}\\n  = \\(([\\s\\S]*?)\\) !identifierPart").exec grammar
+  throw new Error "#{name} not found in grammar.pegjs" unless m?
+  words m[1]
+
+describe 'syntax tables match the grammar', ->
+  it 'reserves exactly the grammar\'s keywords', ->
+    fromGrammar = [].concat (section 'SharedKeywords'), (section 'CSKeywords'), (section 'JSKeywords')
+    expect(tables.RESERVED_WORDS.slice().sort()).toEqual fromGrammar.slice().sort()
+    return
+
+  it 'uses the grammar\'s precedence hierarchy', ->
+    m = /precedenceHierarchy =\n\s*\[([\s\S]*?)\],\n/.exec grammar
+    levels = (singleQuoted line for line in m[1].split('\n') when /\[/.test line)
+    expect(tables.PRECEDENCE_HIERARCHY).toEqual levels
+    return
+
+  it 'agrees on chainable, negatable and right-associative operators', ->
+    pick = (name) -> singleQuoted ((new RegExp "#{name} = \\[([^\\]]*)\\]").exec grammar)[1]
+    expect(tables.CHAINABLE_COMPARISON_OPS).toEqual pick 'chainableComparisonOps'
+    expect(tables.NEGATABLE_OPS).toEqual pick 'negatableOps'
+    expect(tables.RIGHT_ASSOC_OPS).toEqual pick 'rightAssocOps'
+    return
+
+  it 'maps every binary operator spelling in constructorLookup', ->
+    m = /constructorLookup =\n([\s\S]*?)\n\s*\},/.exec grammar
+    for line in m[1].split '\n'
+      entry = /^\s*[{,]\s*'?([^':\s]+)'?\s*:\s*(?:CS\.(\w+)|function)/.exec line
+      continue unless entry?
+      [_, op, klass] = entry
+      expect(tables.BINARY_OP_CLASS[op]).toBeDefined()
+      expect(tables.BINARY_OP_CLASS[op]).toBe klass if klass?
+    return

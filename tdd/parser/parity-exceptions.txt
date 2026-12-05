@@ -1,0 +1,6 @@
+# Files where the PEG parser (the oracle) is known to be wrong; one path fragment per line.
+# Each entry names the grammar rule at fault so it can be retired with the PEG parser.
+tdd/classes/test.spec.mamba   # grammar.pegjs:630 `super(...).length`: PEG keeps only the first access after super
+tdd/classes/classes.mamba        # same super(...).length grammar bug
+src/preprocessor.mamba         # grammar.pegjs:1173 heregex: a String piece inside a character class with an interpolation takes an inconsistent position; one source-map column
+tdd/parser/fixtures/backslash-newline.mamba   # the preprocessor deletes a backslash-newline inside a string, so PEG reports every later line one too low; tdd/parser/positions.spec.mamba checks the fast parser's (correct) lines

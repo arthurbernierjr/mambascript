@@ -20,6 +20,6 @@ loc:
 	wc -l src/*
 
 clean:
-	rm -rf lib.stage1 lib.stage2 lib.stage3 lib.prev coverage
+	rm -rf lib.stage1 lib.stage2 lib.stage3 lib.prev lib.parity-peg lib.parity-fast lib.bench-ts coverage
 
 .PHONY: default build check sync deps test loc clean

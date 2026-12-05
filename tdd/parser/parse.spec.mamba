@@ -1,0 +1,142 @@
+# Parser acceptance tests (ported from the legacy tdd/parser/parser.mamba), run
+# against both parsers. The behavioural checks (indentation, heredocs) exercise
+# whichever parser compiled this spec.
+MambaScript = require '../../lib/module'
+
+describe.each([['fast'], ['peg']]) 'parser: %s', (parser) ->
+  parse = (src, opts = {}) ->
+    options = {raw: yes, optimise: no, typeCheck: 'off', filename: 'inline.mamba', parser: parser}
+    options[k] = v for own k, v of opts
+    MambaScript.parse src, options
+  shouldParse = (src) ->
+    expect(-> parse src).not.toThrow()
+    return
+  shouldNotParse = (src) ->
+    expect(-> parse src).toThrow()
+    return
+
+  it 'accepts the basics', ->
+    shouldParse ''
+    shouldParse '0'
+    shouldParse '@'
+    shouldParse 'a[1]/ 1'
+    shouldParse 'f(a /b)'
+    shouldParse '((((((((((((((((((((0))))))))))))))))))))'
+    shouldParse '++++++++++++++++++++0'
+    shouldParse 'if test\r\n  fn a\r\n\r\n  fn b'
+
+  it 'rejects broken input', ->
+    shouldNotParse '0+'
+    shouldNotParse '''
+      obj =
+           foo: 5
+        bar: 6
+    '''
+    shouldNotParse '''
+      f = ->
+          if something
+            'yup'
+        else
+          'nope'
+    '''
+
+  it 'keeps raw text and positions', ->
+    ast = parse 'fn = ->\n  body\n'
+    expect(ast.raw.replace /\s+$/, '').toBe 'fn = ->\n  body'
+    expect(parse('0x0').body.statements[0].raw).toBe '0x0'
+    body = ast.body.statements[0].expression.body.statements[0]
+    expect(body.line).toBe 2
+    expect(body.column).toBe 3
+    # the PEG parser measured offsets in the preprocessed text (one marker before `body`)
+    expect([10, 11]).toContain body.offset
+    return
+
+  it 'parses every 2.0 keyword form', ->
+    src = '''
+      grab {basename} from 'path'
+      stock = {apples: 3, pears: nothing, plums: missing}
+      present stock has 'apples'
+      present stock.pears exists
+      present stock.plums orElse 'none'
+      present 3 aint 4
+      label = (fruit) ->
+        consider fruit
+          when 'apples' then 'red'
+          otherwise 'unknown'
+      forEvery n in [1..10]
+        keepGoing if n % 2 is 0
+        bail if n > 7
+      bag = make Object
+      attempt
+        panic "no #{bag}" unless bag
+      onFail err
+        complain err.message
+      regardless
+        present 'done'
+      fetch = -> waitForIt Promise.resolve 1
+      both = -> waitForAll [fetch(), fetch()]
+      share {label, fetch, both}
+    '''
+    shouldParse src
+
+describe 'parser behaviour (compiled by the default parser)', ->
+  it 'tolerates inconsistently indented object literals and if statements', ->
+    inconsistently =
+      indented:
+               object:
+                literal: yes
+    expect(inconsistently.indented.object.literal).toBe yes
+    nonceA = {}
+    nonceB = {}
+    fn = (b) ->
+      if b
+        nonceA
+      else
+           nonceB
+    expect(fn 1).toBe nonceA
+    expect(fn 0).toBe nonceB
+    return
+
+  it 'strips leading spaces in heredocs', ->
+    expect('''
+      a
+        b
+      c
+    ''').toBe 'a\n  b\nc'
+    expect('''
+    a
+      b
+    c
+    ''').toBe 'a\n  b\nc'
+    expect('''
+      a
+    b
+      c
+      ''').toBe '  a\nb\n  c'
+    expect("""
+      a
+        b
+      c
+    """).toBe 'a\n  b\nc'
+    return
+
+  it 'strips leading spaces in heredocs with interpolations', ->
+    a = 'd'
+    b = 'e'
+    c = 'f'
+    expect("""
+      #{a}
+        #{b}
+      #{c}
+    """).toBe 'd\n  e\nf'
+    expect("""
+      #{a}
+    #{b}
+      #{c}
+      """).toBe '  d\ne\n  f'
+    expect("""
+      a
+        #{b}
+      c
+    """).toBe 'a\n  e\nc'
+    return
