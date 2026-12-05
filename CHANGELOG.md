@@ -48,6 +48,13 @@
   elements are new); the `mambascript/jest` cache key now includes the
   compiler's own files, so a project that links a checkout is never served
   output from the previous build. Open findings are in `todos.md`.
+- **Compiler 3x faster.** A full compile (parse, type check, optimise, compile,
+  print) runs at about 580 KB/s of source against 183 KB/s before, with
+  byte-identical output: the scope-tracking helper no longer rescans the whole
+  subtree at every level of the optimiser and compiler walks, `@` no longer
+  deep-copies the class member list on every reference, and the symbol
+  generator memoises its declaration scan. `npm run profile` shows the stage
+  split and hot functions; `docs/perf.md` has the details.
 - **Compiler fixes** (`tdd/compiler/regressions.spec.mamba`): raw mode no
   longer crashes on a member access whose object is a sliced comprehension of
   interpolated strings; a comprehension may iterate over another comprehension
