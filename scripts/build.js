@@ -78,6 +78,13 @@ function smoke(compilerDir) {
     B.log('smoke waitforit: skipped (grammar does not know waitForIt yet)');
   }
 
+  if (fs.readFileSync(path.join(compilerDir, 'nodes.js'), 'utf8').includes('Yield')) {
+    const js = compile(path.join(smokeDir, 'generators.mamba'), { typeCheck: 'off' });
+    run('generators', js);
+  } else {
+    B.log('smoke generators: skipped (compiler does not know yield yet)');
+  }
+
   // Type-error smoke: must throw under typeCheck 'error', must not throw under 'warn'.
   const typeErrFile = path.join(smokeDir, 'typeerror.mamba');
   let threw = false;

@@ -1,0 +1,32 @@
+# Generators: a function that yields hands out values one at a time.
+numbers = ->
+  yield 1
+  yield from [2, 3]      # delegate to another iterable
+  yield 4
+
+present (n for n from numbers())          # [1, 2, 3, 4]
+
+# yield is also how a generator receives values
+echo = ->
+  received = yield 'ready'
+  yield "got #{received}"
+g = echo()
+present g.next().value                    # 'ready'
+present g.next('hello').value             # 'got hello'
+
+# an infinite generator, consumed lazily
+naturals = ->
+  n = 0
+  loop
+    yield n += 1
+firstThree = []
+forEvery n from naturals()
+  firstThree.push n
+  bail if n is 3
+present firstThree
+
+# async generators read streams one chunk at a time
+lines = (stream) ->
+  for waitForIt chunk from stream
+    yield chunk.toString().trim()
+  return

@@ -163,6 +163,10 @@ indent = (text, n) -> (spaces(n) + l for l in text.split '\n').join '\n'
   MS1300: 'the compiler could not lower this construct'
   MS1301: 'a default value only belongs in a destructuring pattern'
   MS1302: 'a pattern can collect the rest only once'
+  # generators (MS40xx)
+  MS4001: 'yield outside a function, in a constructor or in a blueprint body'
+  MS4002: 'yield from needs an iterable'
+  MS4003: 'a from loop takes one variable and no own, by or waitForIt without from'
   # the PEG fallback (MS19xx)
   MS1900: 'the fallback parser could not continue here'
   # types (MS20xx)
