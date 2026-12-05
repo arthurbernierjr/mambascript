@@ -164,6 +164,11 @@ indent = (text, n) -> (spaces(n) + l for l in text.split '\n').join '\n'
   MS1300: 'the compiler could not lower this construct'
   MS1301: 'a default value only belongs in a destructuring pattern'
   MS1302: 'a pattern can collect the rest only once'
+  # modules (MS30xx)
+  MS3001: 'grab cannot destructure deeper than one level'
+  MS3002: 'grab and share must be at the top level of an ES module'
+  MS3003: 'conflicting shares'
+  MS3004: 'grab * needs as; share * needs from'
   # generators (MS40xx)
   MS4001: 'yield outside a function, in a constructor or in a blueprint body'
   MS4002: 'yield from needs an iterable'

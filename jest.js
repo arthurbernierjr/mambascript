@@ -13,7 +13,8 @@ const libDir = path.join(__dirname, 'lib');
 const compilerStamp = fs.readdirSync(libDir).filter((f) => f.endsWith('.js')).map((f) => fs.statSync(path.join(libDir, f)).mtimeMs).join(',');
 
 module.exports = {
-  process(src, filename) {
+  process(src, filename, options) {
+    const esm = process.env.MAMBA_MODULES ? process.env.MAMBA_MODULES === 'esm' : !!(options && options.supportsStaticESM);
     const code = MambaScript.cs2js(src, {
       bare: true,
       raw: true,
@@ -21,10 +22,12 @@ module.exports = {
       inputSource: filename,
       typeCheck: process.env.MAMBA_TYPECHECK || 'warn',
       parser: process.env.MAMBA_PARSER,
+      modules: esm ? 'esm' : 'cjs',
     });
     return { code };
   },
-  getCacheKey(src, filename) {
-    return crypto.createHash('md5').update(src).update(filename).update(MambaScript.VERSION).update(compilerStamp).update(process.env.MAMBA_PARSER || '').update(process.env.MAMBA_TYPECHECK || '').digest('hex');
+  getCacheKey(src, filename, options) {
+    const esm = process.env.MAMBA_MODULES || ((options && options.supportsStaticESM) ? 'esm' : 'cjs');
+    return crypto.createHash('md5').update(src).update(filename).update(MambaScript.VERSION).update(compilerStamp).update(process.env.MAMBA_PARSER || '').update(process.env.MAMBA_TYPECHECK || '').update(esm).digest('hex');
   },
 };

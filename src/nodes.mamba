@@ -91,6 +91,9 @@ createNodes
       Range: [['isInclusive', 'left', 'right']] # :: bool -> Exprs -> Exprs -> Range
       Yield: [['isDelegate', 'expression']] # :: bool -> Maybe Exprs -> Yield  (yield / yield from)
       TaggedTemplate: [['tag', 'quasis', 'expressions']] # :: Exprs -> [String] -> [Exprs] -> TaggedTemplate  (tag"a #{b} c")
+      Grab: [['isNamespace', 'assignee', 'source']] # :: bool -> Maybe Assignable -> String -> Grab  (grab x from 'm'; .cjs holds the require() desugaring)
+      Share: [['isAll', 'expression', 'source']] # :: bool -> Maybe Exprs -> Maybe String -> Share  (share X; share {a, b} [from 'm']; share * from 'm')
+      DynamicImport: [['expression']] # :: Exprs -> DynamicImport  (import('m'))
       SeqOp: null # :: Exprs -> Exprs -> SeqOp
     ]
 
@@ -207,7 +210,7 @@ createNodes
 
 
 {
-  Nodes, Primitives, CompoundAssignOp, StaticMemberAccessOps, Range, ObjectInitialiserMember, Break, Continue, ForFrom, Yield, TaggedTemplate,
+  Nodes, Primitives, CompoundAssignOp, StaticMemberAccessOps, Range, ObjectInitialiserMember, Break, Continue, ForFrom, Yield, TaggedTemplate, Grab, Share, DynamicImport,
   ArrayInitialiser, ObjectInitialiser, NegatedConditional, Conditional,
   Identifier, ForOf, Functions, While, Class, Block, NewOp, Bool,
   FunctionApplications, RegExps, RegExp, HeregExp, Super, Slice, Switch,
@@ -291,6 +294,8 @@ handlePrimitives CompoundAssignOp, 'op'
 handlePrimitives ForOf, 'isOwn'
 handlePrimitives ForFrom, 'isAwait'
 handlePrimitives Yield, 'isDelegate'
+handlePrimitives Grab, 'isNamespace'
+handlePrimitives Share, 'isAll'
 handlePrimitives HeregExp, 'flags'
 handlePrimitives Identifiers, 'data'
 handlePrimitives Primitives, 'data'

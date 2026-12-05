@@ -412,6 +412,7 @@ share Counter
 | `mamba` | REPL (`present`, `complain` and `stdlib` are predefined; `_` holds the last result) |
 | `--strict`, `--no-typecheck`, `--bare`, `--debug`, `--csast`, `-v`, `-h` | |
 | `--json` | print compile errors as one JSON array on stderr (code, file, line, column, endColumn, headline, why, fix, see), for editors |
+| `--esm`, `--cjs` | choose the module output: ES modules (`import`/`export`; the default in a `"type": "module"` package) or CommonJS. `node --import mambascript/esm app.mamba` runs `.mamba` files as ES modules |
 
 `mambascript` is the fine-grained compiler, happy on stdin/stdout:
 
