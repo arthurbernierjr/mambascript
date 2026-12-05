@@ -550,6 +550,11 @@ class exports.Compiler
       new JS.IfStatement (expr condition), (stmt consequent), alternate
     ]
     [CS.ForIn, ({valAssignee, keyAssignee, target, step, filter, body, compile}) ->
+      # the iterable, step and filter may themselves be statements compiled from
+      # expressions (a comprehension inside a comprehension): make them expressions
+      target = expr target
+      step = expr step
+      filter = expr filter
       i = genSym 'i'
       length = genSym 'length'
       block = forceBlock body
@@ -597,6 +602,8 @@ class exports.Compiler
       new JS.ForStatement varDeclaration, (new JS.BinaryExpression '<', i, length), (increment i), block
     ]
     [CS.ForOf, ({keyAssignee, valAssignee, target, filter, body}) ->
+      target = expr target
+      filter = expr filter
       block = forceBlock body
       block.body.push stmt helpers.undef() unless block.body.length
       e = if @isOwn and needsCaching @target then genSym 'cache' else expr target
@@ -1062,7 +1069,9 @@ class exports.Compiler
       else
         access = memberAccess expression, @memberName
         # manually calculate raw/position info for member name
-        if @raw
+        # (a node built by the parser from pieces, such as the leading String of an
+        # interpolation, has no raw of its own: skip the arithmetic rather than crash)
+        if @raw and @expression.raw?
           access.property.raw = @memberName
           access.property.line = @line
           offset = @raw.length - @memberName.length

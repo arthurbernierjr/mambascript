@@ -121,6 +121,11 @@ isAcceptable = (scope, left, right) ->
   # (implicit Any) flowing into a typed slot is the whole point of optional types.
   isAny = (ann) -> ann?.identifier?.typeRef is 'Any' and not ann.identifier.isArray
   return true if isAny(leftAnnotation) or isAny(rightAnnotation)
+  # ...and an array of untyped values fits any array type (a comprehension over
+  # untyped data assigned to a `String[]`, say), and the other way round
+  isAnyArray = (ann) -> ann?.identifier?.typeRef is 'Any' and !!ann.identifier.isArray
+  if isAnyArray(leftAnnotation) or isAnyArray(rightAnnotation)
+    return true if !!leftAnnotation.identifier?.isArray and !!rightAnnotation.identifier?.isArray
   # an object literal (members) satisfies the plain `Object` type
   if leftAnnotation.identifier?.typeRef is 'Object' and not leftAnnotation.identifier.isArray
     return true if rightAnnotation.nodeType is 'members'

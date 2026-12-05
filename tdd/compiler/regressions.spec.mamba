@@ -1,0 +1,43 @@
+# Compiler regressions found by real programs (../mamba-cookout, 2026-12-05).
+# Each case runs under both parsers.
+vm = require 'vm'
+MambaScript = require '../../lib/module'
+
+compile = (src, opts) ->
+  options = {raw: yes, optimise: yes, typeCheck: 'off', filename: 'regression.mamba', inputSource: 'regression.mamba'}
+  options[k] = v for own k, v of (opts orElse {})
+  thanos global._root_
+  MambaScript.js MambaScript.compile (MambaScript.parse src, options), {bare: yes}
+
+run = (src, parser) ->
+  sandbox = {}
+  vm.runInNewContext (compile src, {parser}), sandbox
+  sandbox
+
+describe.each([['fast'], ['peg']]) 'compiler regressions (%s parser)', (parser) ->
+  it 'compiles a sliced comprehension of interpolated strings in raw mode (member-access column arithmetic)', ->
+    js = compile 'details = (("#{r.file}" for r in list)[0...10]).join "\\n"', {parser}
+    expect(js).toMatch /\.join\(/
+    expect(js).toMatch /slice\(0, 10\)/
+    return
+
+  it 'compiles a comprehension whose iterable is another comprehension', ->
+    s = run 'f = (v) -> (r * 2 for r in (i + 1 for i in v))\nout = f [1, 2, 3]', parser
+    expect(s.out).toEqual [4, 6, 8]
+    s2 = run 'g = (v) -> (x for x in (y for y in v when y > 1) when x < 4)\nout = g [1, 2, 3, 4]', parser
+    expect(s2.out).toEqual [2, 3]
+    s3 = run 'keys = (k for own k of (o for o in [{a: 1}])[0])\nout = keys', parser
+    expect(s3.out).toEqual ['a']
+    return
+
+  it 'keeps a declared return type when the body is a comprehension', ->
+    src = '''
+      struct C
+        names :: String[]
+      f = (v :: String) :: String[] -> (p for p in v.split ',' when p)
+      c :: C = {names: f 'a,b'}
+    '''
+    expect(-> compile src, {parser, typeCheck: 'error'}).not.toThrow()
+    # the check itself still works: a String body does not satisfy Int
+    expect(-> compile 'h = (v :: String) :: Int -> v', {parser, typeCheck: 'error'}).toThrow /TypeError|Int/
+    return
