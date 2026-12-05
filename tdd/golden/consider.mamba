@@ -1,0 +1,5 @@
+# Golden baseline: reference section "`consider` → `switch`, `when` → `case`, `otherwise` → `default`" (docs/reference.md)
+consider n
+  when 1 then present 'one'
+  when 2, 3 then present 'few'
+  otherwise present 'many'

@@ -1,0 +1,5 @@
+# Golden baseline: reference section "`inheritsFrom` → `extends`, `super`" (docs/reference.md)
+blueprint Hero inheritsFrom Human
+  constructor: (name, @power) ->
+    super name
+  greet: -> super() + '!'

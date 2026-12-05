@@ -193,6 +193,12 @@ function main() {
   B.rmrf(PREV);
   for (const s of STAGES) B.rmrf(s);
   B.log('build complete: lib/ updated, tests green');
+  // Coverage matrix: every language feature has a reference heading, spec files and an example
+  const coverage = spawnSync(process.execPath, [path.join(__dirname, 'coverage-matrix.js')], { encoding: 'utf8', cwd: B.ROOT });
+  process.stdout.write(coverage.stdout || '');
+  process.stderr.write(coverage.stderr || '');
+  if (coverage.status !== 0) B.fail('coverage matrix gate failed (docs/coverage.md): a feature is missing its page, test or example');
+
   // Sister projects with their own jest suites (../mamba-playground, ../mamba-cookout) link this
   // checkout, so they test the compiler that was just swapped in. Local only: CI has no sisters.
   if (args.has('--skip-sisters')) { B.log('sister-tests skipped (--skip-sisters)'); return; }

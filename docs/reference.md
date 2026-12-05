@@ -18,6 +18,7 @@ type-only declarations disappear.
 - [Async](#async)
 - [Errors](#errors)
 - [Output](#output)
+- [Error messages](#error-messages)
 - [Modules](#modules)
 - [Types](#types)
 - [Standard library](#standard-library)
@@ -35,6 +36,60 @@ type-only declarations disappear.
 Indentation delimits blocks. The last expression of a function is returned.
 Functions are `->` (plain) or `=>` (bound to the enclosing `this`). Calls may
 omit parentheses: `present 'hi', 42`.
+
+### Indentation and lines
+
+Any indentation width works as long as a block is consistent (tabs too); a
+line indented between two open levels, or indented where nothing opened a
+block, is an error (MS1021, MS1101). Blank and comment-only lines do not
+count. The first line of the file sets the base indentation. A statement ends
+at the end of its line unless the line ends with an operator (the right side
+continues on the next line at the same indentation), or the next line starts
+with `.` (the chain continues), or a bracket is still open. A line that
+starts with `.` continues the innermost expression: after a trailing callback
+written without parentheses, wrap the callback to chain past it
+(`.map((x) -> x * 2)` then `.filter(...)`). Several statements may share a
+line separated by `;`. Arguments may continue on indented lines inside
+parentheses, and an implicit object may continue below its call:
+
+```coffee
+total = items
+  .map((item) -> item.price)
+  .reduce(((sum, price) -> sum + price), 0)
+server.listen
+  port: 3000
+  host: 'localhost'
+```
+```js
+total = items.map(function (item) {
+  return item.price;
+}).reduce(function (sum, price) {
+  return sum + price;
+}, 0);
+server.listen({
+  port: 3000,
+  host: 'localhost'
+});
+```
+
+### Comments, embedded JavaScript and macros
+
+`#` starts a comment; `###` … `###` is a block comment. Both are dropped from
+the output. A backtick literal is JavaScript evaluated where it stands, with
+the surrounding variables in scope (it compiles to a direct `eval`; a function
+expression needs parentheses). The macros `__LINE__`, `__FILENAME__`,
+`__DATE__`, `__TIME__`, `__DATETIMEMS__` and `__MAMBA_VERSION__` are replaced
+at compile time; an unknown `__NAME__` is an error (MS1115).
+
+```coffee
+# the next line is JavaScript
+mask = `0xFF & ~0x0F`
+present "compiled on line #{__LINE__} of #{__FILENAME__}"
+```
+```js
+mask = eval('0xFF & ~0x0F');
+present('compiled on line ' + 3 + ' of ' + 'app.mamba');
+```
 
 ## Classes
 
@@ -411,7 +466,11 @@ b = void 0;
 lights = true;
 ```
 
-Numbers take `_` between digits (`1_000_000`, `0b1010_1010`); the separator
+### Numbers
+
+Decimal, float and exponent (`42`, `3.5`, `2.5e-2`; a float needs a digit
+before the point, so `0.5` not `.5`), hex `0xFF`, binary `0b1010`, octal
+`0o17`. Numbers take `_` between digits (`1_000_000`, `0b1010_1010`); the separator
 is dropped. A whole number followed by `n` is a BigInt (`10n`, `0xFFn`,
 `9_007_199_254_740_993n`), printed verbatim so no digit is rounded; its type
 is `BigInt`, and mixing it with an `Int` in arithmetic is a type error
@@ -419,10 +478,37 @@ is `BigInt`, and mixing it with an `Int` in arithmetic is a type error
 which does not accept BigInt; multiply, or call `BigInt` arithmetic in a backtick
 literal.
 
-Strings interpolate with `#{…}`; `"""` and `'''` are multi-line. Ranges:
-`[1..5]` inclusive, `[1...5]` exclusive; slices `list[1..3]`. Regexes `/x/g`
-and heregexes `///…///`. Destructuring `{a, b} = obj`, `[x, y] = pair`; rest
-and spread `(first, rest...) ->`, `f args...`.
+### Strings, ranges and regular expressions
+
+Double-quoted strings interpolate with `#{…}` (any expression, nested strings
+included); single-quoted strings do not. A string may span lines and keeps the
+line break; `"""` and `'''` heredocs strip the common indentation and the
+surrounding newlines, and need no escaping of quotes inside. `\#{` keeps a
+literal `#{`. Regexes are `/x/g`; a heregex `///…///` ignores whitespace and
+`#` comments and interpolates. Ranges: `[1..5]` inclusive, `[1...5]`
+exclusive; slices `list[1..3]`, `list[2..]`, `list[-2..]`, `text[1...3]`
+(a slice is a copy; to replace a stretch, call `splice`). Destructuring
+`{a, b} = obj`, `[x, y] = pair`; rest and spread `(first, rest...) ->`,
+`f args...`.
+
+```coffee
+name = 'Mamba'
+greeting = "hello #{name.toUpperCase()}, you have #{count + 1} messages"
+poem = """
+  roses are red
+    violets are blue
+  """
+word = ///
+  ^ #{name}   # the word itself
+  s? $        # optional plural
+///i
+```
+```js
+name = 'Mamba';
+greeting = 'hello ' + name.toUpperCase() + ', you have ' + (count + 1) + ' messages';
+poem = 'roses are red\n  violets are blue';
+word = RegExp('^' + name + 's?$', 'i');
+```
 
 ### Destructuring defaults
 
@@ -723,6 +809,136 @@ complain('careful now');
 The declaration is added only when the program uses the name and does not
 define it itself. `present` is an ordinary value, so `list.forEach present`
 works.
+
+## Error messages
+
+Every diagnostic has the same shape, from both parsers and the type checker:
+`file:line:column  Kind  headline`, a code frame with the whole span
+underlined (and a second frame for the opener when a bracket is unclosed),
+a paragraph saying why it is wrong, a `Fix:` block with corrected code built
+from the program's own names, and a `See` link to the reference entry for the
+code. `mamba --json` prints the same information as one JSON array on stderr
+(`code`, `file`, `line`, `column`, `endColumn`, `headline`, `why`, `fix`,
+`see`) for editors; `NODE_DISABLE_COLORS=1` or a non-TTY turns colour off.
+The fallback parser (`--parser peg`) reports the same position with a generic
+headline and asks you to rerun without it for the precise message.
+
+```
+app.mamba:2:7  SyntaxError  the right side of + is missing
+
+  1 | total = 0
+> 2 | total = a +
+    |           ^
+  3 | present total
+
+  An operator needs a value on both sides. The line ends right after +.
+
+  Fix: put the right side on this line, or continue on the next line at the
+  same indentation.
+
+  See https://mambascript.org/docs/reference/errors#ms1107
+```
+
+Codes (the headline is the message's first line; the rendering adds the why
+and the fix):
+
+**Lexer: characters, numbers, strings, comments, indentation**
+
+| Code | Headline |
+|---|---|
+| MS1001 | unexpected character |
+| MS1002 | malformed number |
+| MS1003 | a digit separator must sit between two digits |
+| MS1010 | unclosed string |
+| MS1011 | unclosed interpolation |
+| MS1012 | octal escape in a string |
+| MS1013 | a string cannot end with a lone backslash |
+| MS1014 | unclosed block comment |
+| MS1015 | unclosed JavaScript literal |
+| MS1016 | unterminated regular expression |
+| MS1017 | invalid regular expression flags |
+| MS1018 | unclosed heregex |
+| MS1019 | unclosed character class in a heregex |
+| MS1020 | inconsistent base indentation |
+| MS1021 | ambiguous indentation |
+| MS1022 | dedent inside an open bracket |
+| MS1023 | unmatched closing bracket |
+| MS1024 | a backslash is only allowed at the end of a line |
+
+**Parser: statements, brackets, keywords**
+
+| Code | Headline |
+|---|---|
+| MS1101 | this line is indented but nothing opened a block |
+| MS1102 | the file ended inside an open construct |
+| MS1103 | expected one thing, found another |
+| MS1104 | statement not allowed at the top level |
+| MS1105 | the left side of an assignment is not assignable |
+| MS1106 | a keyword or literal cannot be assigned to |
+| MS1107 | the right side of an operator is missing |
+| MS1108 | unclosed parenthesis |
+| MS1109 | unclosed bracket |
+| MS1110 | unclosed brace |
+| MS1111 | unclosed call |
+| MS1112 | expected a property name |
+| MS1113 | expected an object key |
+| MS1114 | an object key cannot be an interpolated string |
+| MS1115 | unknown macro |
+| MS1116 | expected a function literal |
+| MS1117 | super followed by a property access |
+| MS1118 | expected a class after new |
+| MS1119 | expected an indented block or then |
+| MS1120 | expected when or else inside consider |
+| MS1121 | loop header |
+| MS1122 | grab statement |
+| MS1123 | type annotation |
+| MS1124 | a keyword cannot be used as a value here |
+| MS1125 | unexpected token |
+| MS1127 | range or slice |
+| MS1128 | object spread or rest written the wrong way round |
+| MS1129 | a computed key needs braces around the object |
+| MS1131 | no loop with that label encloses this line |
+| MS1132 | backticks are embedded JavaScript, not a template |
+
+**Compiler: shapes the parser accepts but the language does not**
+
+| Code | Headline |
+|---|---|
+| MS1300 | the compiler could not lower this construct |
+| MS1301 | a default value only belongs in a destructuring pattern |
+| MS1302 | a pattern can collect the rest only once |
+
+**Fallback parser**
+
+| Code | Headline |
+|---|---|
+| MS1900 | the fallback parser could not continue here |
+
+**Types**
+
+| Code | Headline |
+|---|---|
+| MS2001 | value does not match the declared type |
+| MS2002 | double bind: a name was declared twice with different types |
+| MS2004 | unknown type |
+| MS2007 | BigInt and Int cannot be mixed |
+
+**Modules**
+
+| Code | Headline |
+|---|---|
+| MS3001 | grab cannot destructure deeper than one level |
+| MS3002 | grab and share must be at the top level of an ES module |
+| MS3003 | conflicting shares |
+| MS3004 | grab * needs as; share * needs from |
+
+**Generators and from loops**
+
+| Code | Headline |
+|---|---|
+| MS4001 | yield outside a function, in a constructor or in a blueprint body |
+| MS4002 | yield from needs an iterable |
+| MS4003 | a from loop takes one variable and no own, by or waitForIt without from |
 
 ## Modules
 

@@ -1,0 +1,2 @@
+# Golden baseline: reference section "`a?.b`, `a?[i]`, `a?()` → soak" (docs/reference.md)
+name = user?.profile?.name

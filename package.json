@@ -38,7 +38,10 @@
     "compat:test": "node scripts/sister-tests.js",
     "parity": "node scripts/parity.js",
     "perf-gate": "node scripts/perf-gate.js",
-    "profile": "node scripts/profile.js"
+    "profile": "node scripts/profile.js",
+    "bench:ts": "node scripts/bench-ts.js",
+    "golden": "node scripts/golden.js",
+    "coverage": "node scripts/coverage-matrix.js"
   },
   "devDependencies": {
     "jest": "^29.7.0"
