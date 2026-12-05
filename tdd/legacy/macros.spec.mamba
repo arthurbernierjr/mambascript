@@ -1,0 +1,20 @@
+require './_harness'
+
+suite 'Macros', ->
+
+  test '__LINE__', ->
+    eq 6, __LINE__ # line 1 is the harness require, line 2 blank
+
+  test '__DATE__', ->
+    eq (new Date).toDateString()[4..], __DATE__
+
+  test '__TIME__', ->
+    ok /^(\d\d:){2}\d\d$/.test __TIME__
+
+  test '__DATETIMEMS__', ->
+    # compile time, not run time: jest caches the compiled file, so only sanity bounds hold
+    ok __DATETIMEMS__ <= Date.now()
+    ok 1e12 < __DATETIMEMS__ < 1e13
+
+  test '__MAMBA_VERSION__', ->
+    eq (require '../../package.json').version, __MAMBA_VERSION__
