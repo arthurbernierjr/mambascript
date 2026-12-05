@@ -391,8 +391,12 @@ secondaryStatement
   / throw
   / debugger
 // secondaryExpression forbids anything lower precedence than assignmentExpression
-secondaryExpression = expressionworthy / vardef / assignmentExpression
-secondaryExpressionNoImplicitObjectCall = expressionworthy / assignmentExpressionNoImplicitObjectCall
+secondaryExpression = yield / expressionworthy / vardef / assignmentExpression
+secondaryExpressionNoImplicitObjectCall = yield / expressionworthy / assignmentExpressionNoImplicitObjectCall
+
+yield
+  = YIELD _ FROM _ e:secondaryExpression { return rp(new CS.Yield(true, e)); }
+  / YIELD !(__ FROM) e:(__ secondaryExpression)? { return rp(new CS.Yield(false, e ? e[1] : null)); }
 
 // TODO: rename?
 expressionworthy
@@ -401,12 +405,14 @@ expressionworthy
   / while
   / loop
   / try
+  / forFrom
   / forOf
   / forIn
   / switch
   / implicitObjectLiteral
   / class
   / blueprint
+  / forEveryFrom
   / forEveryIn
   / forEveryOf
 
@@ -437,11 +443,16 @@ postfixControlFlowExpression
             return rp(new CS.ForIn(postfix.val, postfix.key, postfix.list, postfix.step, postfix.filter, expr));
           case 'for-of':
             return rp(new CS.ForOf(postfix.own, postfix.key, postfix.val, postfix.obj, postfix.filter, expr));
+          case 'for-from':
+            return rp(new CS.ForFrom(postfix.isAwait, postfix.val, postfix.list, postfix.filter, expr));
         }
       }, expr, postfixes)
     }
   postfixControlFlowOp
     = kw:(IF / UNLESS) _ e:assignmentExpression { return {type: kw, cond: e}; }
+    / kw:(FOR / FOREVERY) _ aw:(WAITFORIT _)? val:Assignable _ FROM _ list:assignmentExpression maybeFilter:(_ WHEN _ assignmentExpression)? {
+        return 0, { type: 'for-from', isAwait: !!aw, val: val, list: list, filter: maybeFilter ? maybeFilter[3] : null };
+      }
     / kw:(WHILE / UNTIL) _ e:assignmentExpression { return {type: kw, cond: e}; }
     / FOR _ maybeVal:(Assignable _ ("," _ Assignable _)?)? IN _ list:assignmentExpression maybeStep:(_ BY _ assignmentExpression)? maybeFilter:(_ WHEN _ assignmentExpression)? {
         var val = maybeVal ? maybeVal[0] : null,
@@ -893,6 +904,16 @@ blueprint
 
 
 forBody = conditionalBody
+forFrom
+  = FOR _ aw:(WAITFORIT _)? val:Assignable _ FROM _ list:assignmentExpressionNoImplicitObjectCall _ maybeFilter:(WHEN _ assignmentExpressionNoImplicitObjectCall _)? body:forBody {
+      var filter = maybeFilter ? maybeFilter[2] : null;
+      return rp(new CS.ForFrom(!!aw, val, list, filter, body.block));
+    }
+  forEveryFrom
+    = FOREVERY _ aw:(WAITFORIT _)? val:Assignable _ FROM _ list:assignmentExpressionNoImplicitObjectCall _ maybeFilter:(WHEN _ assignmentExpressionNoImplicitObjectCall _)? body:forBody {
+        var filter = maybeFilter ? maybeFilter[2] : null;
+        return rp(new CS.ForFrom(!!aw, val, list, filter, body.block));
+      }
 forOf
   = FOR _ own:(OWN _)? key:Assignable _ maybeVal:("," _ Assignable _)? OF _ obj:assignmentExpressionNoImplicitObjectCall _ maybeFilter:(WHEN _ assignmentExpressionNoImplicitObjectCall _)? body:forBody {
       var val = maybeVal ? maybeVal[2] : null;
@@ -1399,6 +1420,7 @@ AINT = $("aint" !identifierPart)
 HAS = $("has" !identifierPart)
 GRAB = $("grab" !identifierPart)
 SHARE = $("share" !identifierPart)
+YIELD = $("yield" !identifierPart)
 FROM = $("from" !identifierPart)
 
 SharedKeywords

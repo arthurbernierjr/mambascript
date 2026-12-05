@@ -19,7 +19,7 @@ makeDispatcher = (defaultValue, handlers, defaultHandler = (->)) ->
 isTruthy =
   makeDispatcher no, [
     [
-      MS.ArrayInitialiser, MS.Class, MS.DeleteOp, MS.ForIn, MS.ForOf
+      MS.ArrayInitialiser, MS.Class, MS.DeleteOp, MS.ForIn, MS.ForOf, MS.ForFrom
       MS.Function, MS.BoundFunction, MS.HeregExp, MS.ObjectInitialiser, MS.Range
       MS.RegExp, MS.Slice, MS.TypeofOp, MS.While
       -> yes
@@ -86,7 +86,7 @@ mayHaveSideEffects =
       -> no
     ]
     [
-      MS.Break, MS.Continue, MS.Debugger, MS.DeleteOp, MS.NewOp, MS.Return, MS.Super
+      MS.Break, MS.Continue, MS.Debugger, MS.DeleteOp, MS.NewOp, MS.Return, MS.Super, MS.Yield, MS.ForFrom
       MS.PreDecrementOp, MS.PreIncrementOp, MS.PostDecrementOp, MS.PostIncrementOp
       MS.ClassProtoAssignOp, MS.Constructor, MS.Throw, MS.JavaScript, MS.ExtendsOp
       MS.AwaitOp

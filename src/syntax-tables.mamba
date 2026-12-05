@@ -21,7 +21,7 @@ KIND_NAMES = [
   'IF', 'UNLESS', 'ELSE', 'THEN', 'WHILE', 'UNTIL', 'LOOP', 'FOR', 'FOREVERY'
   'OWN', 'BY', 'WHEN', 'SWITCH', 'TRY', 'CATCH', 'FINALLY'
   'CLASS', 'BLUEPRINT', 'IMPLEMENTS', 'SUPER', 'STRUCT'
-  'RETURN', 'BREAK', 'CONTINUE', 'THROW', 'PANIC', 'DEBUGGER', 'GRAB', 'SHARE'
+  'RETURN', 'BREAK', 'CONTINUE', 'THROW', 'PANIC', 'DEBUGGER', 'GRAB', 'SHARE', 'YIELD'
   'TRUE', 'FALSE', 'NULL', 'UNDEFINED', 'THIS', 'RESERVED'
   # punctuation
   'AT', 'DOT', 'DCOLON', 'LBRACKET', 'RBRACKET', 'LPAREN', 'RPAREN', 'LBRACE', 'RBRACE'
@@ -81,7 +81,7 @@ KEYWORD_KIND =
   'enum': T.RESERVED, 'export': T.RESERVED, 'import': T.RESERVED, 'native': T.RESERVED
   'implements': T.IMPLEMENTS, 'interface': T.RESERVED, 'package': T.RESERVED
   'private': T.RESERVED, 'protected': T.RESERVED, 'public': T.RESERVED
-  'static': T.RESERVED, 'yield': T.RESERVED
+  'static': T.RESERVED, 'yield': T.YIELD
 
 # Words the grammar recognises but does not reserve (they stay identifiers;
 # the parser checks the identifier text where the grammar uses them).

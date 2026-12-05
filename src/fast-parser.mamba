@@ -67,7 +67,6 @@ JS_HINTS =
   enum: {why: 'enum is not supported.', fix: 'use a struct or an object of constants: Color = {red: 0, green: 1}.'}
   interface: {why: 'An interface is written as a struct.', fix: 'struct Point then indented name :: Type members; a blueprint can then implements Point.'}
   typeof: {why: 'typeof works in MambaScript, but not as a bare statement.', fix: 'use it in an expression: kind = typeof value.'}
-  yield: {why: 'Generators are not part of the language yet.', fix: 'return an array or use a callback for now.'}
   null: {why: 'null is a value, not a statement.', fix: 'use it in an expression, or write nothing.'}
 
 # token kinds that can begin an expression (used for optional operands and
@@ -77,7 +76,7 @@ CAN_START = new Uint8Array KIND_NAMES.length
 CAN_START_KINDS = [
   T.IDENT, T.MACRO, T.NUMBER_INT, T.NUMBER_FLOAT, T.NUMBER_BIGINT, T.STRING_START, T.REGEX, T.HEREGEX_START, T.JSLITERAL,
   T.TRUE, T.FALSE, T.NULL, T.UNDEFINED, T.THIS, T.AT, T.SUPER, T.NEW, T.DO, T.TYPEOF, T.DELETE,
-  T.WAITFORIT, T.WAITFORALL, T.NOT, T.BANG, T.TILDE, T.PLUSPLUS, T.MINUSMINUS, T.PLUS, T.MINUS,
+  T.WAITFORIT, T.WAITFORALL, T.YIELD, T.NOT, T.BANG, T.TILDE, T.PLUSPLUS, T.MINUSMINUS, T.PLUS, T.MINUS,
   T.LPAREN, T.LBRACKET, T.LBRACE, T.ARROW, T.FAT_ARROW, T.DCOLON,
   T.IF, T.UNLESS, T.WHILE, T.UNTIL, T.LOOP, T.TRY, T.FOR, T.FOREVERY, T.SWITCH, T.CLASS, T.BLUEPRINT,
   T.RESERVED
@@ -618,7 +617,9 @@ class Parser
       else if k is T.FOR or k is T.FOREVERY
         @next()
         head = @parseForHead k is T.FOREVERY, no
-        if head.isIn
+        if head.isFrom
+          expr = @rp new CS.ForFrom(head.isAwait, head.val, head.target, head.filter, expr), start
+        else if head.isIn
           expr = @rp new CS.ForIn(head.val, head.key, head.target, head.step, head.filter, expr), start
         else
           expr = @rp new CS.ForOf(head.own, head.key, head.val, head.target, head.filter, expr), start
@@ -668,10 +669,27 @@ class Parser
 
   # secondaryExpression = expressionworthy / vardef / assignmentExpression
   parseSecondaryExpression: (noObj) ->
+    return @parseYield noObj if @at T.YIELD
     if @startsExpressionworthy @i
       node = @parseExpressionworthyOrNull noObj
       return node if node?
     @parseAssignment noObj
+
+  # `yield`, `yield value`, `yield from iterable`: the enclosing function becomes a generator
+  parseYield: (noObj) ->
+    t = @i
+    @next()
+    isDelegate = no
+    if @at(IDENT) and @text(@i) is 'from' and @lines[@i] is @lines[t]
+      @next()
+      isDelegate = yes
+    operand = null
+    if @lines[@i] is @lines[t] and @canStartExpression(@i) and not @at(T.THEN)
+      operand = @parseSecondaryExpression noObj
+    if isDelegate and not operand?
+      @fail 'yield from needs an iterable', null, {code: 'MS4002', why: 'yield from hands control to another iterable (a generator, an array, a Map …) and yields each of its values in turn.', fix: 'write yield from otherGenerator(), or plain yield value.'}
+    node = @rp new CS.Yield(isDelegate, operand), t
+    node
 
   # ---- assignment (grammar.pegjs:476-529) ----------------------------------
 
@@ -1874,6 +1892,11 @@ class Parser
   # statement form (conditions use the NoImplicitObjectCall variants)
   parseForHead: (isEvery, prefix) ->
     own = no
+    isAwait = no
+    if @at T.WAITFORIT
+      # `forEvery waitForIt chunk from stream`
+      @next()
+      isAwait = yes
     k = @kind()
     if k is IDENT and @text(@i) is 'own'
       nk = @kindAt @i + 1
@@ -1887,6 +1910,20 @@ class Parser
       if @at T.COMMA
         @next()
         second = @parseAssignable()
+    if @at(IDENT) and @text(@i) is 'from'
+      fromTok = @i
+      @fail 'from loops take one variable', null, {code: 'MS4003', why: 'from walks an iterator (a generator, a Map, a string …); an iterator hands out values one at a time, so there is no index or key to bind.', fix: 'keep one variable (forEvery item from source) and count with a variable of your own, or use in over an array for an index.'} if second?
+      @fail 'own has no meaning with from', null, {code: 'MS4003', why: 'own filters the keys an object owns; an iterator has no keys.', fix: 'remove own.'} if own
+      @next()
+      target = @parseAssignment prefix
+      if @at T.BY
+        @fail 'by has no meaning with from', null, {code: 'MS4003', why: 'An iterator hands out values one at a time; it cannot be stepped.', fix: 'remove by, or filter with when.'}
+      filter = null
+      if @at T.WHEN
+        @next()
+        filter = @parseAssignment prefix
+      return {isFrom: yes, isAwait, val: first, target, filter}
+    @fail 'waitForIt in a loop header needs from', null, {code: 'MS4003', why: 'forEvery waitForIt x from source walks an async iterable; in and of walk plain arrays and objects, which need no waiting.', fix: 'write forEvery waitForIt item from stream, or drop waitForIt.'} if isAwait
     if @at T.IN
       @fail 'own can only be used with of', null, {code: 'MS1121', why: 'own keeps only the keys an object owns (forEvery own key, value of obj); arrays and iterables have no own keys to filter.', fix: 'remove own, or loop with of over an object.'} if own
       @next()
@@ -1920,6 +1957,8 @@ class Parser
     @next()
     head = @parseForHead isEvery, yes
     body = @parseConditionalBody()
+    if head.isFrom
+      return @rp new CS.ForFrom(head.isAwait, head.val, head.target, head.filter, body), t
     if head.isIn
       return @rp new CS.ForIn(head.val, head.key, head.target, head.step, head.filter, body), t
     @rp new CS.ForOf(head.own, head.key, head.val, head.target, head.filter, body), t

@@ -1,0 +1,12 @@
+yield-in-constructor.mamba:3:5  SyntaxError  yield inside a constructor
+
+  1 | blueprint A
+  2 |   constructor: ->
+> 3 |     yield 1
+    |     ^^^^^^^
+
+  A constructor builds an instance and returns it; a generator returns an iterator, so a constructor cannot be one.
+
+  Fix: move the yield into a method (items: -> yield x) and call that method on the instance.
+
+  See https://mambascript.org/docs/reference/errors#ms4001

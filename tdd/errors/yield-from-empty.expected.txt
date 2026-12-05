@@ -1,0 +1,11 @@
+yield-from-empty.mamba:2:13  SyntaxError  yield from needs an iterable
+
+  1 | g = ->
+> 2 |   yield from
+    |             ^
+
+  yield from hands control to another iterable (a generator, an array, a Map …) and yields each of its values in turn.
+
+  Fix: write yield from otherGenerator(), or plain yield value.
+
+  See https://mambascript.org/docs/reference/errors#ms4002

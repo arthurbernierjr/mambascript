@@ -56,7 +56,7 @@ expr = (s) ->
     consequent = expr (s.consequent ? helpers.undef())
     alternate = expr (s.alternate ? helpers.undef())
     new JS.ConditionalExpression s.test, consequent, alternate
-  else if s.instanceof JS.ForInStatement, JS.ForStatement, JS.WhileStatement
+  else if s.instanceof JS.ForInStatement, JS.ForOfStatement, JS.ForStatement, JS.WhileStatement
     accum = genSym 'accum'
     # TODO: remove accidental mutation like this in these helpers
     push = (x) -> stmt new JS.CallExpression (memberAccess accum, 'push'), [x]
@@ -123,6 +123,7 @@ isNode = (node) -> node? and typeof node.instanceof is 'function'
 containsAwaitShallow = (node) ->
   return no unless isNode node
   return yes if node.instanceof JS.AwaitExpression
+  return yes if (node.instanceof JS.ForOfStatement) and node.await
   return no if (node.instanceof JS.FunctionExpression, JS.FunctionDeclaration) and not node.generated
   any node.childNodes, (childName) ->
     child = node[childName]
@@ -143,6 +144,34 @@ iifeFunction = (callee) ->
 # generated IIFEs (comprehensions, switch/try used as values) that became async
 # are awaited so the enclosing function picks them up; a program that awaits at
 # the top level is wrapped in an async IIFE.
+# Does this JS subtree contain a YieldExpression, without descending into nested
+# (non-generated) functions?
+containsYieldShallow = (node) ->
+  return no unless isNode node
+  return yes if node.instanceof JS.YieldExpression
+  return no if (node.instanceof JS.FunctionExpression, JS.FunctionDeclaration) and not node.generated
+  any node.childNodes, (childName) ->
+    child = node[childName]
+    return no unless child?
+    if childName in node.listMembers then any child, containsYieldShallow
+    else containsYieldShallow child
+
+# Bottom-up pass, run before asyncify: any function whose own body yields becomes a
+# generator; a generated IIFE (comprehension, consider/attempt used as a value) that
+# yields is delegated to with `yield*`, which forwards its yields and keeps its value.
+generatorifyChildren = generateMutatingWalker -> generatorify this
+generatorify = (node) ->
+  return node unless isNode node
+  generatorifyChildren node
+  if node.instanceof JS.FunctionExpression, JS.FunctionDeclaration
+    node.generator = yes if containsYieldShallow node.body
+    node
+  else if (node.instanceof JS.CallExpression) and (fn = iifeFunction node.callee)? and fn.generated and fn.generator
+    y = new JS.YieldExpression node
+    y.delegate = yes
+    y
+  else node
+
 asyncifyChildren = generateMutatingWalker -> asyncify this
 asyncify = (node) ->
   return node unless isNode node
@@ -150,7 +179,7 @@ asyncify = (node) ->
   if node.instanceof JS.FunctionExpression, JS.FunctionDeclaration
     node.async = yes if containsAwaitShallow node.body
     node
-  else if (node.instanceof JS.CallExpression) and (fn = iifeFunction node.callee)? and fn.generated and fn.async
+  else if (node.instanceof JS.CallExpression) and (fn = iifeFunction node.callee)? and fn.generated and fn.async and not fn.generator
     new JS.AwaitExpression node
   else if (node.instanceof JS.Program) and containsAwaitShallow node
     wrapper = (new JS.FunctionExpression null, [], new JS.BlockStatement node.body).g()
@@ -190,7 +219,7 @@ declaredIdentifiersDeep = (node) ->
     when node.instanceof JS.VariableDeclarator then [node.id.name]
     when node.instanceof JS.FunctionDeclaration then [node.id.name]
     when (node.instanceof JS.AssignmentExpression) and node.operator is '=' and node.left.instanceof JS.Identifier then [node.left.name]
-    when (node.instanceof JS.ForInStatement) and node.left.instanceof JS.Identifier then [node.left.name]
+    when (node.instanceof JS.ForInStatement, JS.ForOfStatement) and node.left.instanceof JS.Identifier then [node.left.name]
     else []
   params = if node.instanceof JS.FunctionExpression, JS.FunctionDeclaration then concatMap node.params, collectIdentifiers else []
   union own, union params, concatMap node.childNodes, (childName) ->
@@ -210,7 +239,7 @@ builtinDeclarations = (block, inScope, options) ->
 declarationsNeeded = (node) ->
   return [] unless node?
   if (node.instanceof JS.AssignmentExpression) and node.operator is '=' and node.left.instanceof JS.Identifier then [node.left]
-  else if (node.instanceof JS.ForInStatement) and node.left.instanceof JS.Identifier then [node.left]
+  else if (node.instanceof JS.ForInStatement, JS.ForOfStatement) and node.left.instanceof JS.Identifier then [node.left]
   else []
 
 declarationsNeededRecursive = (node) ->
@@ -319,7 +348,7 @@ compileError = (node, headline, extra = {}) ->
 # `outer: forEvery row in grid` on its own line parses as an implicit object with one member whose
 # value is a loop. In statement position (its value unused) it is a labeled loop; as a value it stays
 # an object, exactly as CoffeeScript reads it.
-loopLike = (node) -> node?.instanceof CS.ForIn, CS.ForOf, CS.While
+loopLike = (node) -> node?.instanceof CS.ForIn, CS.ForOf, CS.ForFrom, CS.While
 labelOf = (node, ancestry) ->
   return null unless node.instanceof(CS.ObjectInitialiser) and node.members.length is 1
   m = node.members[0]
@@ -1358,6 +1387,39 @@ class exports.Compiler
     [CS.LogicalNotOp, ({expression: e}) -> new JS.UnaryExpression '!', expr e]
     [CS.BitNotOp, ({expression: e}) -> new JS.UnaryExpression '~', expr e]
     [CS.TypeofOp, ({expression: e}) -> new JS.UnaryExpression 'typeof', expr e]
+    [CS.Yield, ({expression: e, ancestry}) ->
+      # yield: the enclosing function becomes a generator; constructors and class bodies cannot yield
+      enclosing = null
+      for node, i in ancestry
+        if node.instanceof CS.Function, CS.BoundFunction
+          if ancestry[i + 1]?.instanceof CS.Constructor
+            compileError this, 'yield inside a constructor', {code: 'MS4001', why: 'A constructor builds an instance and returns it; a generator returns an iterator, so a constructor cannot be one.', fix: 'move the yield into a method (items: -> yield x) and call that method on the instance.'}
+          enclosing = node
+          break
+        if node.instanceof CS.Class
+          compileError this, 'yield directly in a blueprint body', {code: 'MS4001', why: 'A blueprint body runs once when the blueprint is defined; yield belongs in a method, which runs when it is called.', fix: 'put the yield inside a method of the blueprint.'}
+      unless enclosing?
+        compileError this, 'yield outside a function', {code: 'MS4001', why: 'yield pauses a generator, so it can only appear inside a function (-> or =>); this yield is at the top level of the program.', fix: 'put it in a function, which becomes a generator:\n  numbers = ->\n    yield 1'}
+      y = new JS.YieldExpression (if e? then expr e else null)
+      y.delegate = @isDelegate
+      y
+    ]
+    [CS.ForFrom, ({valAssignee, target, filter, body}) ->
+      target = expr target
+      filter = expr filter
+      block = forceBlock body
+      block.body.push stmt helpers.undef() unless block.body.length
+      if @filter?
+        block.body.unshift stmt new JS.IfStatement (new JS.UnaryExpression '!', filter), new JS.ContinueStatement
+      if valAssignee.instanceof JS.Identifier
+        left = valAssignee
+      else
+        left = genSym 'item'
+        block.body.unshift stmt assignment valAssignee, left
+      loop_ = new JS.ForOfStatement left, target, block
+      loop_.await = @isAwait
+      loop_
+    ]
     [CS.AwaitOp, ({expression: e, ancestry}) ->
       # waitForIt: find the enclosing function; constructors and class bodies may not await
       for node, i in ancestry
@@ -1510,7 +1572,7 @@ class exports.Compiler
       rules = @rules
       inScope = options.inScope ? []
       jsAST = walk.call ast, (-> (rules[@className] ? defaultRule).apply this, arguments), inScope, [], options
-      jsAST = asyncify jsAST
+      jsAST = asyncify generatorify jsAST
       generateSymbols jsAST,
         declaredSymbols: inScope
         usedSymbols: union jsReserved[..], collectIdentifiers jsAST

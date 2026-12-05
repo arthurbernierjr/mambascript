@@ -33,6 +33,17 @@
   `scripts/perf-gate.js` enforces the speed-up in CI; a nightly workflow fuzzes.
 - Known deviations are listed in `tdd/parser/parity-exceptions.txt`;
   pre-existing compiler bugs found along the way are in `todos.md`.
+- **Generators** (2026-12-05): a function that contains `yield` is a generator (`function*`); `yield`
+  receives the value passed to `next`, `yield from` delegates and returns the inner value, the last
+  expression is the final value. `for x from iterable` / `forEvery x from …` walk any iterable
+  (generators, strings, Maps, Sets), also as comprehensions and with `when`. A function with both
+  `waitForIt` and `yield` is an async generator and `forEvery waitForIt x from source` walks an async
+  iterable (`for await`). Bound generators (`=>` with `yield`) keep `@`. A loop in tail position of a
+  generator collects through `yield*`; end the generator with `return` when the values are not wanted.
+  Errors: `yield` outside a function / in a constructor / in a blueprint body (MS4001), `yield from`
+  without an iterable (MS4002), a `from` loop with two variables, `own`, `by` or `waitForIt` without
+  `from` (MS4003). Both parsers; `examples/generators.mamba`; `tdd/lang/generators.spec.mamba`; a
+  generators smoke test in the build.
 - **Labeled loops** (2026-12-05): `rows: forEvery row, r in grid` on its own line labels the loop, and
   `bail rows` / `keepGoing rows` leave or advance it from inside a nested loop (compiled to a
   JavaScript label). The line keeps its usual reading as an implicit object with one member; in
