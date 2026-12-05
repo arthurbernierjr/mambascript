@@ -59,6 +59,9 @@ describe.each(parsers) 'operators (%s)', (parser) ->
     it 'the usual operators and **', ->
       expect(evaluate "[7 % 3, 2 ** 10, -7 % 3, 10 / 4, 3 * -2]", parser).toEqual [1, 1024, -1, 2.5, -6]
 
+    it 'there is no // integer division: it is rejected with a hint', ->
+      rejects "x = 7 // 2", parser, /not an operator/
+
     it 'bitwise operators', ->
       expect(evaluate "[10 & 3, 10 | 3, 10 ^ 3, 10 << 3, 10 >> 3, -10 >>> 28, ~5]", parser).toEqual [2, 11, 9, 80, 1, 15, -6]
 

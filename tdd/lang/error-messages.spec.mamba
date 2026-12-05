@@ -65,6 +65,7 @@ CASES = [
   {src: 'x = 1\n### open', code: 'MS1014', headline: /unclosed block comment/, at: '2:1', fixed: 'x = 1\n### closed ###'}
   {src: 'x = `1 + ', code: 'MS1015', headline: /unclosed JavaScript literal/, at: '1:5', fixed: 'x = `1 + 1`'}
   {src: 'x = 1 \\ 2', code: 'MS1024', headline: /backslash is only allowed at the end of a line/, at: '1:7', fixed: 'x = 1 + \\\n2'}
+  {src: 'x = 7 // 2', code: 'MS1025', headline: /not an operator, and an empty regular expression/, at: '1:7', fixed: 'x = Math.floor 7 / 2'}
   {src: 'x = 1 § 2', code: 'MS1001', headline: /unexpected character '§'/, at: '1:7', fixed: 'x = 1 + 2'}
   {src: 'x = 12abc', code: 'MS1002', headline: /'12abc' is not a valid number/, at: '1:5', fixed: 'x = 12'}
   {src: 'x = 0x', code: 'MS1002', headline: /'0x' is not a valid number/, at: '1:5', fixed: 'x = 0x1F'}

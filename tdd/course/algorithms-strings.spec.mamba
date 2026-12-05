@@ -121,8 +121,7 @@ describe 'course: algorithms/strings', ->
         key = [w...].sort().join ''
         groups.set key, [] unless groups.has key
         groups.get(key).push w
-      # differs from JavaScript: `[iter...]` compiles to `[].slice.call(iter)`, which copies array-likes (strings,
-      # arguments) but not iterators; Map values are an iterator, so collect them with Array.from.
+      # `[groups.values()...]` would do the same (spreads walk iterators through Array.from); written out here as the source does
       Array.from groups.values()
     expect(groupAnagrams ['eat', 'tea', 'tan', 'ate', 'nat', 'bat']).toEqual [['eat', 'tea', 'ate'], ['tan', 'nat'], ['bat']]
     expect(groupAnagrams ['']).toEqual [['']]

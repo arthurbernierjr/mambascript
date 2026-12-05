@@ -22,8 +22,7 @@ describe 'course: javascript/map-set', ->
 
   it '2. Iterating / converting', ->
     counts = new Map [['a', 3], ['b', 1]]                       # the map section 1 left behind
-    # differs from JavaScript: `[counts...]` compiles to [].slice.call(counts), which does not walk
-    # iterators; Array.from is the spread for Maps, Sets and their key/value iterators.
+    # `[counts.keys()...]` spreads the same way (Array.from under the hood); Array.from is written out as the source does
     expect(Array.from counts.keys()).toEqual ['a', 'b']
     expect(Array.from counts.values()).toEqual [3, 1]
     expect(Array.from counts).toEqual [['a', 3], ['b', 1]]      # same as Array.from counts.entries()

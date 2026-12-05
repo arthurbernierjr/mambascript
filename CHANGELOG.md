@@ -55,6 +55,10 @@
   what to do; Decision's tag table no longer carries newlines in `button`, `em`, `hgroup`, `object`,
   `section`, `tfoot`, `param` (the element lists span lines); the type walker no longer crashes on a
   typed function assigned to a member of an imported constructor's instance.
+- **`//` is rejected with a hint** (2026-12-05): `7 // 2` used to compile to an empty regular
+  expression applied as a call (`7(/(?:)/(2))`); both parsers now report MS1025 "// is not an
+  operator, and an empty regular expression is not allowed" with the `Math.floor(a / b)` fix. The type
+  checker no longer crashes on `make(f x).prop`.
 - **REPL** (2026-12-05): Ctrl-V multiline mode works again (it threw `initialPrompt is not defined`;
   the prompt text is read with `getPrompt()` as today's Node exposes it) and `.history` is a real REPL
   command (it was registered under a key Node no longer reads). The legacy REPL tests only passed

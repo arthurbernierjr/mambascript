@@ -88,6 +88,10 @@ describe.each(parsers) 'types (%s)', (parser) ->
       fails "x :: Int = 1\nx :: String = 'a'", parser, /x/
       passes "x :: Int = 1\nx = 2", parser
 
+  describe 'odd shapes the checker must survive', ->
+    it 'make of a parenthesised call expression (the PEG fallback rejects the form)', ->
+      passes "blueprint Dog\n  constructor: (@n) ->\n  describe: -> @n\nd = make(Dog 'x', 4)\nd.describe()", parser if parser is 'fast'
+
   describe 'modes', ->
     it 'warn mode reports and continues; off mode skips the checker', ->
       {error, warnings} = check "x :: Int = 'a'", parser, 'warn'
