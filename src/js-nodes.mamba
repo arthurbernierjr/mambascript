@@ -53,6 +53,7 @@ nodeData = [
   ['EmptyStatement'       , yes, []]
   ['ExpressionStatement'  , yes, ['expression']]
   ['ForInStatement'       , yes, ['left', 'right', 'body']]
+  ['ForOfStatement'       , yes, ['left', 'right', 'body']]
   ['ForStatement'         , yes, ['init', 'test', 'update', 'body']]
   ['FunctionDeclaration'  , yes, ['id', 'params', 'body']]
   ['FunctionExpression'   , no , ['id', 'params', 'body']]
@@ -76,6 +77,7 @@ nodeData = [
   ['ThrowStatement'       , yes, ['argument']]
   ['TryStatement'         , yes, ['block', 'handlers', 'finalizer']]
   ['UnaryExpression'      , no , ['operator', 'argument']]
+  ['YieldExpression'      , no , ['argument']]
   ['UpdateExpression'     , no , ['operator', 'prefix', 'argument']]
   ['VariableDeclaration'  , yes, ['kind', 'declarations']]
   ['VariableDeclarator'   , yes, ['id', 'init']]
@@ -90,7 +92,7 @@ for [node, isStatement, params] in nodeData
 
 
 {
-  Program, BlockStatement, Literal, BigIntLiteral, Identifier, FunctionExpression,
+  Program, BlockStatement, Literal, BigIntLiteral, Identifier, YieldExpression, ForOfStatement, FunctionExpression,
   CallExpression, SequenceExpression, ArrayExpression, BinaryExpression,
   UnaryExpression, NewExpression, VariableDeclaration, ObjectExpression,
   MemberExpression, UpdateExpression, AssignmentExpression, LogicalExpression,
@@ -119,8 +121,10 @@ handlePrimitives MemberExpression, ['computed']
 handlePrimitives UnaryExpression, ['operator']
 handlePrimitives UpdateExpression, ['operator', 'prefix']
 handlePrimitives VariableDeclaration, ['kind']
-handlePrimitives FunctionDeclaration, ['async']
-handlePrimitives FunctionExpression, ['async']
+handlePrimitives FunctionDeclaration, ['async', 'generator']
+handlePrimitives FunctionExpression, ['async', 'generator']
+handlePrimitives YieldExpression, ['delegate']
+handlePrimitives ForOfStatement, ['await']
 
 ## Nodes that contain list properties
 

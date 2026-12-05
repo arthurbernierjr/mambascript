@@ -1,0 +1,12 @@
+yield-top-level.mamba:1:1  SyntaxError  yield outside a function
+
+> 1 | yield 1
+    | ^^^^^^^
+
+  yield pauses a generator, so it can only appear inside a function (-> or =>); this yield is at the top level of the program.
+
+  Fix: put it in a function, which becomes a generator:
+         numbers = ->
+           yield 1
+
+  See https://mambascript.org/docs/reference/errors#ms4001

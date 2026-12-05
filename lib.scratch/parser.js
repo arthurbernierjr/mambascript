@@ -587,11 +587,14 @@ module.exports = (function(){
         
         var r0;
         
-        r0 = parse_expressionworthy();
+        r0 = parse_yield();
         if (r0 === null) {
-          r0 = parse_vardef();
+          r0 = parse_expressionworthy();
           if (r0 === null) {
-            r0 = parse_assignmentExpression();
+            r0 = parse_vardef();
+            if (r0 === null) {
+              r0 = parse_assignmentExpression();
+            }
           }
         }
         
@@ -612,9 +615,108 @@ module.exports = (function(){
         
         var r0;
         
-        r0 = parse_expressionworthy();
+        r0 = parse_yield();
         if (r0 === null) {
-          r0 = parse_assignmentExpressionNoImplicitObjectCall();
+          r0 = parse_expressionworthy();
+          if (r0 === null) {
+            r0 = parse_assignmentExpressionNoImplicitObjectCall();
+          }
+        }
+        
+        cache[cacheKey] = {
+          nextPos: pos,
+          result:  r0
+        };
+        return r0;
+      }
+      
+      function parse_yield() {
+        var cacheKey = "yield@" + pos;
+        var cachedResult = cache[cacheKey];
+        if (cachedResult) {
+          pos = cachedResult.nextPos;
+          return cachedResult.result;
+        }
+        
+        var r0, r1, r2, r3, r4, r5, r6, r7;
+        
+        r1 = pos;
+        r2 = pos;
+        r3 = parse_YIELD();
+        if (r3 !== null) {
+          r4 = parse__();
+          if (r4 !== null) {
+            r5 = parse_FROM();
+            if (r5 !== null) {
+              r6 = parse__();
+              if (r6 !== null) {
+                r7 = parse_secondaryExpression();
+                if (r7 !== null) {
+                  r0 = [r3, r4, r5, r6, r7];
+                } else {
+                  r0 = null;
+                  pos = r2;
+                }
+              } else {
+                r0 = null;
+                pos = r2;
+              }
+            } else {
+              r0 = null;
+              pos = r2;
+            }
+          } else {
+            r0 = null;
+            pos = r2;
+          }
+        } else {
+          r0 = null;
+          pos = r2;
+        }
+        if (r0 !== null) {
+          reportedPos = r1;
+          r0 = (function(e) { return rp(new CS.Yield(true, e)); })(r7);
+        }
+        if (r0 === null) {
+          pos = r1;
+        }
+        if (r0 === null) {
+          r1 = pos;
+          r2 = pos;
+          r3 = parse_YIELD();
+          if (r3 !== null) {
+            r5 = pos;
+            r6 = parse___();
+            if (r6 !== null) {
+              r7 = parse_secondaryExpression();
+              if (r7 !== null) {
+                r4 = [r6, r7];
+              } else {
+                r4 = null;
+                pos = r5;
+              }
+            } else {
+              r4 = null;
+              pos = r5;
+            }
+            r4 = r4 !== null ? r4 : "";
+            if (r4 !== null) {
+              r0 = [r3, r4];
+            } else {
+              r0 = null;
+              pos = r2;
+            }
+          } else {
+            r0 = null;
+            pos = r2;
+          }
+          if (r0 !== null) {
+            reportedPos = r1;
+            r0 = (function(e) { return rp(new CS.Yield(false, e ? e[1] : null)); })(r4);
+          }
+          if (r0 === null) {
+            pos = r1;
+          }
         }
         
         cache[cacheKey] = {
@@ -644,21 +746,27 @@ module.exports = (function(){
               if (r0 === null) {
                 r0 = parse_try();
                 if (r0 === null) {
-                  r0 = parse_forOf();
+                  r0 = parse_forFrom();
                   if (r0 === null) {
-                    r0 = parse_forIn();
+                    r0 = parse_forOf();
                     if (r0 === null) {
-                      r0 = parse_switch();
+                      r0 = parse_forIn();
                       if (r0 === null) {
-                        r0 = parse_implicitObjectLiteral();
+                        r0 = parse_switch();
                         if (r0 === null) {
-                          r0 = parse_class();
+                          r0 = parse_implicitObjectLiteral();
                           if (r0 === null) {
-                            r0 = parse_blueprint();
+                            r0 = parse_class();
                             if (r0 === null) {
-                              r0 = parse_forEveryIn();
+                              r0 = parse_blueprint();
                               if (r0 === null) {
-                                r0 = parse_forEveryOf();
+                                r0 = parse_forEveryFrom();
+                                if (r0 === null) {
+                                  r0 = parse_forEveryIn();
+                                  if (r0 === null) {
+                                    r0 = parse_forEveryOf();
+                                  }
+                                }
                               }
                             }
                           }
@@ -841,6 +949,8 @@ module.exports = (function(){
                     return rp(new CS.ForIn(postfix.val, postfix.key, postfix.list, postfix.step, postfix.filter, expr));
                   case 'for-of':
                     return rp(new CS.ForOf(postfix.own, postfix.key, postfix.val, postfix.obj, postfix.filter, expr));
+                  case 'for-from':
+                    return rp(new CS.ForFrom(postfix.isAwait, postfix.val, postfix.list, postfix.filter, expr));
                 }
               }, expr, postfixes)
             })(r3, r4);
@@ -900,161 +1010,68 @@ module.exports = (function(){
         if (r0 === null) {
           r1 = pos;
           r2 = pos;
-          r3 = parse_WHILE();
+          r3 = parse_FOR();
           if (r3 === null) {
-            r3 = parse_UNTIL();
+            r3 = parse_FOREVERY();
           }
           if (r3 !== null) {
             r4 = parse__();
             if (r4 !== null) {
-              r5 = parse_assignmentExpression();
-              if (r5 !== null) {
-                r0 = [r3, r4, r5];
-              } else {
-                r0 = null;
-                pos = r2;
-              }
-            } else {
-              r0 = null;
-              pos = r2;
-            }
-          } else {
-            r0 = null;
-            pos = r2;
-          }
-          if (r0 !== null) {
-            reportedPos = r1;
-            r0 = (function(kw, e) { return {type: kw, cond: e}; })(r3, r5);
-          }
-          if (r0 === null) {
-            pos = r1;
-          }
-          if (r0 === null) {
-            r1 = pos;
-            r2 = pos;
-            r3 = parse_FOR();
-            if (r3 !== null) {
-              r4 = parse__();
-              if (r4 !== null) {
-                r6 = pos;
-                r7 = parse_Assignable();
-                if (r7 !== null) {
-                  r8 = parse__();
-                  if (r8 !== null) {
-                    r10 = pos;
-                    if (input.charCodeAt(pos) === 44) {
-                      r11 = ",";
-                      pos++;
-                    } else {
-                      r11 = null;
-                      if (reportFailures === 0) {
-                        matchFailed("\",\"");
-                      }
-                    }
-                    if (r11 !== null) {
-                      r12 = parse__();
-                      if (r12 !== null) {
-                        r13 = parse_Assignable();
-                        if (r13 !== null) {
-                          r14 = parse__();
-                          if (r14 !== null) {
-                            r9 = [r11, r12, r13, r14];
-                          } else {
-                            r9 = null;
-                            pos = r10;
-                          }
-                        } else {
-                          r9 = null;
-                          pos = r10;
-                        }
-                      } else {
-                        r9 = null;
-                        pos = r10;
-                      }
-                    } else {
-                      r9 = null;
-                      pos = r10;
-                    }
-                    r9 = r9 !== null ? r9 : "";
-                    if (r9 !== null) {
-                      r5 = [r7, r8, r9];
-                    } else {
-                      r5 = null;
-                      pos = r6;
-                    }
-                  } else {
-                    r5 = null;
-                    pos = r6;
-                  }
+              r6 = pos;
+              r7 = parse_WAITFORIT();
+              if (r7 !== null) {
+                r8 = parse__();
+                if (r8 !== null) {
+                  r5 = [r7, r8];
                 } else {
                   r5 = null;
                   pos = r6;
                 }
-                r5 = r5 !== null ? r5 : "";
-                if (r5 !== null) {
-                  r6 = parse_IN();
-                  if (r6 !== null) {
-                    r7 = parse__();
-                    if (r7 !== null) {
-                      r8 = parse_assignmentExpression();
-                      if (r8 !== null) {
-                        r10 = pos;
-                        r11 = parse__();
-                        if (r11 !== null) {
-                          r12 = parse_BY();
-                          if (r12 !== null) {
-                            r13 = parse__();
-                            if (r13 !== null) {
-                              r14 = parse_assignmentExpression();
-                              if (r14 !== null) {
-                                r9 = [r11, r12, r13, r14];
-                              } else {
-                                r9 = null;
-                                pos = r10;
-                              }
-                            } else {
-                              r9 = null;
-                              pos = r10;
-                            }
-                          } else {
-                            r9 = null;
-                            pos = r10;
-                          }
-                        } else {
-                          r9 = null;
-                          pos = r10;
-                        }
-                        r9 = r9 !== null ? r9 : "";
-                        if (r9 !== null) {
-                          r11 = pos;
-                          r12 = parse__();
-                          if (r12 !== null) {
-                            r13 = parse_WHEN();
-                            if (r13 !== null) {
-                              r14 = parse__();
-                              if (r14 !== null) {
-                                r15 = parse_assignmentExpression();
-                                if (r15 !== null) {
-                                  r10 = [r12, r13, r14, r15];
+              } else {
+                r5 = null;
+                pos = r6;
+              }
+              r5 = r5 !== null ? r5 : "";
+              if (r5 !== null) {
+                r6 = parse_Assignable();
+                if (r6 !== null) {
+                  r7 = parse__();
+                  if (r7 !== null) {
+                    r8 = parse_FROM();
+                    if (r8 !== null) {
+                      r9 = parse__();
+                      if (r9 !== null) {
+                        r10 = parse_assignmentExpression();
+                        if (r10 !== null) {
+                          r12 = pos;
+                          r13 = parse__();
+                          if (r13 !== null) {
+                            r14 = parse_WHEN();
+                            if (r14 !== null) {
+                              r15 = parse__();
+                              if (r15 !== null) {
+                                r16 = parse_assignmentExpression();
+                                if (r16 !== null) {
+                                  r11 = [r13, r14, r15, r16];
                                 } else {
-                                  r10 = null;
-                                  pos = r11;
+                                  r11 = null;
+                                  pos = r12;
                                 }
                               } else {
-                                r10 = null;
-                                pos = r11;
+                                r11 = null;
+                                pos = r12;
                               }
                             } else {
-                              r10 = null;
-                              pos = r11;
+                              r11 = null;
+                              pos = r12;
                             }
                           } else {
-                            r10 = null;
-                            pos = r11;
+                            r11 = null;
+                            pos = r12;
                           }
-                          r10 = r10 !== null ? r10 : "";
-                          if (r10 !== null) {
-                            r0 = [r3, r4, r5, r6, r7, r8, r9, r10];
+                          r11 = r11 !== null ? r11 : "";
+                          if (r11 !== null) {
+                            r0 = [r3, r4, r5, r6, r7, r8, r9, r10, r11];
                           } else {
                             r0 = null;
                             pos = r2;
@@ -1087,18 +1104,47 @@ module.exports = (function(){
               r0 = null;
               pos = r2;
             }
+          } else {
+            r0 = null;
+            pos = r2;
+          }
+          if (r0 !== null) {
+            reportedPos = r1;
+            r0 = (function(kw, aw, val, list, maybeFilter) {
+                  return 0, { type: 'for-from', isAwait: !!aw, val: val, list: list, filter: maybeFilter ? maybeFilter[3] : null };
+                })(r3, r5, r6, r10, r11);
+          }
+          if (r0 === null) {
+            pos = r1;
+          }
+          if (r0 === null) {
+            r1 = pos;
+            r2 = pos;
+            r3 = parse_WHILE();
+            if (r3 === null) {
+              r3 = parse_UNTIL();
+            }
+            if (r3 !== null) {
+              r4 = parse__();
+              if (r4 !== null) {
+                r5 = parse_assignmentExpression();
+                if (r5 !== null) {
+                  r0 = [r3, r4, r5];
+                } else {
+                  r0 = null;
+                  pos = r2;
+                }
+              } else {
+                r0 = null;
+                pos = r2;
+              }
+            } else {
+              r0 = null;
+              pos = r2;
+            }
             if (r0 !== null) {
               reportedPos = r1;
-              r0 = (function(maybeVal, list, maybeStep, maybeFilter) {
-                    var val = maybeVal ? maybeVal[0] : null,
-                        key = maybeVal && maybeVal[2] ? maybeVal[2][2] : null,
-                        step = maybeStep ? maybeStep[3] : new CS.Int(1).r('1').g(),
-                        filter = maybeFilter ? maybeFilter[3] : null;
-                    return 0,
-                      { type: 'for-in'
-                      , val: val, key: key, list: list, step: step, filter: filter
-                      };
-                  })(r5, r8, r9, r10);
+              r0 = (function(kw, e) { return {type: kw, cond: e}; })(r3, r5);
             }
             if (r0 === null) {
               pos = r1;
@@ -1111,11 +1157,51 @@ module.exports = (function(){
                 r4 = parse__();
                 if (r4 !== null) {
                   r6 = pos;
-                  r7 = parse_OWN();
+                  r7 = parse_Assignable();
                   if (r7 !== null) {
                     r8 = parse__();
                     if (r8 !== null) {
-                      r5 = [r7, r8];
+                      r10 = pos;
+                      if (input.charCodeAt(pos) === 44) {
+                        r11 = ",";
+                        pos++;
+                      } else {
+                        r11 = null;
+                        if (reportFailures === 0) {
+                          matchFailed("\",\"");
+                        }
+                      }
+                      if (r11 !== null) {
+                        r12 = parse__();
+                        if (r12 !== null) {
+                          r13 = parse_Assignable();
+                          if (r13 !== null) {
+                            r14 = parse__();
+                            if (r14 !== null) {
+                              r9 = [r11, r12, r13, r14];
+                            } else {
+                              r9 = null;
+                              pos = r10;
+                            }
+                          } else {
+                            r9 = null;
+                            pos = r10;
+                          }
+                        } else {
+                          r9 = null;
+                          pos = r10;
+                        }
+                      } else {
+                        r9 = null;
+                        pos = r10;
+                      }
+                      r9 = r9 !== null ? r9 : "";
+                      if (r9 !== null) {
+                        r5 = [r7, r8, r9];
+                      } else {
+                        r5 = null;
+                        pos = r6;
+                      }
                     } else {
                       r5 = null;
                       pos = r6;
@@ -1126,28 +1212,166 @@ module.exports = (function(){
                   }
                   r5 = r5 !== null ? r5 : "";
                   if (r5 !== null) {
-                    r6 = parse_Assignable();
+                    r6 = parse_IN();
                     if (r6 !== null) {
                       r7 = parse__();
                       if (r7 !== null) {
-                        r9 = pos;
-                        if (input.charCodeAt(pos) === 44) {
-                          r10 = ",";
-                          pos++;
-                        } else {
-                          r10 = null;
-                          if (reportFailures === 0) {
-                            matchFailed("\",\"");
-                          }
-                        }
-                        if (r10 !== null) {
+                        r8 = parse_assignmentExpression();
+                        if (r8 !== null) {
+                          r10 = pos;
                           r11 = parse__();
                           if (r11 !== null) {
-                            r12 = parse_Assignable();
+                            r12 = parse_BY();
                             if (r12 !== null) {
                               r13 = parse__();
                               if (r13 !== null) {
-                                r8 = [r10, r11, r12, r13];
+                                r14 = parse_assignmentExpression();
+                                if (r14 !== null) {
+                                  r9 = [r11, r12, r13, r14];
+                                } else {
+                                  r9 = null;
+                                  pos = r10;
+                                }
+                              } else {
+                                r9 = null;
+                                pos = r10;
+                              }
+                            } else {
+                              r9 = null;
+                              pos = r10;
+                            }
+                          } else {
+                            r9 = null;
+                            pos = r10;
+                          }
+                          r9 = r9 !== null ? r9 : "";
+                          if (r9 !== null) {
+                            r11 = pos;
+                            r12 = parse__();
+                            if (r12 !== null) {
+                              r13 = parse_WHEN();
+                              if (r13 !== null) {
+                                r14 = parse__();
+                                if (r14 !== null) {
+                                  r15 = parse_assignmentExpression();
+                                  if (r15 !== null) {
+                                    r10 = [r12, r13, r14, r15];
+                                  } else {
+                                    r10 = null;
+                                    pos = r11;
+                                  }
+                                } else {
+                                  r10 = null;
+                                  pos = r11;
+                                }
+                              } else {
+                                r10 = null;
+                                pos = r11;
+                              }
+                            } else {
+                              r10 = null;
+                              pos = r11;
+                            }
+                            r10 = r10 !== null ? r10 : "";
+                            if (r10 !== null) {
+                              r0 = [r3, r4, r5, r6, r7, r8, r9, r10];
+                            } else {
+                              r0 = null;
+                              pos = r2;
+                            }
+                          } else {
+                            r0 = null;
+                            pos = r2;
+                          }
+                        } else {
+                          r0 = null;
+                          pos = r2;
+                        }
+                      } else {
+                        r0 = null;
+                        pos = r2;
+                      }
+                    } else {
+                      r0 = null;
+                      pos = r2;
+                    }
+                  } else {
+                    r0 = null;
+                    pos = r2;
+                  }
+                } else {
+                  r0 = null;
+                  pos = r2;
+                }
+              } else {
+                r0 = null;
+                pos = r2;
+              }
+              if (r0 !== null) {
+                reportedPos = r1;
+                r0 = (function(maybeVal, list, maybeStep, maybeFilter) {
+                      var val = maybeVal ? maybeVal[0] : null,
+                          key = maybeVal && maybeVal[2] ? maybeVal[2][2] : null,
+                          step = maybeStep ? maybeStep[3] : new CS.Int(1).r('1').g(),
+                          filter = maybeFilter ? maybeFilter[3] : null;
+                      return 0,
+                        { type: 'for-in'
+                        , val: val, key: key, list: list, step: step, filter: filter
+                        };
+                    })(r5, r8, r9, r10);
+              }
+              if (r0 === null) {
+                pos = r1;
+              }
+              if (r0 === null) {
+                r1 = pos;
+                r2 = pos;
+                r3 = parse_FOR();
+                if (r3 !== null) {
+                  r4 = parse__();
+                  if (r4 !== null) {
+                    r6 = pos;
+                    r7 = parse_OWN();
+                    if (r7 !== null) {
+                      r8 = parse__();
+                      if (r8 !== null) {
+                        r5 = [r7, r8];
+                      } else {
+                        r5 = null;
+                        pos = r6;
+                      }
+                    } else {
+                      r5 = null;
+                      pos = r6;
+                    }
+                    r5 = r5 !== null ? r5 : "";
+                    if (r5 !== null) {
+                      r6 = parse_Assignable();
+                      if (r6 !== null) {
+                        r7 = parse__();
+                        if (r7 !== null) {
+                          r9 = pos;
+                          if (input.charCodeAt(pos) === 44) {
+                            r10 = ",";
+                            pos++;
+                          } else {
+                            r10 = null;
+                            if (reportFailures === 0) {
+                              matchFailed("\",\"");
+                            }
+                          }
+                          if (r10 !== null) {
+                            r11 = parse__();
+                            if (r11 !== null) {
+                              r12 = parse_Assignable();
+                              if (r12 !== null) {
+                                r13 = parse__();
+                                if (r13 !== null) {
+                                  r8 = [r10, r11, r12, r13];
+                                } else {
+                                  r8 = null;
+                                  pos = r9;
+                                }
                               } else {
                                 r8 = null;
                                 pos = r9;
@@ -1160,28 +1384,28 @@ module.exports = (function(){
                             r8 = null;
                             pos = r9;
                           }
-                        } else {
-                          r8 = null;
-                          pos = r9;
-                        }
-                        r8 = r8 !== null ? r8 : "";
-                        if (r8 !== null) {
-                          r9 = parse_OF();
-                          if (r9 !== null) {
-                            r10 = parse__();
-                            if (r10 !== null) {
-                              r11 = parse_assignmentExpression();
-                              if (r11 !== null) {
-                                r13 = pos;
-                                r14 = parse__();
-                                if (r14 !== null) {
-                                  r15 = parse_WHEN();
-                                  if (r15 !== null) {
-                                    r16 = parse__();
-                                    if (r16 !== null) {
-                                      r17 = parse_assignmentExpression();
-                                      if (r17 !== null) {
-                                        r12 = [r14, r15, r16, r17];
+                          r8 = r8 !== null ? r8 : "";
+                          if (r8 !== null) {
+                            r9 = parse_OF();
+                            if (r9 !== null) {
+                              r10 = parse__();
+                              if (r10 !== null) {
+                                r11 = parse_assignmentExpression();
+                                if (r11 !== null) {
+                                  r13 = pos;
+                                  r14 = parse__();
+                                  if (r14 !== null) {
+                                    r15 = parse_WHEN();
+                                    if (r15 !== null) {
+                                      r16 = parse__();
+                                      if (r16 !== null) {
+                                        r17 = parse_assignmentExpression();
+                                        if (r17 !== null) {
+                                          r12 = [r14, r15, r16, r17];
+                                        } else {
+                                          r12 = null;
+                                          pos = r13;
+                                        }
                                       } else {
                                         r12 = null;
                                         pos = r13;
@@ -1194,13 +1418,13 @@ module.exports = (function(){
                                     r12 = null;
                                     pos = r13;
                                   }
-                                } else {
-                                  r12 = null;
-                                  pos = r13;
-                                }
-                                r12 = r12 !== null ? r12 : "";
-                                if (r12 !== null) {
-                                  r0 = [r3, r4, r5, r6, r7, r8, r9, r10, r11, r12];
+                                  r12 = r12 !== null ? r12 : "";
+                                  if (r12 !== null) {
+                                    r0 = [r3, r4, r5, r6, r7, r8, r9, r10, r11, r12];
+                                  } else {
+                                    r0 = null;
+                                    pos = r2;
+                                  }
                                 } else {
                                   r0 = null;
                                   pos = r2;
@@ -1237,108 +1461,51 @@ module.exports = (function(){
                   r0 = null;
                   pos = r2;
                 }
-              } else {
-                r0 = null;
-                pos = r2;
-              }
-              if (r0 !== null) {
-                reportedPos = r1;
-                r0 = (function(maybeOwn, key, maybeVal, obj, maybeFilter) {
-                      var own = !!maybeOwn,
-                          val = maybeVal ? maybeVal[2] : null,
-                          filter = maybeFilter ? maybeFilter[3] : null;
-                      return 0,
-                        { type: 'for-of'
-                        , own: own, key: key, val: val, obj: obj, filter: filter
-                        };
-                    })(r5, r6, r8, r11, r12);
-              }
-              if (r0 === null) {
-                pos = r1;
-              }
-              if (r0 === null) {
-                r1 = pos;
-                r2 = pos;
-                r3 = parse_FOREVERY();
-                if (r3 !== null) {
-                  r4 = parse__();
-                  if (r4 !== null) {
-                    r6 = pos;
-                    r7 = parse_Assignable();
-                    if (r7 !== null) {
-                      r8 = parse__();
-                      if (r8 !== null) {
-                        r10 = pos;
-                        if (input.charCodeAt(pos) === 44) {
-                          r11 = ",";
-                          pos++;
-                        } else {
-                          r11 = null;
-                          if (reportFailures === 0) {
-                            matchFailed("\",\"");
-                          }
-                        }
-                        if (r11 !== null) {
-                          r12 = parse__();
-                          if (r12 !== null) {
-                            r13 = parse_Assignable();
-                            if (r13 !== null) {
-                              r14 = parse__();
-                              if (r14 !== null) {
-                                r9 = [r11, r12, r13, r14];
-                              } else {
-                                r9 = null;
-                                pos = r10;
-                              }
-                            } else {
-                              r9 = null;
-                              pos = r10;
-                            }
+                if (r0 !== null) {
+                  reportedPos = r1;
+                  r0 = (function(maybeOwn, key, maybeVal, obj, maybeFilter) {
+                        var own = !!maybeOwn,
+                            val = maybeVal ? maybeVal[2] : null,
+                            filter = maybeFilter ? maybeFilter[3] : null;
+                        return 0,
+                          { type: 'for-of'
+                          , own: own, key: key, val: val, obj: obj, filter: filter
+                          };
+                      })(r5, r6, r8, r11, r12);
+                }
+                if (r0 === null) {
+                  pos = r1;
+                }
+                if (r0 === null) {
+                  r1 = pos;
+                  r2 = pos;
+                  r3 = parse_FOREVERY();
+                  if (r3 !== null) {
+                    r4 = parse__();
+                    if (r4 !== null) {
+                      r6 = pos;
+                      r7 = parse_Assignable();
+                      if (r7 !== null) {
+                        r8 = parse__();
+                        if (r8 !== null) {
+                          r10 = pos;
+                          if (input.charCodeAt(pos) === 44) {
+                            r11 = ",";
+                            pos++;
                           } else {
-                            r9 = null;
-                            pos = r10;
+                            r11 = null;
+                            if (reportFailures === 0) {
+                              matchFailed("\",\"");
+                            }
                           }
-                        } else {
-                          r9 = null;
-                          pos = r10;
-                        }
-                        r9 = r9 !== null ? r9 : "";
-                        if (r9 !== null) {
-                          r5 = [r7, r8, r9];
-                        } else {
-                          r5 = null;
-                          pos = r6;
-                        }
-                      } else {
-                        r5 = null;
-                        pos = r6;
-                      }
-                    } else {
-                      r5 = null;
-                      pos = r6;
-                    }
-                    r5 = r5 !== null ? r5 : "";
-                    if (r5 !== null) {
-                      r6 = parse_IN();
-                      if (r6 !== null) {
-                        r7 = parse__();
-                        if (r7 !== null) {
-                          r8 = parse_assignmentExpression();
-                          if (r8 !== null) {
-                            r10 = pos;
-                            r11 = parse__();
-                            if (r11 !== null) {
-                              r12 = parse_BY();
-                              if (r12 !== null) {
-                                r13 = parse__();
-                                if (r13 !== null) {
-                                  r14 = parse_assignmentExpression();
-                                  if (r14 !== null) {
-                                    r9 = [r11, r12, r13, r14];
-                                  } else {
-                                    r9 = null;
-                                    pos = r10;
-                                  }
+                          if (r11 !== null) {
+                            r12 = parse__();
+                            if (r12 !== null) {
+                              r13 = parse_Assignable();
+                              if (r13 !== null) {
+                                r14 = parse__();
+                                if (r14 !== null) {
+                                  r9 = [r11, r12, r13, r14];
                                 } else {
                                   r9 = null;
                                   pos = r10;
@@ -1351,18 +1518,75 @@ module.exports = (function(){
                               r9 = null;
                               pos = r10;
                             }
-                            r9 = r9 !== null ? r9 : "";
-                            if (r9 !== null) {
-                              r11 = pos;
-                              r12 = parse__();
-                              if (r12 !== null) {
-                                r13 = parse_WHEN();
-                                if (r13 !== null) {
-                                  r14 = parse__();
-                                  if (r14 !== null) {
-                                    r15 = parse_assignmentExpression();
-                                    if (r15 !== null) {
-                                      r10 = [r12, r13, r14, r15];
+                          } else {
+                            r9 = null;
+                            pos = r10;
+                          }
+                          r9 = r9 !== null ? r9 : "";
+                          if (r9 !== null) {
+                            r5 = [r7, r8, r9];
+                          } else {
+                            r5 = null;
+                            pos = r6;
+                          }
+                        } else {
+                          r5 = null;
+                          pos = r6;
+                        }
+                      } else {
+                        r5 = null;
+                        pos = r6;
+                      }
+                      r5 = r5 !== null ? r5 : "";
+                      if (r5 !== null) {
+                        r6 = parse_IN();
+                        if (r6 !== null) {
+                          r7 = parse__();
+                          if (r7 !== null) {
+                            r8 = parse_assignmentExpression();
+                            if (r8 !== null) {
+                              r10 = pos;
+                              r11 = parse__();
+                              if (r11 !== null) {
+                                r12 = parse_BY();
+                                if (r12 !== null) {
+                                  r13 = parse__();
+                                  if (r13 !== null) {
+                                    r14 = parse_assignmentExpression();
+                                    if (r14 !== null) {
+                                      r9 = [r11, r12, r13, r14];
+                                    } else {
+                                      r9 = null;
+                                      pos = r10;
+                                    }
+                                  } else {
+                                    r9 = null;
+                                    pos = r10;
+                                  }
+                                } else {
+                                  r9 = null;
+                                  pos = r10;
+                                }
+                              } else {
+                                r9 = null;
+                                pos = r10;
+                              }
+                              r9 = r9 !== null ? r9 : "";
+                              if (r9 !== null) {
+                                r11 = pos;
+                                r12 = parse__();
+                                if (r12 !== null) {
+                                  r13 = parse_WHEN();
+                                  if (r13 !== null) {
+                                    r14 = parse__();
+                                    if (r14 !== null) {
+                                      r15 = parse_assignmentExpression();
+                                      if (r15 !== null) {
+                                        r10 = [r12, r13, r14, r15];
+                                      } else {
+                                        r10 = null;
+                                        pos = r11;
+                                      }
                                     } else {
                                       r10 = null;
                                       pos = r11;
@@ -1375,13 +1599,13 @@ module.exports = (function(){
                                   r10 = null;
                                   pos = r11;
                                 }
-                              } else {
-                                r10 = null;
-                                pos = r11;
-                              }
-                              r10 = r10 !== null ? r10 : "";
-                              if (r10 !== null) {
-                                r0 = [r3, r4, r5, r6, r7, r8, r9, r10];
+                                r10 = r10 !== null ? r10 : "";
+                                if (r10 !== null) {
+                                  r0 = [r3, r4, r5, r6, r7, r8, r9, r10];
+                                } else {
+                                  r0 = null;
+                                  pos = r2;
+                                }
                               } else {
                                 r0 = null;
                                 pos = r2;
@@ -1410,25 +1634,22 @@ module.exports = (function(){
                     r0 = null;
                     pos = r2;
                   }
-                } else {
-                  r0 = null;
-                  pos = r2;
-                }
-                if (r0 !== null) {
-                  reportedPos = r1;
-                  r0 = (function(maybeVal, list, maybeStep, maybeFilter) {
-                        var val = maybeVal ? maybeVal[0] : null,
-                            key = maybeVal && maybeVal[2] ? maybeVal[2][2] : null,
-                            step = maybeStep ? maybeStep[3] : new CS.Int(1).r('1').g(),
-                            filter = maybeFilter ? maybeFilter[3] : null;
-                        return 0,
-                          { type: 'for-in'
-                          , val: val, key: key, list: list, step: step, filter: filter
-                          };
-                      })(r5, r8, r9, r10);
-                }
-                if (r0 === null) {
-                  pos = r1;
+                  if (r0 !== null) {
+                    reportedPos = r1;
+                    r0 = (function(maybeVal, list, maybeStep, maybeFilter) {
+                          var val = maybeVal ? maybeVal[0] : null,
+                              key = maybeVal && maybeVal[2] ? maybeVal[2][2] : null,
+                              step = maybeStep ? maybeStep[3] : new CS.Int(1).r('1').g(),
+                              filter = maybeFilter ? maybeFilter[3] : null;
+                          return 0,
+                            { type: 'for-in'
+                            , val: val, key: key, list: list, step: step, filter: filter
+                            };
+                        })(r5, r8, r9, r10);
+                  }
+                  if (r0 === null) {
+                    pos = r1;
+                  }
                 }
               }
             }
@@ -8068,6 +8289,280 @@ module.exports = (function(){
                 if('constructor' === key.data) return null;
                 return rp(new CS.ClassProtoAssignOp(key, e.expr));
               })(r3, r7);
+        }
+        if (r0 === null) {
+          pos = r1;
+        }
+        
+        cache[cacheKey] = {
+          nextPos: pos,
+          result:  r0
+        };
+        return r0;
+      }
+      
+      function parse_forFrom() {
+        var cacheKey = "forFrom@" + pos;
+        var cachedResult = cache[cacheKey];
+        if (cachedResult) {
+          pos = cachedResult.nextPos;
+          return cachedResult.result;
+        }
+        
+        var r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, r16, r17;
+        
+        r1 = pos;
+        r2 = pos;
+        r3 = parse_FOR();
+        if (r3 !== null) {
+          r4 = parse__();
+          if (r4 !== null) {
+            r6 = pos;
+            r7 = parse_WAITFORIT();
+            if (r7 !== null) {
+              r8 = parse__();
+              if (r8 !== null) {
+                r5 = [r7, r8];
+              } else {
+                r5 = null;
+                pos = r6;
+              }
+            } else {
+              r5 = null;
+              pos = r6;
+            }
+            r5 = r5 !== null ? r5 : "";
+            if (r5 !== null) {
+              r6 = parse_Assignable();
+              if (r6 !== null) {
+                r7 = parse__();
+                if (r7 !== null) {
+                  r8 = parse_FROM();
+                  if (r8 !== null) {
+                    r9 = parse__();
+                    if (r9 !== null) {
+                      r10 = parse_assignmentExpressionNoImplicitObjectCall();
+                      if (r10 !== null) {
+                        r11 = parse__();
+                        if (r11 !== null) {
+                          r13 = pos;
+                          r14 = parse_WHEN();
+                          if (r14 !== null) {
+                            r15 = parse__();
+                            if (r15 !== null) {
+                              r16 = parse_assignmentExpressionNoImplicitObjectCall();
+                              if (r16 !== null) {
+                                r17 = parse__();
+                                if (r17 !== null) {
+                                  r12 = [r14, r15, r16, r17];
+                                } else {
+                                  r12 = null;
+                                  pos = r13;
+                                }
+                              } else {
+                                r12 = null;
+                                pos = r13;
+                              }
+                            } else {
+                              r12 = null;
+                              pos = r13;
+                            }
+                          } else {
+                            r12 = null;
+                            pos = r13;
+                          }
+                          r12 = r12 !== null ? r12 : "";
+                          if (r12 !== null) {
+                            r13 = parse_conditionalBody();
+                            if (r13 !== null) {
+                              r0 = [r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13];
+                            } else {
+                              r0 = null;
+                              pos = r2;
+                            }
+                          } else {
+                            r0 = null;
+                            pos = r2;
+                          }
+                        } else {
+                          r0 = null;
+                          pos = r2;
+                        }
+                      } else {
+                        r0 = null;
+                        pos = r2;
+                      }
+                    } else {
+                      r0 = null;
+                      pos = r2;
+                    }
+                  } else {
+                    r0 = null;
+                    pos = r2;
+                  }
+                } else {
+                  r0 = null;
+                  pos = r2;
+                }
+              } else {
+                r0 = null;
+                pos = r2;
+              }
+            } else {
+              r0 = null;
+              pos = r2;
+            }
+          } else {
+            r0 = null;
+            pos = r2;
+          }
+        } else {
+          r0 = null;
+          pos = r2;
+        }
+        if (r0 !== null) {
+          reportedPos = r1;
+          r0 = (function(aw, val, list, maybeFilter, body) {
+              var filter = maybeFilter ? maybeFilter[2] : null;
+              return rp(new CS.ForFrom(!!aw, val, list, filter, body.block));
+            })(r5, r6, r10, r12, r13);
+        }
+        if (r0 === null) {
+          pos = r1;
+        }
+        
+        cache[cacheKey] = {
+          nextPos: pos,
+          result:  r0
+        };
+        return r0;
+      }
+      
+      function parse_forEveryFrom() {
+        var cacheKey = "forEveryFrom@" + pos;
+        var cachedResult = cache[cacheKey];
+        if (cachedResult) {
+          pos = cachedResult.nextPos;
+          return cachedResult.result;
+        }
+        
+        var r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, r16, r17;
+        
+        r1 = pos;
+        r2 = pos;
+        r3 = parse_FOREVERY();
+        if (r3 !== null) {
+          r4 = parse__();
+          if (r4 !== null) {
+            r6 = pos;
+            r7 = parse_WAITFORIT();
+            if (r7 !== null) {
+              r8 = parse__();
+              if (r8 !== null) {
+                r5 = [r7, r8];
+              } else {
+                r5 = null;
+                pos = r6;
+              }
+            } else {
+              r5 = null;
+              pos = r6;
+            }
+            r5 = r5 !== null ? r5 : "";
+            if (r5 !== null) {
+              r6 = parse_Assignable();
+              if (r6 !== null) {
+                r7 = parse__();
+                if (r7 !== null) {
+                  r8 = parse_FROM();
+                  if (r8 !== null) {
+                    r9 = parse__();
+                    if (r9 !== null) {
+                      r10 = parse_assignmentExpressionNoImplicitObjectCall();
+                      if (r10 !== null) {
+                        r11 = parse__();
+                        if (r11 !== null) {
+                          r13 = pos;
+                          r14 = parse_WHEN();
+                          if (r14 !== null) {
+                            r15 = parse__();
+                            if (r15 !== null) {
+                              r16 = parse_assignmentExpressionNoImplicitObjectCall();
+                              if (r16 !== null) {
+                                r17 = parse__();
+                                if (r17 !== null) {
+                                  r12 = [r14, r15, r16, r17];
+                                } else {
+                                  r12 = null;
+                                  pos = r13;
+                                }
+                              } else {
+                                r12 = null;
+                                pos = r13;
+                              }
+                            } else {
+                              r12 = null;
+                              pos = r13;
+                            }
+                          } else {
+                            r12 = null;
+                            pos = r13;
+                          }
+                          r12 = r12 !== null ? r12 : "";
+                          if (r12 !== null) {
+                            r13 = parse_conditionalBody();
+                            if (r13 !== null) {
+                              r0 = [r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13];
+                            } else {
+                              r0 = null;
+                              pos = r2;
+                            }
+                          } else {
+                            r0 = null;
+                            pos = r2;
+                          }
+                        } else {
+                          r0 = null;
+                          pos = r2;
+                        }
+                      } else {
+                        r0 = null;
+                        pos = r2;
+                      }
+                    } else {
+                      r0 = null;
+                      pos = r2;
+                    }
+                  } else {
+                    r0 = null;
+                    pos = r2;
+                  }
+                } else {
+                  r0 = null;
+                  pos = r2;
+                }
+              } else {
+                r0 = null;
+                pos = r2;
+              }
+            } else {
+              r0 = null;
+              pos = r2;
+            }
+          } else {
+            r0 = null;
+            pos = r2;
+          }
+        } else {
+          r0 = null;
+          pos = r2;
+        }
+        if (r0 !== null) {
+          reportedPos = r1;
+          r0 = (function(aw, val, list, maybeFilter, body) {
+                var filter = maybeFilter ? maybeFilter[2] : null;
+                return rp(new CS.ForFrom(!!aw, val, list, filter, body.block));
+              })(r5, r6, r10, r12, r13);
         }
         if (r0 === null) {
           pos = r1;
@@ -21621,6 +22116,59 @@ module.exports = (function(){
           r3 = null;
           if (reportFailures === 0) {
             matchFailed("\"share\"");
+          }
+        }
+        if (r3 !== null) {
+          r5 = pos;
+          reportFailures++;
+          r4 = parse_identifierPart();
+          reportFailures--;
+          if (r4 === null) {
+            r4 = "";
+          } else {
+            r4 = null;
+            pos = r5;
+          }
+          if (r4 !== null) {
+            r0 = [r3, r4];
+          } else {
+            r0 = null;
+            pos = r2;
+          }
+        } else {
+          r0 = null;
+          pos = r2;
+        }
+        if (r0 !== null) {
+          r0 = input.substring(pos, r1);
+        }
+        
+        cache[cacheKey] = {
+          nextPos: pos,
+          result:  r0
+        };
+        return r0;
+      }
+      
+      function parse_YIELD() {
+        var cacheKey = "YIELD@" + pos;
+        var cachedResult = cache[cacheKey];
+        if (cachedResult) {
+          pos = cachedResult.nextPos;
+          return cachedResult.result;
+        }
+        
+        var r0, r1, r2, r3, r4, r5;
+        
+        r1 = pos;
+        r2 = pos;
+        if (input.substr(pos, 5) === "yield") {
+          r3 = "yield";
+          pos += 5;
+        } else {
+          r3 = null;
+          if (reportFailures === 0) {
+            matchFailed("\"yield\"");
           }
         }
         if (r3 !== null) {

@@ -1,0 +1,2 @@
+forEvery x, i from xs
+  x

@@ -91,6 +91,7 @@
         ExpressionStatement: 'ExpressionStatement',
         ForStatement: 'ForStatement',
         ForInStatement: 'ForInStatement',
+        ForOfStatement: 'ForOfStatement',
         FunctionDeclaration: 'FunctionDeclaration',
         FunctionExpression: 'FunctionExpression',
         Identifier: 'Identifier',
@@ -124,6 +125,7 @@
     Precedence = {
         Sequence: 0,
         Assignment: 1,
+        Yield: 1,
         Conditional: 2,
         ArrowFunction: 2,
         LogicalOR: 3,
@@ -1165,6 +1167,8 @@
                     })
                 );
             }
+            // MambaScript: `(yield x) + 1`, `f((yield x))` need the parentheses
+            result = parenthesize(result, Precedence.Yield, precedence);
             break;
 
         case Syntax.UpdateExpression:
@@ -1198,8 +1202,8 @@
             break;
 
         case Syntax.FunctionExpression:
-            // MambaScript: async functions (set by the compiler's asyncify pass)
-            result = expr.async ? 'async function' : 'function';
+            // MambaScript: async functions (asyncify) and generators (generatorify)
+            result = (expr.async ? 'async function' : 'function') + (expr.generator ? '*' : '');
 
             if (expr.id) {
                 result = [result, noEmptySpace(),
@@ -1625,7 +1629,7 @@
             // wrap expression with parentheses
             fragment = toSourceNode(result).toString();
             // MambaScript: 'async function' is not allowed in this position either
-            if (fragment.charAt(0) === '{' || (fragment.slice(0, 8) === 'function' && ' ('.indexOf(fragment.charAt(8)) >= 0) || (fragment.slice(0, 14) === 'async function' && ' ('.indexOf(fragment.charAt(14)) >= 0) || (directive && directiveContext && stmt.expression.type === Syntax.Literal && typeof stmt.expression.value === 'string')) {
+            if (fragment.charAt(0) === '{' || (fragment.slice(0, 8) === 'function' && ' (*'.indexOf(fragment.charAt(8)) >= 0) || (fragment.slice(0, 14) === 'async function' && ' (*'.indexOf(fragment.charAt(14)) >= 0) || (directive && directiveContext && stmt.expression.type === Syntax.Literal && typeof stmt.expression.value === 'string')) {
                 result = ['(', result, ')' + semicolon];
             } else {
                 result.push(semicolon);
@@ -1867,6 +1871,28 @@
             result.push(maybeBlock(stmt.body, semicolon === ''));
             break;
 
+        case Syntax.ForOfStatement:
+            // MambaScript: `for x from iterable` / `for waitForIt x from asyncIterable`
+            result = ['for' + (stmt.await ? ' await' : '') + space + '('];
+            withIndent(function () {
+                result.push(generateExpression(stmt.left, {
+                    precedence: Precedence.Call,
+                    allowIn: true,
+                    allowCall: true
+                }));
+                result = join(result, 'of');
+                result = [join(
+                    result,
+                    generateExpression(stmt.right, {
+                        precedence: Precedence.Sequence,
+                        allowIn: true,
+                        allowCall: true
+                    })
+                ), ')'];
+            });
+            result.push(maybeBlock(stmt.body, semicolon === ''));
+            break;
+
         case Syntax.ForInStatement:
             result = ['for' + space + '('];
             withIndent(function () {
@@ -2057,6 +2083,7 @@
         case Syntax.EmptyStatement:
         case Syntax.ExpressionStatement:
         case Syntax.ForStatement:
+        case Syntax.ForOfStatement:
         case Syntax.ForInStatement:
         case Syntax.FunctionDeclaration:
         case Syntax.IfStatement:

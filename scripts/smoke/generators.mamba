@@ -1,0 +1,17 @@
+numbers = ->
+  yield 1
+  yield from [2, 3]
+  yield 4
+total = 0
+total += n for n from numbers()
+echo = ->
+  got = yield 'ready'
+  yield "got #{got}"
+g = echo()
+g.next()
+reply = g.next('x').value
+ticker = =>
+  yield 1
+  yield 2
+pulled = (v for v from ticker())
+present "generators ok total=#{total} reply=#{reply} pulled=#{pulled.join ','}"

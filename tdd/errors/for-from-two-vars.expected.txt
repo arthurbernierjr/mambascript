@@ -1,0 +1,11 @@
+for-from-two-vars.mamba:1:15  SyntaxError  from loops take one variable
+
+> 1 | forEvery x, i from xs
+    |               ^^^^
+  2 |   x
+
+  from walks an iterator (a generator, a Map, a string …); an iterator hands out values one at a time, so there is no index or key to bind.
+
+  Fix: keep one variable (forEvery item from source) and count with a variable of your own, or use in over an array for an index.
+
+  See https://mambascript.org/docs/reference/errors#ms4003

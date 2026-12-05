@@ -1,0 +1,193 @@
+# Generators: yield, yield from, for … from, bound generators, async generators.
+vm = require 'vm'
+path = require 'path'
+libDir = process.env.MAMBA_LIB ? path.join(__dirname, '..', '..', 'lib')
+MambaScript = require path.resolve(libDir, 'module')
+
+js = (src, parser) ->
+  ast = MambaScript.parse src, {parser, typeCheck: 'off', raw: yes, optimise: yes}
+  MambaScript.js MambaScript.compile ast, bare: yes
+
+run = (src, parser) ->
+  ctx = {out: [], JSON, Array, Map, Promise, Symbol}
+  ctx.console = {log: (x) -> ctx.out.push x}
+  vm.runInNewContext js(src, parser), ctx
+  ctx
+
+runAsync = (src, parser) ->
+  ctx = {out: [], JSON, Array, Promise, Symbol, setTimeout}
+  ctx.console = {log: (x) -> ctx.out.push x}
+  result = vm.runInNewContext js(src, parser), ctx
+  Promise.resolve(result).then -> ctx
+
+describe.each([['fast'], ['peg']]) 'generators (%s)', (parser) ->
+  it 'a function that yields is a generator; the last expression is the return value', ->
+    src = """
+      numbers = ->
+        yield 1
+        yield 2
+        'done'
+      g = numbers()
+      present [g.next(), g.next(), g.next(), g.next()]
+    """
+    {out} = run src, parser
+    expect(out[0]).toEqual [{value: 1, done: no}, {value: 2, done: no}, {value: 'done', done: yes}, {value: undefined, done: yes}]
+
+  it 'yield receives the value passed to next', ->
+    src = """
+      echo = ->
+        got = yield 'ready'
+        yield "got \#{got}"
+      g = echo()
+      present [g.next().value, g.next('x').value]
+    """
+    {out} = run src, parser
+    expect(out[0]).toEqual ['ready', 'got x']
+
+  it 'yield from delegates and returns the inner value', ->
+    src = """
+      inner = ->
+        yield 2
+        yield 3
+        'inner-done'
+      outer = ->
+        yield 1
+        r = yield from inner()
+        yield r
+      present Array.from outer()
+    """
+    {out} = run src, parser
+    expect(out[0]).toEqual [1, 2, 3, 'inner-done']
+
+  it 'for … from walks any iterable, with a filter and as a comprehension', ->
+    src = """
+      evens = ->
+        yield from [1, 2, 3, 4]
+      squares = (n * n for n from evens() when n % 2 is 0)
+      letters = []
+      forEvery ch from 'abc'
+        letters.push ch
+      m = new Map [['a', 1], ['b', 2]]
+      pairs = ([k, v] for [k, v] from m)
+      present [squares, letters, pairs]
+    """
+    {out} = run src, parser
+    expect(out[0]).toEqual [[4, 16], ['a', 'b', 'c'], [['a', 1], ['b', 2]]]
+
+  it 'a loop in tail position of a generator collects through yield*', ->
+    src = """
+      twice = (xs) ->
+        for x in xs
+          yield x
+          yield x
+      present Array.from twice([1, 2])
+    """
+    {out} = run src, parser
+    expect(out[0]).toEqual [1, 1, 2, 2]
+
+  it 'yield inside consider and attempt used as values', ->
+    src = """
+      g = ->
+        kind = consider (yield 'q')
+          when 'a' then 'got a'
+          otherwise 'other'
+        yield kind
+        v = attempt
+          yield 'in try'
+          'ok'
+        onFail e
+          'bad'
+        yield v
+      it = g()
+      present [it.next().value, it.next('a').value, it.next().value, it.next().value]
+    """
+    {out} = run src, parser
+    expect(out[0]).toEqual ['q', 'got a', 'in try', 'ok']
+
+  it 'bound generators keep @', ->
+    src = """
+      blueprint Deck
+        constructor: (@cards) ->
+        deal: =>
+          yield @cards[0]
+          yield @cards[1]
+      d = new Deck ['A', 'K']
+      f = d.deal
+      present Array.from f()
+    """
+    {out} = run src, parser
+    expect(out[0]).toEqual ['A', 'K']
+
+  it 'generator methods and generators as arguments', ->
+    src = """
+      blueprint Counter
+        upTo: (n) ->
+          i = 0
+          while i < n
+            i += 1
+            yield i
+      present [Array.from(new Counter().upTo 3), Array.from(do -> yield 'x'; yield 'y')]
+    """
+    {out} = run src, parser
+    expect(out[0]).toEqual [[1, 2, 3], ['x', 'y']]
+
+  it 'yield as an operand needs parentheses and gets them in the output', ->
+    src = "g = ->\n  total = (yield 1) + (yield 2)\n  yield total\nit = g()\nit.next()\nit.next(10)\npresent it.next(5).value"
+    {out} = run src, parser
+    expect(out[0]).toBe 15
+    expect(js(src, parser)).toMatch /\(yield 1\) \+ \(yield 2\)/
+
+  it 'async generators and for waitForIt … from', ->
+    src = """
+      ticks = ->
+        yield waitForIt Promise.resolve 1
+        yield 2
+      main = ->
+        got = []
+        forEvery waitForIt t from ticks()
+          got.push t
+        present got
+      main()
+    """
+    runAsync(src, parser).then ({out}) ->
+      expect(out[0]).toEqual [1, 2]
+
+  it 'compiles to function*, yield*, for (x of …) and for await', ->
+    code = js "g = ->\n  yield 1\n  yield from h()\nforEvery x from g()\n  x\nf = ->\n  forEvery waitForIt y from s()\n    y\n", parser
+    expect(code).toMatch /g = function\* \(\)/
+    expect(code).toMatch /yield\* h\(\)/
+    expect(code).toMatch /for \(x of g\(\)\)/
+    expect(code).toMatch /f = async function\* \(\)|f = async function \(\)/
+    expect(code).toMatch /for await \(y of s\(\)\)/
+
+  it 'both parsers agree on the tree', ->
+    src = "g = ->\n  a = yield\n  yield from xs\n  yield a if a\nvals = (v for v from g() when v)\nforEvery waitForIt w from ws\n  w"
+    expect(js(src, 'fast')).toBe js(src, 'peg')
+  return
+
+describe 'generators (fast parser diagnostics)', ->
+  fail = (src) ->
+    try
+      js src, 'fast'
+    catch e
+      return e
+    throw new Error 'expected an error'
+
+  it 'yield at the top level', ->
+    e = fail "yield 1"
+    expect(e.code).toBe 'MS4001'
+    expect(e.headline).toMatch /yield outside a function/
+
+  it 'yield in a constructor and in a blueprint body', ->
+    expect(fail("blueprint A\n  constructor: ->\n    yield 1").headline).toMatch /inside a constructor/
+    expect(fail("blueprint A\n  yield 1").headline).toMatch /directly in a blueprint body/
+
+  it 'yield from without an iterable', ->
+    expect(fail("g = ->\n  yield from").code).toBe 'MS4002'
+
+  it 'from loops take one variable and no own or by', ->
+    expect(fail("forEvery x, i from xs\n  x").code).toBe 'MS4003'
+    expect(fail("forEvery own x from xs\n  x").code).toBe 'MS4003'
+    expect(fail("forEvery x from xs by 2\n  x").code).toBe 'MS4003'
+    expect(fail("forEvery waitForIt x in xs\n  x").code).toBe 'MS4003'
+  return

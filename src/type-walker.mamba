@@ -993,6 +993,10 @@ walkFunctionApplication = (node, scope) ->
     if left and right
       checkTypeAnnotation scope, node, left, right
 
+walkYield = (node, scope) ->
+  walk node.expression, scope if node.expression?
+  node.typeAnnotation = ImplicitAny
+
 walkAwaitOp = (node, scope) ->
   walk node.expression, scope
   t = node.expression?.typeAnnotation
@@ -1085,6 +1089,7 @@ walk = (node, scope) ->
       walkBinOp node, scope
     # waitForIt
     when node.instanceof MS.AwaitOp then walkAwaitOp node, scope
+    when node.instanceof MS.Yield then walkYield node, scope
     when node.instanceof MS.LogicalNotOp then walkLogicalNotOp node, scope
     # While / until / loop
     when node.instanceof MS.While then walkWhile node, scope
@@ -1101,7 +1106,7 @@ walk = (node, scope) ->
 
     when node.instanceof MS.OfOp              then walkOfOp node, scope
     # For
-    when (node.instanceof MS.ForIn) or (node.instanceof MS.ForOf) then walkFor node, scope
+    when (node.instanceof MS.ForIn) or (node.instanceof MS.ForOf, MS.ForFrom) then walkFor node, scope
     # Primitives
     when node.instanceof MS.Primitives        then walkPrimitives node, scope
     when node.instanceof MS.Null              then walkNull node, scope

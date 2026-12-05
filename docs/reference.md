@@ -521,6 +521,73 @@ else
   options = {};
 ```
 
+## Generators
+
+A function that contains `yield` is a generator: calling it returns an
+iterator, each `yield` hands out one value and pauses, and the function's
+last expression is the iterator's final value. `yield from` delegates to
+another iterable. `for x from iterable` (or `forEvery x from …`) walks any
+iterable, including generators, strings, Maps and Sets; a function that uses
+both `waitForIt` and `yield` is an async generator and `for waitForIt x from
+source` walks an async iterable.
+
+```coffee
+numbers = ->
+  yield 1
+  yield from [2, 3]
+  yield 4
+
+echo = ->
+  received = yield 'ready'
+  yield "got #{received}"
+
+present (n for n from numbers())
+forEvery n from numbers() when n > 1
+  present n
+
+lines = (stream) ->
+  for waitForIt chunk from stream
+    yield chunk.toString().trim()
+  return
+```
+```js
+numbers = function* () {
+  yield 1;
+  yield* [2, 3];
+  return yield 4;
+};
+echo = function* () {
+  var received;
+  received = yield 'ready';
+  return yield 'got ' + received;
+};
+present(function (accum$) {
+  for (n of numbers()) {
+    accum$.push(n);
+  }
+  return accum$;
+}.call(this, []));
+for (n of numbers()) {
+  if (!(n > 1))
+    continue;
+  present(n);
+}
+lines = async function* (stream) {
+  for await (chunk of stream) {
+    yield chunk.toString().trim();
+  }
+};
+```
+
+`yield` binds looser than every operator except `=`: `yield a + b` yields the
+sum; write `(yield x) + 1` to use a received value as an operand. Bound
+generators (`=>` with `yield`) keep `@`. A loop in tail position of a generator
+still collects its values (the collector becomes `yield*`), so end a generator
+with an explicit `return` when the loop's values are not wanted. `yield` cannot
+appear at the top level, in a constructor or directly in a blueprint body
+(MS4001); `yield from` needs an iterable (MS4002); a `from` loop takes one
+variable and no `own` or `by` (MS4003).
+
 ## Async
 
 ### `waitForIt` → `await`
