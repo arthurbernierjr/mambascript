@@ -10,6 +10,7 @@ and ES-module output with a Node loader. What comes next, roughly in order:
 1. PEG fallback: an implicit call on a leading-dot continuation line (`x = list\n  .join ', '`) is rejected (grammar.pegjs:736 allows only member accesses there); the fast parser accepts it. Fix the rule or retire the PEG.
 1. PEG fallback: a statement that starts with `(` (`(f)()`, `(d) = 4`) fails with an internal "v is not defined" in the generated grammar; the fast parser compiles both.
 1. A default on an `@` target in an object pattern (`{@name, @level = 1} = options`) does not parse in either parser; `{@name, @level} = options` does.
+1. PEG fallback: a dotted generic struct name (`struct Entity.Id<A, B>`) used unqualified (`obj :: Id<Int> = …`) crashes the type walker with "Cannot read properties of null (reading 'nodeType')" (the fast parser reports the type error); `tdd/legacy/type-walker.spec.mamba` skips that case under the PEG.
 1. PEG fallback: `make(Date).getFullYear()` is rejected (`unexpected "("`); the fast parser constructs `Date` and calls the method.
 1. `??` and native `?.` output (ES2020) behind an output-target option; `let`/`const` emission; native `**` (so BigInt exponents work); native `class` output, so `blueprint X inheritsFrom <an ES6 class>` can call `super()` (ES5 constructors cannot invoke a class constructor without `new`: mamba-sites).
 1. `mamba --watch` for compile-on-save.

@@ -115,7 +115,9 @@ describe 'ydkjs: ES6 & Beyond', ->
       expect([a, b]).toEqual [2, 1]
       {name, age} = {name: 'Ada', age: 36}
       expect([name, age]).toEqual ['Ada', 36]
-      {name: renamed, missingKey = 'default', address: {city}} = {name: 'Ada', address: {city: 'London'}}
+      # (against a variable: a default for a key a record literal lacks is a strict type error, todos.md)
+      ada = {name: 'Ada', address: {city: 'London'}}
+      {name: renamed, missingKey = 'default', address: {city}} = ada
       expect([renamed, missingKey, city]).toEqual ['Ada', 'default', 'London']
       [x = 1, [y] = [2]] = []
       expect([x, y]).toEqual [1, 2]
