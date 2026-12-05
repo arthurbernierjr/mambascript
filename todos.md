@@ -68,6 +68,8 @@ Still open:
   be gradual too;
 - generics instantiated with an array type do not match (`words :: Box<String[]> = {value: ['one']}` is
   rejected while `Box<Int>` works);
+- a typed `@` parameter (`constructor: (@name :: String) ->`) parses and compiles (2026-12-05) but the
+  checker does not check the call against it (`make G 5` passes under `--strict`);
 - generics: a generic function called without type arguments crashes the checker (`reading
   'identifier'`), a generic function type with a structural return crashes (`reading 'typeRef'`), a
   generic struct return type is not instantiated (`Box<T>` vs `Box<Int>`), `make Cell 5` on

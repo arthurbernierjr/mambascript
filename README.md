@@ -372,14 +372,15 @@ HTML templates are MambaScript functions; tags are function calls.
 ```coffee
 {MambaView} = require 'mambascript'
 
-page = MambaView.render ->
+layout = ->
   doctype 5
   html ->
     head -> title 'Hi'
     body ->
       h1 '#top.big', 'Hello'
       p -> text @name
-, {name: 'mamba'}
+
+page = MambaView.render layout, {name: 'mamba'}
 # <!DOCTYPE html><html><head><title>Hi</title></head>
 # <body><h1 id="top" class="big">Hello</h1><p>mamba</p></body></html>
 ```
@@ -426,6 +427,14 @@ share Counter
 (`tags.div '#app.dark', -> tags.h1 'hi'`), plus `tags.pureComponent`,
 `tags.text` and `tags.use plugin`. Selector shorthand, `className` merging and
 `data:` expansion behave as in MambaView; self-closing tags refuse children.
+
+## In the browser
+
+`src/browser.mamba` is the compiler's browser entry (the playground on
+mambascript.org bundles it). Compile it with `mamba -c --bare` and bundle with
+esbuild or webpack **without renaming functions** (`--keep-names` in esbuild):
+the optimiser and the type checker dispatch on `node.constructor.name`, so a
+minifier that renames classes breaks every compile at run time.
 
 ## Command line
 

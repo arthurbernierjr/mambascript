@@ -1835,6 +1835,12 @@ class Parser
       else
         node.typeAnnotation = null
       return @rp node, t
+    if node instanceof CS.MemberAccessOp and node.expression instanceof CS.This and @at(T.DCOLON) and @spaceBefore(@i)
+      # `(@name :: String) ->`: a typed @ parameter
+      dcolon = @next()
+      type = @parseTypeExpr()
+      node.typeAnnotation = @rp type, dcolon
+      return @rp node, t
     @toAssignable node
 
   # ---- control flow (grammar.pegjs:763-810, 896-949) ------------------------

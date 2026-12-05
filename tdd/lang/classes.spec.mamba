@@ -54,6 +54,10 @@ describe.each(parsers) 'blueprints (%s)', (parser) ->
     src = "class A\n  f: -> 1\nclass B extends A\n  g: -> @f() + 1\npresent (new B).g()"
     expect(first src, parser).toBe 2
 
+  it 'a typed @ parameter in a constructor', ->
+    src = "blueprint G\n  constructor: (@name :: String, @age :: Int = 1) ->\n  greet: -> \"hi \#{@name} \#{@age}\"\npresent (make G 'Ana').greet()"
+    expect(first src, parser).toBe 'hi Ana 1'
+
   it 'an external constructor function', ->
     src = "ctor = (@x) ->\nblueprint P\n  constructor: ctor\npresent (make P 4).x"
     expect(first src, parser).toBe 4
