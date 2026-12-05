@@ -1,0 +1,55 @@
+# Comments, embedded JavaScript and compile-time macros.
+{parsers, run, first, evaluate, code, agree, rejects, js} = require './_support'
+
+describe.each(parsers) 'comments, embedded JavaScript and macros (%s)', (parser) ->
+  describe 'comments', ->
+    it 'line comments and trailing comments are dropped from the output', ->
+      expect(code "# a comment\nx = 1 # trailing\ny = 2", parser).toBe "var x, y;\nx = 1;\ny = 2;"
+
+    it 'block comments are dropped too', ->
+      expect(code "###\nblock\n###\nx = 1", parser).toBe "var x;\nx = 1;"
+
+    it 'comments inside objects, arrays, calls and blocks are fine', ->
+      src = "o = {\n  a: 1 # one\n  # between\n  b: 2\n}\nl = [\n  1 # first\n  2\n]\nif yes # guard\n  # inside\n  present [o, l]"
+      expect(first src, parser).toEqual [{a: 1, b: 2}, [1, 2]]
+
+    it 'a comment-only line does not change indentation', ->
+      expect(first "if yes\n# flush left comment\n  present 'ok'", parser).toBe 'ok'
+
+    it 'a # inside a string or regex is not a comment', ->
+      expect(evaluate "['#notacomment', /#/.test('a#b')]", parser).toEqual ['#notacomment', yes]
+
+  describe 'embedded JavaScript', ->
+    it 'a backtick literal is evaluated as JavaScript where it stands, with the local scope', ->
+      expect(code "x = `1 + 1`", parser).toMatch /eval\('1 \+ 1'\)/
+      expect(first "secret = 7\npresent `secret * 2`", parser).toBe 14
+
+    it 'it can be called like any value (a function needs parentheses, as eval sees a statement otherwise)', ->
+      expect(first "present `(function () { return 'js' })`()", parser).toBe 'js'
+
+    it 'an unclosed backtick is an error', ->
+      rejects "x = `1 + 1", parser, /JavaScript literal/
+
+  describe 'macros', ->
+    it '__LINE__ and __FILENAME__ are replaced at compile time', ->
+      expect(first "\n\npresent __LINE__", parser).toBe 3
+      {MambaScript} = require './_support'
+      ast = MambaScript.parse "x = __FILENAME__", {parser, typeCheck: 'off', raw: yes, optimise: yes, filename: 'app/main.mamba'}
+      expect(MambaScript.js MambaScript.compile ast, {bare: yes}).toMatch /x = 'app\/main\.mamba'/
+
+    it '__MAMBA_VERSION__ is the compiler version', ->
+      {MambaScript} = require './_support'
+      expect(first "present __MAMBA_VERSION__", parser).toBe MambaScript.VERSION
+
+    it '__DATE__, __TIME__ and __DATETIMEMS__ are build-time strings and a number', ->
+      v = first "present [typeof __DATE__, typeof __TIME__, typeof __DATETIMEMS__]", parser
+      expect(v).toEqual ['string', 'string', 'number']
+
+    it 'an unknown macro is an error', ->
+      # the PEG fallback reads __NOPE__ as a plain identifier (tdd/parser/parity-exceptions.txt)
+      rejects "x = __NOPE__", parser, /macro/ if parser is 'fast'
+
+  describe 'parity', ->
+    it 'both parsers agree', ->
+      agree "# c\nx = `1`\n###\nb\n###\ny = __LINE__\nz = __FILENAME__"
+  return

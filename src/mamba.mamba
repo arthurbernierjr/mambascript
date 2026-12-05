@@ -63,8 +63,8 @@ reportCompileError = (fpath, e) ->
 
 try
   argv = parser.parse process.argv[2..]
-  # compile modes take options anywhere: `mamba -c src/*.mamba -o lib`
-  if argv.compile or argv.svelte or argv.esm
+  # compile modes take options anywhere: `mamba -c src/*.mamba -o lib`; -p, --esm and --cjs imply -c
+  if argv.compile or argv.svelte or argv.esm or argv.print or argv.cjs
     argv = parser.parse process.argv[2..], interleaved: yes
 catch e
   fail "#{e.message}\n#{parser.help()}"
@@ -263,7 +263,7 @@ else if positional[0] is 'init'
   scaffold positional[1]
 else if argv.svelte or argv.esm
   compileFiles positional, true
-else if argv.compile
+else if argv.compile or argv.print or argv.cjs
   compileFiles positional, (not argv.cjs and packageIsModule positional[0])
 else if argv.execute? or positional.length
   fpath = if typeof argv.execute is 'string' then argv.execute else positional.shift()

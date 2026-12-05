@@ -44,7 +44,10 @@ Still open:
 - `return` statements inside nested blocks are not checked against the declared return type;
 - a member read on a variable declared as a parent class (`b :: A = new B; b.b`) is accepted although `A` has no `b`;
 - a method whose declared member type is `Number -> Number` may return a `String`;
-- a `constructor :: String -> ()` annotation is not compared with the constructor's parameter list.
+- a `constructor :: String -> ()` annotation is not compared with the constructor's parameter list;
+- a mixed array literal is accepted for a typed array (`xs :: Int[] = [1, 'two']`; `['two']` alone is rejected);
+- `implements` only compares the members a blueprint declares, so a blueprint that declares none of
+  the struct's members passes (`tdd/lang/types.spec.mamba`, the two `it.skip` cases).
 The tenth case (`f :: Int -> Int = (@n) -> n`, an untyped `Any` body) is accepted on purpose: 2.0 types are gradual.
 
 ## Output target (2026-12-05)

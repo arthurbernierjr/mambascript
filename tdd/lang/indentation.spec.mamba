@@ -1,0 +1,56 @@
+# Indentation: the rules the lexer enforces and the shapes it accepts.
+{parsers, run, first, evaluate, code, agree, rejects} = require './_support'
+
+describe.each(parsers) 'indentation (%s)', (parser) ->
+  it 'any width works as long as a block is consistent; tabs work too', ->
+    expect(first "if yes\n    present 'four'", parser).toBe 'four'
+    expect(first "if yes\n\tpresent 'tab'", parser).toBe 'tab'
+
+  it 'a line indented between two levels is an error', ->
+    rejects "if a\n  if b\n    c()\n   d()", parser, /indented more than the block it ends and less than the block above it/
+
+  it 'mixing a tab and spaces in one block is an error', ->
+    rejects "if yes\n  present 1\n\tpresent 2", parser, /indented more than the block/
+
+  it 'a line indented without an opener is an error', ->
+    rejects "x = 1\n  y = 2", parser, /nothing opened a block/
+
+  it 'dedenting several levels at once closes them all', ->
+    expect(first "f = ->\n  if yes\n    if yes\n      'deep'\npresent f()", parser).toBe 'deep'
+
+  it 'blank lines and comment-only lines do not count', ->
+    expect(first "if yes\n\n  # note\n\n  present 'ok'\n", parser).toBe 'ok'
+
+  it 'CRLF line endings work', ->
+    expect(first "if yes\r\n  present 'crlf'\r\n", parser).toBe 'crlf'
+
+  it 'trailing whitespace and a whitespace-only last line are ignored', ->
+    expect(first "present 'ws'   \nx = 1\n", parser).toBe 'ws'
+    # the PEG fallback stops at a whitespace-only last line
+    expect(first "present 'ws'   \n   ", parser).toBe 'ws' if parser is 'fast'
+
+  it 'then puts the body on the same line; a block puts it below', ->
+    expect(first "f = (a) -> if a then 'y' else 'n'\ng = (a) ->\n  if a\n    'y'\n  else\n    'n'\npresent [f(yes), g(no)]", parser).toEqual ['y', 'n']
+
+  it 'arguments may continue on indented lines inside parentheses; a trailing comma does not continue an implicit call', ->
+    expect(first "f = (a, b) -> [a, b]\npresent f(\n  1\n  2\n)", parser).toEqual [1, 2]
+    rejects "f 1,\n  2", parser, /nothing opened a block/
+
+  it 'a chain may continue on lines starting with a dot', ->
+    expect(first "present 'a-b'\n  .split('-')\n  .reverse()\n  .join('+')", parser).toBe 'b+a'
+
+  it 'an implicit object may continue below the call', ->
+    expect(first "f = (o) -> o\npresent f\n  a: 1\n  b: 2", parser).toEqual {a: 1, b: 2}
+
+  it 'the first line of the file sets the base indentation and every statement must respect it', ->
+    rejects "  x = 1\ny = 2", parser, /indentation/
+
+  it 'a semicolon separates statements on one line', ->
+    expect(first "a = 1; b = 2; present a + b", parser).toBe 3
+
+  it 'the file may end inside a block', ->
+    expect(first "if yes\n  if yes\n    present 'end'", parser).toBe 'end'
+
+  it 'parity', ->
+    agree "if a\n\tb()\nelse\n\tc()\nf(\n  1\n  2\n)\ng\n  h: i\nx = y\n  .z()\n  .w"
+  return
