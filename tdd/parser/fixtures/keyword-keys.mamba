@@ -1,0 +1,15 @@
+# Reserved words as object keys, in explicit and implicit objects and as
+# implicit call arguments (MambaView templates write `label for: 'email'`).
+# Both parsers must agree on positions and output.
+o = {for: 1, class: 2, if: 3, then: 4}
+p = for: 1
+label for: 'email', 'Email address'
+input type: 'hidden', name: 'id', value: 3
+f if: 1, b: 2
+f then: 1
+f when: 1, else: 2, switch: 3
+x = if a then f for: 1 else 2
+g a, class: 1
+h a,
+  for: 1
+  while: 2
