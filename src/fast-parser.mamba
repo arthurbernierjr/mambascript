@@ -747,7 +747,16 @@ class Parser
         j++
       return node
     if node instanceof CS.ObjectInitialiser
-      for m in node.members
+      for m, j in node.members
+        if m instanceof CS.Spread
+          # `{a, rest...}`: collect the remaining keys
+          rest = new CS.Rest @toAssignable(m.expression)
+          rest.line = m.line
+          rest.column = m.column
+          rest.offset = m.offset
+          rest.raw = m.raw
+          node.members[j] = rest
+          continue
         if m.key instanceof CS.String and m.key.generated and m.expression instanceof CS.MemberAccessOp and m.expression.expression instanceof CS.This
           # `{@a}`: the destructuring form positions the key with raw `@a`
           delete m.key.generated
@@ -1462,6 +1471,8 @@ class Parser
 
   parseObjectLiteralMember: ->
     t = @i
+    if @at T.ELLIPSIS
+      @fail 'write the spread as name... (the dots go after the expression)', null, {code: 'MS1128', why: 'MambaScript spreads with trailing dots, like f args... and [first, rest...]; JavaScript puts them in front.', fix: 'move the dots after the expression: {options..., debug: yes}.'}
     if @isObjectKeyStart t
       return @parseImplicitObjectMember()
     if @at(T.AT) and isWordKind(@kindAt @i + 1) and not @spaceBefore(@i + 1)
@@ -1469,6 +1480,14 @@ class Parser
       key = @p (new CS.String v.memberName).g(), t
       return @rp new CS.ObjectInitialiserMember(key, v), t
     v = @parseObjectKey()
+    if v instanceof CS.Identifier and (@at(T.DOT) or @at(T.LBRACKET)) and not @spaceBefore(@i)
+      # `{obj.settings..., x: 1}`: a spread of a member expression
+      v = @parseChain v, t, yes, no
+      unless @at(T.ELLIPSIS) and not @spaceBefore(@i)
+        @fail "expected ... after #{@text(t)}#{if @at(T.COLON) then '' else ''} to spread it into the object, found #{@describe @i}", null, {code: 'MS1128', why: 'Inside braces a member expression can only appear as a spread (expr...); a key is a plain name, string or number.', fix: "write #{@text t}... to spread it, or give the member a key: name: #{@text t}.x."}
+    if @at(T.ELLIPSIS) and not @spaceBefore(@i)
+      @next()
+      return @rp new CS.Spread(v), t
     if @at(T.ASSIGN) and v instanceof CS.Identifier
       @next()
       d = @parseSecondaryExpression no

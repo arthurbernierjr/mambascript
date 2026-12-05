@@ -33,6 +33,13 @@
   `scripts/perf-gate.js` enforces the speed-up in CI; a nightly workflow fuzzes.
 - Known deviations are listed in `tdd/parser/parity-exceptions.txt`;
   pre-existing compiler bugs found along the way are in `todos.md`.
+- **Object rest and spread** (2026-12-05): `{id, password, safe...} = user` collects the keys the
+  pattern did not name (own enumerable keys, shallow); `{defaults..., options..., version: 2}`
+  copies objects into a literal in source order with later keys winning; `nothing`/`missing`
+  spread adds nothing. The dots go after the expression, as in `f args...`; `{...a}` gets a hint
+  (MS1128), a second `rest...` is an error (MS1302). Lowered to `Object.assign({}, …)` and a small
+  `objectWithoutKeys$` helper. Both parsers; `examples/object-rest-spread.mamba`;
+  `tdd/lang/object-rest-spread.spec.mamba`.
 - **Destructuring defaults** (2026-12-05): `{name, age = 18, address: {city = 'NYC'}} = person`,
   `[first = 'a', second] = letters`, `({a = 1}) ->`, loop variables and `onFail` patterns. A
   default applies when the value is `nothing` or `missing` (the same `== null` rule as parameter

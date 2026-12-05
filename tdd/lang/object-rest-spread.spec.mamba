@@ -1,0 +1,79 @@
+# Object rest and spread: {a, rest...} = obj and {obj..., b: 1}. Own enumerable keys only, shallow,
+# source order kept, a later spread overwrites an earlier key, nothing/missing spread contributes nothing.
+vm = require 'vm'
+path = require 'path'
+libDir = process.env.MAMBA_LIB ? path.join(__dirname, '..', '..', 'lib')
+MambaScript = require path.resolve(libDir, 'module')
+
+js = (src, parser) ->
+  ast = MambaScript.parse src, {parser, typeCheck: 'off', raw: yes, optimise: yes}
+  MambaScript.js MambaScript.compile ast, bare: yes
+
+run = (src, parser) ->
+  # the compiler declares `present` itself (var present = console.log), so capture console.log
+  ctx = {out: [], JSON, Object}
+  ctx.console = {log: (x) -> ctx.out.push x}
+  vm.runInNewContext js(src, parser), ctx
+  ctx
+
+describe.each([['fast'], ['peg']]) 'object rest and spread (%s)', (parser) ->
+  it 'rest collects the keys the pattern did not name', ->
+    {out} = run "{id, password, safe...} = {id: 1, password: 'x', name: 'Ann', age: 3}\npresent [id, password, safe]", parser
+    expect(out[0]).toEqual [1, 'x', {name: 'Ann', age: 3}]
+
+  it 'rest can come first or in the middle', ->
+    {out} = run "{rest..., a} = {a: 1, b: 2}\n{c, more..., d} = {c: 3, d: 4, e: 5}\npresent [rest, a, c, more, d]", parser
+    expect(out[0]).toEqual [{b: 2}, 1, 3, {e: 5}, 4]
+
+  it 'rest is a shallow copy of own enumerable keys only', ->
+    {out} = run "proto = {inherited: 1}\nobj = Object.create proto\nobj.own = 2\nobj.nested = {deep: 3}\n{other...} = obj\npresent [other, other.nested is obj.nested, 'inherited' of other]", parser
+    expect(out[0]).toEqual [{own: 2, nested: {deep: 3}}, true, false]
+
+  it 'rest with string keys and defaults in the same pattern', ->
+    {out} = run "{'x-y': v, size = 10, rest...} = {'x-y': 1, color: 'red'}\npresent [v, size, rest]", parser
+    expect(out[0]).toEqual [1, 10, {color: 'red'}]
+
+  it 'nested rest', ->
+    {out} = run "{a: {b, inner...}, outer...} = {a: {b: 1, c: 2}, d: 3}\npresent [b, inner, outer]", parser
+    expect(out[0]).toEqual [1, {c: 2}, {d: 3}]
+
+  it 'spread copies and later keys win', ->
+    {out} = run "defaults = {color: 'red', size: 1}\nmerged = {defaults..., size: 2}\nagain = {size: 3, defaults...}\npresent [merged, again, defaults]", parser
+    expect(out[0]).toEqual [{color: 'red', size: 2}, {size: 1, color: 'red'}, {color: 'red', size: 1}]
+
+  it 'spreading two objects and a member expression', ->
+    {out} = run "a = {x: 1}\nb = {y: 2}\nc = {opts: {z: 3}}\npresent {a..., b..., c.opts..., w: 4}", parser
+    expect(out[0]).toEqual {x: 1, y: 2, z: 3, w: 4}
+
+  it 'spreading nothing or missing adds nothing', ->
+    {out} = run "n = null\npresent {n..., a: 1}\npresent {undefined..., b: 2}", parser
+    expect(out).toEqual [{a: 1}, {b: 2}]
+
+  it 'a spread alone is a shallow copy', ->
+    {out} = run "o = {k: {deep: 1}}\ncopy = {o...}\npresent [copy, copy isnt o, copy.k is o.k]", parser
+    expect(out[0]).toEqual [{k: {deep: 1}}, true, true]
+
+  it 'rest in a parameter pattern and in a loop variable', ->
+    {out} = run "f = ({id, rest...}) -> [id, rest]\npresent f {id: 1, a: 2}\nforEvery {n, meta...} in [{n: 1, tag: 'a'}]\n  present [n, meta]", parser
+    expect(out).toEqual [[1, {a: 2}], [1, {tag: 'a'}]]
+
+  it 'compiles spread to Object.assign and rest to a helper', ->
+    code = js "{id, rest...} = user\nclone = {user..., active: yes}", parser
+    expect(code).toMatch /rest = objectWithoutKeys\$\(cache\$, \['id'\]\)/
+    expect(code).toMatch /clone = Object\.assign\(\{\}, user, \{ active: true \}\)/
+    expect(code).toMatch /function objectWithoutKeys\$\(obj, keys\)/
+
+  it 'two rests are an error', ->
+    expect(-> js "{a..., b...} = o", parser).toThrow /collect the rest only once/
+
+  it 'both parsers agree on the tree', ->
+    src = "{a, rest...} = o\nx = {a..., b: 1, c.d...}\nf = ({p, q...}) -> q"
+    expect(js(src, 'fast')).toBe js(src, 'peg')
+  return
+
+describe 'object rest and spread (fast parser errors)', ->
+  it 'prefix dots get a hint', ->
+    expect(-> js "x = {...a}", 'fast').toThrow /dots go after the expression/
+  it 'a member expression inside braces must be spread', ->
+    expect(-> js "x = {a.b}", 'fast').toThrow /expected \.\.\. after a/
+  return
