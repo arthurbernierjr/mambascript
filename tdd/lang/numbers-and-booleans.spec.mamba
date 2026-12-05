@@ -1,0 +1,53 @@
+# Numbers and booleans: literal forms, floating point, the boolean words, truthiness.
+{parsers, run, first, evaluate, code, agree, rejects} = require './_support'
+
+describe.each(parsers) 'numbers and booleans (%s)', (parser) ->
+  describe 'number literals', ->
+    it 'decimal, float, exponent, hex, binary, octal', ->
+      expect(evaluate "[42, 3.5, 0.5, 1e3, 2.5e-2, 0xFF, 0b1010, 0o17, 1_000]", parser).toEqual [42, 3.5, 0.5, 1000, 0.025, 255, 10, 15, 1000]
+
+    it 'a float needs a digit before the point', ->
+      rejects "x = .5", parser, /unexpected '\.'/
+
+    it 'negative numbers and unary minus on expressions', ->
+      expect(evaluate "[-1, -(2 + 3), - -4, 5 - -1]", parser).toEqual [-1, -5, 4, 6]
+
+    it 'number methods on literals need a space or parentheses, as in JavaScript', ->
+      expect(evaluate "[(5).toString(), 5.5.toFixed(1), (255).toString(16)]", parser).toEqual ['5', '5.5', 'ff']
+
+    it 'floating point is IEEE 754, so 0.1 + 0.2 is not 0.3', ->
+      expect(evaluate "[0.1 + 0.2 is 0.3, Math.abs(0.1 + 0.2 - 0.3) < Number.EPSILON, (0.1 + 0.2).toFixed(2)]", parser).toEqual [no, yes, '0.30']
+
+    it 'NaN, Infinity and the ways to test them', ->
+      expect(evaluate "[0 / 0 is 0 / 0, Number.isNaN(0 / 0), 1 / 0, -1 / 0, Number.isFinite(1 / 0), typeof NaN]", parser).toEqual [no, yes, Infinity, -Infinity, no, 'number']
+
+    it 'integer division and remainder are spelled with Math.floor and %', ->
+      expect(evaluate "[Math.floor(7 / 2), 7 % 2, -7 % 2, Math.trunc(-7 / 2)]", parser).toEqual [3, 1, -1, -3]
+
+    it 'parsing and conversion', ->
+      expect(evaluate "[parseInt('42px'), parseFloat('3.5kg'), Number('12'), Number(''), Number('x'), +'7', String(7), (7).toString(2)]", parser).toEqual [42, 3.5, 12, 0, NaN, 7, '7', '111']
+
+    it 'safe integers and precision', ->
+      expect(evaluate "[Number.MAX_SAFE_INTEGER, 2 ** 53 is 2 ** 53 + 1, 9007199254740993n is 9007199254740993n]", parser).toEqual [9007199254740991, yes, yes]
+
+  describe 'booleans', ->
+    it 'yes, no, on, off, true, false', ->
+      expect(evaluate "[yes, no, on, off, true, false, yes is on, no is off]", parser).toEqual [yes, no, yes, no, yes, no, yes, yes]
+
+    it 'the falsy values are exactly these', ->
+      src = "falsy = (v for v in [0, '', nothing, missing, no, 0 / 0, 0n] when not v)\ntruthy = (v for v in ['0', 'false', [], {}, -1, ' '] when v)\npresent [falsy.length, truthy.length]"
+      expect(first src, parser).toEqual [7, 6]
+
+    it 'not not makes a boolean; Boolean() is the same', ->
+      expect(evaluate "[not not 'x', not not 0, Boolean([]), Boolean('')]", parser).toEqual [yes, no, yes, no]
+
+    it 'comparisons return booleans, and/or return operands', ->
+      expect(evaluate "[1 < 2, 'b' > 'a', typeof (1 < 2), 0 or 'fallback', 'a' and 0]", parser).toEqual [yes, yes, 'boolean', 'fallback', 0]
+
+    it 'is compares by value for primitives and by identity for objects', ->
+      expect(evaluate "[1 is 1.0, 'a' is 'a', [] is [], (o = {}) is o, nothing is missing, missing is undefined]", parser).toEqual [yes, yes, no, yes, no, yes]
+
+  describe 'parity', ->
+    it 'both parsers agree', ->
+      agree "a = [0xFF, 0b11, 0o7, 1e3, 0.5, 1_000, 2n]\nb = yes and on or no\nc = not off"
+  return

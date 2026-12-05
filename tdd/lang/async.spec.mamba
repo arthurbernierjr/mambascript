@@ -1,0 +1,68 @@
+# Asynchrony: waitForIt (await, implicit async), waitForAll, promises, ordering, errors, async methods,
+# comprehensions, top-level waitForIt.
+{parsers, run, first, evaluate, code, agree, rejects} = require './_support'
+
+# run the program and wait for the promise it stored in `done` (a top-level variable)
+settle = (src, parser) ->
+  r = run src, parser, {setTimeout}
+  r.result = waitForIt r.ctx.done
+  r
+
+describe.each(parsers) 'async (%s)', (parser) ->
+  it 'a function with waitForIt is async and returns a promise', ->
+    src = "f = -> waitForIt Promise.resolve(2)\ndone = f()\nisPromise = done areYouA Promise\npresent isPromise"
+    r = waitForIt settle src, parser
+    expect(r.out).toEqual [yes]
+    expect(r.result).toBe 2
+
+  it 'waitForIt unwraps in sequence; waitForAll runs promises together', ->
+    src = """
+      delay = (ms, v) -> make Promise (ok) -> setTimeout (-> ok v), ms
+      seq = ->
+        a = waitForIt delay 5, 'a'
+        b = waitForIt delay 5, 'b'
+        [a, b]
+      par = -> waitForAll [delay(5, 'x'), delay(1, 'y')]
+      done = seq().then (s) -> par().then (p) -> [s, p]
+    """
+    r = waitForIt settle src, parser
+    expect(r.result).toEqual [['a', 'b'], ['x', 'y']]
+
+  it 'the compiled function is async and the awaited expression is wrapped', ->
+    expect(code "f = -> waitForIt g()", parser).toMatch /async function[\s\S]*await g\(\)/
+    expect(code "f = -> waitForAll [a, b]", parser).toMatch /await Promise\.all\(\[/
+
+  it 'waitForIt in a method and in a bound function', ->
+    src = "blueprint S\n  constructor: (@v) ->\n  get: -> waitForIt Promise.resolve @v\n  arrow: => waitForIt Promise.resolve @v + 1\ns = make S 5\ndone = Promise.all [s.get(), s.arrow()]"
+    expect((waitForIt settle src, parser).result).toEqual [5, 6]
+
+  it 'a rejection becomes an exception for attempt / onFail', ->
+    src = "f = ->\n  attempt\n    waitForIt Promise.reject make Error 'nope'\n  onFail e\n    'caught ' + e.message\ndone = f()"
+    expect((waitForIt settle src, parser).result).toBe 'caught nope'
+
+  it 'an error thrown in an async function rejects its promise', ->
+    src = "f = ->\n  waitForIt Promise.resolve 1\n  panic 'later'\ndone = f().catch (e) -> 'rejected: ' + e.message"
+    expect((waitForIt settle src, parser).result).toBe 'rejected: later'
+
+  it 'waitForIt inside a loop runs the iterations in order', ->
+    src = "f = ->\n  out = []\n  forEvery n in [1, 2, 3]\n    out.push waitForIt Promise.resolve n * 2\n  out\ndone = f()"
+    expect((waitForIt settle src, parser).result).toEqual [2, 4, 6]
+
+  it 'waitForIt inside a comprehension makes the enclosing function async', ->
+    src = "f = -> (waitForIt Promise.resolve x for x in [1, 2])\ndone = f()"
+    expect((waitForIt settle src, parser).result).toEqual [1, 2]
+
+  it 'synchronous code runs before any awaited continuation', ->
+    src = "log = []\nf = ->\n  log.push 'in f'\n  waitForIt nothing\n  log.push 'after await'\np = f()\nlog.push 'after call'\ndone = p.then -> log"
+    expect((waitForIt settle src, parser).result).toEqual ['in f', 'after call', 'after await']
+
+  it 'a top-level waitForIt wraps the program in an async function', ->
+    expect(code "x = waitForIt f()", parser).toMatch /async function \(\) \{[\s\S]*await f\(\)/
+
+  it 'an async function returning a value resolves to it, and undefined when nothing is returned', ->
+    src = "f = ->\n  waitForIt nothing\n  'v'\ng = ->\n  waitForIt nothing\n  return\ndone = Promise.all [f(), g()]"
+    expect((waitForIt settle src, parser).result).toEqual ['v', undefined]
+
+  it 'parity', ->
+    agree "f = -> waitForIt g()\nh = => waitForAll [a, b]\nblueprint C\n  m: -> waitForIt @n()\nx = waitForIt y"
+  return
