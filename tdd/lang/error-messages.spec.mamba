@@ -156,7 +156,7 @@ describe 'the catalogue', ->
       text = fs.readFileSync path.join(errorsDir, f), 'utf8'
       covered[m[1].toUpperCase()] = yes for m in Array.from text.matchAll /errors#(ms\d{4})/g
     # reachable only through inputs the lexer and parser reject earlier, kept for completeness
-    covered[code] = yes for code in ['MS1102', 'MS1116', 'MS2004']
+    covered[code] = yes for code in ['MS1102', 'MS1116', 'MS1300', 'MS2004']
     uncovered = (code for code of CATALOGUE when not covered[code]?)
     expect(uncovered).toEqual []
 

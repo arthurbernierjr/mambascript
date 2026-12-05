@@ -33,6 +33,13 @@
   `scripts/perf-gate.js` enforces the speed-up in CI; a nightly workflow fuzzes.
 - Known deviations are listed in `tdd/parser/parity-exceptions.txt`;
   pre-existing compiler bugs found along the way are in `todos.md`.
+- **Destructuring defaults** (2026-12-05): `{name, age = 18, address: {city = 'NYC'}} = person`,
+  `[first = 'a', second] = letters`, `({a = 1}) ->`, loop variables and `onFail` patterns. A
+  default applies when the value is `nothing` or `missing` (the same `== null` rule as parameter
+  defaults), runs only when needed, left to right, and may use names bound earlier in the pattern.
+  `x = {a = 1}` in value position is an error (MS1301). Both parsers; `examples/destructuring-defaults.mamba`;
+  `tdd/lang/destructuring-defaults.spec.mamba`. Compile-stage errors now render as diagnostics
+  too (the compiler keeps the source on the Program node).
 - **Error messages rewritten** (2026-12-05). Every diagnostic now renders as
   `file:line:col  Kind  headline`, a code frame with the whole span underlined, a
   paragraph on why the rule exists, a `Fix:` with a concrete rewrite, and a `See`

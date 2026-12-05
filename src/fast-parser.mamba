@@ -739,6 +739,9 @@ class Parser
           rest.offset = m.offset
           rest.raw = m.raw
           members[j] = rest
+        else if m instanceof CS.AssignOp
+          # `[a = 1, b]`: a default value inside the pattern
+          members[j] = @defaulted m
         else
           @toAssignable m
         j++
@@ -749,8 +752,11 @@ class Parser
           # `{@a}`: the destructuring form positions the key with raw `@a`
           delete m.key.generated
           m.key.raw = m.expression.raw if @raw
-        else if m.key isnt m.expression
-          @toAssignable m.expression
+        else if m.expression instanceof CS.DefaultParam
+          @toAssignable m.expression.param
+        else if m.expression instanceof CS.AssignOp
+          # `{a: b = 1}`: a default value for a renamed member
+          m.expression = @defaulted m.expression
         else
           @toAssignable m.expression
       return node
@@ -765,6 +771,16 @@ class Parser
         else "#{node.data}"
       @fail "#{word} is a keyword and cannot be assigned to", null, {code: 'MS1106', atNode: node, why: "#{word} is MambaScript's spelling of the value #{meaning}; it cannot hold a value of its own.", fix: "choose another name, e.g. #{word}Items or is#{word[0].toUpperCase() + word[1..]}."}
     @fail 'the left side of = is not something that can be assigned to', null, {code: 'MS1105', why: 'The left side of = must be a variable, a property (a.b or a[i]) or a destructuring pattern ({a, b} or [x, y]).', fix: 'swap the sides if the value is on the left, or assign to a variable.'}
+
+  # `a = 1` inside a pattern: the assignment becomes a DefaultParam (the same node the
+  # parameter list builds), positioned like the assignment it came from
+  defaulted: (assign) ->
+    d = new CS.DefaultParam @toAssignable(assign.assignee), assign.expression
+    d.line = assign.line
+    d.column = assign.column
+    d.offset = assign.offset
+    d.raw = assign.raw
+    d
 
   # vardef (grammar.pegjs:1433): `name :: Type` without `=`
   vardefNode: (left, type, start) ->
@@ -1453,6 +1469,11 @@ class Parser
       key = @p (new CS.String v.memberName).g(), t
       return @rp new CS.ObjectInitialiserMember(key, v), t
     v = @parseObjectKey()
+    if @at(T.ASSIGN) and v instanceof CS.Identifier
+      @next()
+      d = @parseSecondaryExpression no
+      dp = @rp new CS.DefaultParam(v, d), t
+      return @rp new CS.ObjectInitialiserMember(v, dp), t
     @rp new CS.ObjectInitialiserMember(v, v), t
 
   # implicitObjectLiteralMember: key _ ":" _ value

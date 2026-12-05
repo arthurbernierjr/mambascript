@@ -1,0 +1,87 @@
+# Destructuring defaults: {a = 1}, [a = 1], {a: {b = 2}}, and in parameters. The rule: a default
+# applies when the value is nothing or missing (== null), exactly like parameter defaults.
+vm = require 'vm'
+path = require 'path'
+libDir = process.env.MAMBA_LIB ? path.join(__dirname, '..', '..', 'lib')
+MambaScript = require path.resolve(libDir, 'module')
+
+js = (src, parser) ->
+  ast = MambaScript.parse src, {parser, typeCheck: 'off', raw: yes, optimise: yes}
+  MambaScript.js MambaScript.compile ast, bare: yes
+
+run = (src, parser) ->
+  # the compiler declares `present` itself (var present = console.log), so capture console.log
+  ctx = {out: [], JSON, Object}
+  ctx.console = {log: (x) -> ctx.out.push x}
+  vm.runInNewContext js(src, parser), ctx
+  ctx
+
+describe.each([['fast'], ['peg']]) 'destructuring defaults (%s)', (parser) ->
+  it 'object pattern: default when the key is absent', ->
+    {out} = run "{name, age = 18} = {name: 'Ann'}\npresent [name, age]", parser
+    expect(out[0]).toEqual ['Ann', 18]
+
+  it 'object pattern: the value wins when present', ->
+    {out} = run "{age = 18} = {age: 40}\npresent age", parser
+    expect(out[0]).toBe 40
+
+  it 'nothing counts as absent (== null), unlike JavaScript', ->
+    {out} = run "{age = 18} = {age: null}\npresent age", parser
+    expect(out[0]).toBe 18
+
+  it 'renamed member with a default', ->
+    {out} = run "{age: years = 18} = {}\npresent years", parser
+    expect(out[0]).toBe 18
+
+  it 'nested patterns with defaults', ->
+    {out} = run "{address: {city = 'NYC', zip = '10001'}} = {address: {zip: '11201'}}\npresent [city, zip]", parser
+    expect(out[0]).toEqual ['NYC', '11201']
+
+  it 'array pattern with defaults and holes', ->
+    {out} = run "[a = 1, b = 2, c] = [undefined, 3]\npresent [a, b, c]", parser
+    expect(out[0]).toEqual [1, 3, undefined]
+
+  it 'array pattern: default then rest', ->
+    {out} = run "[first = 'x', rest...] = []\npresent [first, rest]", parser
+    expect(out[0]).toEqual ['x', []]
+
+  it 'a later default can use an earlier binding', ->
+    {out} = run "{a, b = a * 2} = {a: 5}\npresent b", parser
+    expect(out[0]).toBe 10
+
+  it 'a default expression runs only when needed', ->
+    {out} = run "calls = 0\nf = -> calls++; 9\n{a = f()} = {a: 1}\n{b = f()} = {}\npresent [a, b, calls]", parser
+    expect(out[0]).toEqual [1, 9, 1]
+
+  it 'defaults inside a destructured parameter', ->
+    {out} = run "greet = ({name, greeting = 'Hello'}) -> \"\#{greeting}, \#{name}\"\npresent greet {name: 'Ann'}\npresent greet {name: 'Bo', greeting: 'Yo'}", parser
+    expect(out).toEqual ['Hello, Ann', 'Yo, Bo']
+
+  it 'defaults inside an array parameter', ->
+    {out} = run "sum = ([a = 0, b = 0]) -> a + b\npresent sum [5]\npresent sum []", parser
+    expect(out).toEqual [5, 0]
+
+  it 'a destructured parameter that is itself defaulted', ->
+    {out} = run "f = ({a = 1} = {}) -> a\npresent f()\npresent f {a: 2}", parser
+    expect(out).toEqual [1, 2]
+
+  it 'in a forEvery loop variable', ->
+    {out} = run "forEvery {n, label = 'item'} in [{n: 1}, {n: 2, label: 'two'}]\n  present \"\#{label}\#{n}\"", parser
+    expect(out).toEqual ['item1', 'two2']
+
+  it 'in an onFail pattern', ->
+    {out} = run "attempt\n  panic 'boom'\nonFail {message = 'unknown'}\n  present message", parser
+    expect(out[0]).toBe 'boom'
+
+  it 'compiles to a null-checked conditional, caching the value once', ->
+    code = js "{age = 18} = person", parser
+    expect(code).toMatch /null != \(ref\$ = person\.age\) \? ref\$ : 18/
+
+  it 'a default in an object literal used as a value is an error', ->
+    expect(-> js "x = {a = 1}", parser).toThrow /default value .* only belongs in a destructuring pattern/
+    expect(-> js "f {a = 1}", parser).toThrow /default value .* only belongs in a destructuring pattern/
+
+  it 'both parsers agree on the tree', ->
+    src = "{a = 1, b: {c = 2}, d: [e = 3]} = o\n[x = 4, y] = arr\nf = ({p = 5}) -> p"
+    expect(js(src, 'fast')).toBe js(src, 'peg')
+  return

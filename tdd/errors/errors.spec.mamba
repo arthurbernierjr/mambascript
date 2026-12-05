@@ -16,7 +16,8 @@ render = (file) ->
   src = fs.readFileSync path.join(dir, file), 'utf8'
   mode = if /^#\s*typecheck/m.test src then 'error' else 'off'
   try
-    MambaScript.parse src, {filename: file, typeCheck: mode, parser: 'fast'}
+    ast = MambaScript.parse src, {filename: file, typeCheck: mode, parser: 'fast', raw: yes}
+    MambaScript.compile ast, bare: yes
     return "(accepted)\n"
   catch e
     strip(e.message) + '\n'

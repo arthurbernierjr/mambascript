@@ -364,6 +364,40 @@ Strings interpolate with `#{…}`; `"""` and `'''` are multi-line. Ranges:
 and heregexes `///…///`. Destructuring `{a, b} = obj`, `[x, y] = pair`; rest
 and spread `(first, rest...) ->`, `f args...`.
 
+### Destructuring defaults
+
+A member of a pattern may carry a default with `=`. The default applies when
+the value is `nothing` or `missing` (a `== null` check, the same rule as
+parameter defaults), so a `null` in the data is replaced too. Defaults run
+left to right, only when needed, and may use names bound earlier in the same
+pattern.
+
+```coffee
+{name, age = 18, address: {city = 'NYC'}} = person
+[first = 'a', second] = letters
+greet = ({name, greeting = 'Hello'}) -> "#{greeting}, #{name}"
+```
+```js
+cache$ = person;
+name = cache$.name;
+age = null != (ref$ = cache$.age) ? ref$ : 18;
+cache$1 = cache$.address;
+city = null != (ref$1 = cache$1.city) ? ref$1 : 'NYC';
+cache$2 = letters;
+first = null != (ref$2 = cache$2[0]) ? ref$2 : 'a';
+second = cache$2[1];
+greet = function (param$) {
+  var name, greeting;
+  name = param$.name;
+  greeting = null != (ref$ = param$.greeting) ? ref$ : 'Hello';
+  return '' + greeting + ', ' + name;
+};
+```
+
+A default only makes sense where a value is taken apart: `x = {a = 1}` is an
+error (MS1301), because that object is a value.
+
+
 ## Existence
 
 ### `x?`, `x exists`
