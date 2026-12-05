@@ -243,10 +243,11 @@ Nodes::clone = ->
   n = new ctor
   n[k] = v for own k, v of this
   n
-Nodes::instanceof = (ctors...) ->
+Nodes::instanceof = ->
   # The set of ancestor class names is fixed per class, so compute it once
   # and keep it on the constructor. This is the hottest function in the
-  # compiler (every rule match goes through it), so no arrays are built here.
+  # compiler (every rule match goes through it), so no arrays are built here:
+  # the constructors are read straight from `arguments`.
   klass = @constructor
   unless Object::hasOwnProperty.call klass, 'ancestry'
     ancestry = {}
@@ -254,8 +255,11 @@ Nodes::instanceof = (ctors...) ->
     ancestry[c::className] = yes for c in klass.superclasses
     klass.ancestry = ancestry
   ancestry = klass.ancestry
-  for ctor in ctors when ancestry[ctor::className]
-    return yes
+  n = arguments.length
+  i = 0
+  while i < n
+    return yes if ancestry[arguments[i].prototype.className]
+    i++
   no
 Nodes::r = (@raw) -> this
 Nodes::p = (@line, @column, @offset) -> this

@@ -5,7 +5,7 @@
 //      measured by timing the public API with the stages switched on one by one
 //   2. hot functions: a V8 CPU profile of the full compile, aggregated by function and by file
 //
-//   node scripts/profile.js [--parser fast|peg] [--rounds N] [--top N] [--json FILE] [DIR...]
+//   node scripts/profile.js [--compiler DIR] [--parser fast|peg] [--rounds N] [--top N] [--json FILE] [DIR...]
 //   npm run profile
 'use strict';
 const fs = require('fs');
@@ -20,7 +20,8 @@ const rounds = parseInt(opt('--rounds', '6'), 10);
 const top = parseInt(opt('--top', '25'), 10);
 const jsonOut = opt('--json', null);
 const child = argv.includes('--child');
-const skipNext = new Set(['--parser', '--rounds', '--top', '--json']);
+const compilerDir = path.resolve(ROOT, opt('--compiler', 'lib')); // another compiler directory, e.g. lib.scratch
+const skipNext = new Set(['--parser', '--rounds', '--top', '--json', '--compiler']);
 const dirs = argv.filter((a, i) => !a.startsWith('--') && !skipNext.has(argv[i - 1])).map((d) => path.resolve(ROOT, d));
 if (!dirs.length) dirs.push(path.join(ROOT, 'src'), path.join(ROOT, 'examples'));
 
@@ -34,7 +35,7 @@ for (const d of dirs) {
     }
   })(d);
 }
-const MS = require(path.join(ROOT, 'lib', 'module'));
+const MS = require(path.join(compilerDir, 'module'));
 const base = (x) => ({ raw: true, filename: x.f, inputSource: x.f, parser, warn: () => {} });
 const stages = {
   parse: (x) => { delete global._root_; MS.parse(x.src, Object.assign(base(x), { optimise: false, typeCheck: 'off' })); },
@@ -79,7 +80,7 @@ for (const [k, v] of Object.entries(split)) console.log(`  ${k.padEnd(10)} ${v.t
 
 // ---- 2. CPU profile of the full compile ----
 const profDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mamba-prof-'));
-const r = spawnSync(process.execPath, ['--cpu-prof', `--cpu-prof-dir=${profDir}`, __filename, '--child', '--rounds', String(rounds), ...(parser ? ['--parser', parser] : []), ...dirs], { encoding: 'utf8' });
+const r = spawnSync(process.execPath, ['--cpu-prof', `--cpu-prof-dir=${profDir}`, __filename, '--child', '--rounds', String(rounds), '--compiler', compilerDir, ...(parser ? ['--parser', parser] : []), ...dirs], { encoding: 'utf8' });
 if (r.status !== 0) { console.error(r.stderr); process.exit(1); }
 const profFile = fs.readdirSync(profDir).find((f) => f.endsWith('.cpuprofile'));
 const prof = JSON.parse(fs.readFileSync(path.join(profDir, profFile), 'utf8'));
