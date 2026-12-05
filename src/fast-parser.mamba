@@ -834,6 +834,15 @@ class Parser
       node = @rp new CS.NewOp(ctor, args), start
       node.typeArguments = typeArgs or null
       return node
+    if not noObj and @at(NEWLINE) and (@flags[@i] & FLAG_NL_BEFORE_INDENT) isnt 0 and @isObjectKeyStart(@i + 2)
+      # `new X\n  key: value` (secondaryArgumentList, second alternative)
+      @skip()
+      @skip()
+      obj = @parseImplicitObjectLiteral()
+      @expectDedent()
+      node = @rp new CS.NewOp(ctor, [obj]), start
+      node.typeArguments = typeArgs or null
+      return node
     @rp new CS.NewOp(ctor, []), start
 
   # member accesses, calls and generics following a primary expression;
