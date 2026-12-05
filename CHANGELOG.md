@@ -46,8 +46,11 @@
   at the top level is declared once (`var x;`, not `var x, x;`); `o[key()] or= v`, `and=` and `?=`
   evaluate a computed target once. Conformance suites `tdd/lang/{control-flow, operators,
   existence-and-soaks, strings, functions, classes, comprehensions-ranges-slices, assignment,
-  objects-and-arrays, scope, exceptions}.spec.mamba` (both parsers, output executed) pin these and
-  the rest of the core language.
+  objects-and-arrays, scope, exceptions, numbers-and-booleans, async, comments-embedded-js-macros,
+  indentation, types, cli}.spec.mamba` (both parsers, output executed; the CLI through child
+  processes) pin these and the rest of the core language. `mamba -p file.mamba` prints the compiled
+  JavaScript as the README says (`-p`, `--esm` and `--cjs` imply `-c`; before, `-p` alone ran the
+  file).
 - **ES modules** (2026-12-05): `grab`/`share` stay the syntax; `modules: 'esm'` (API), `mamba -c --esm`
   or a `"type": "module"` package produce `import`/`export`: `grab x from 'm'`, `grab {a, b: c} from
   'm'`, `grab * as ns from 'm'`, `grab 'm'`, `share X` (default), `share {a, b}`, `share {name: expr}`,

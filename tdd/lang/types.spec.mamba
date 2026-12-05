@@ -1,0 +1,117 @@
+# The type checker as a language feature: annotations, structs, nullable, arrays, function types,
+# generics, implements, modes. Both parsers.
+{parsers, MambaScript, agree} = require './_support'
+
+# compile with the checker in error mode; returns the thrown error or null
+check = (src, parser, mode = 'error') ->
+  warnings = []
+  try
+    MambaScript.parse src, {parser, typeCheck: mode, raw: yes, optimise: no, filename: 'inline.mamba', warn: (m) -> warnings.push m}
+    {error: null, warnings}
+  catch e
+    {error: e, warnings}
+
+passes = (src, parser) ->
+  {error} = check src, parser
+  expect(error?.message ? null).toBe null
+
+fails = (src, parser, pattern) ->
+  {error} = check src, parser
+  expect(error).not.toBe null
+  expect(error.message).toMatch pattern if pattern
+  return
+
+describe.each(parsers) 'types (%s)', (parser) ->
+  describe 'annotations', ->
+    it 'a declared variable must keep its type', ->
+      passes "x :: Int = 1\nx = 2", parser
+      fails "x :: Int = 'a'", parser, /declared as Int.*String/
+      fails "x :: Int = 1\nx = 'later'", parser, /Int/
+
+    it 'Int, Float and Number form a chain; String and Boolean are separate', ->
+      passes "a :: Float = 1\nb :: Number = 1.5\nc :: Boolean = yes\nd :: String = 'x'", parser
+      fails "n :: Int = 1.5", parser, /Int/
+      fails "b :: Boolean = 'yes'", parser, /Boolean/
+
+    it 'untyped values flow anywhere (gradual typing)', ->
+      passes "anything = JSON.parse '1'\nn :: Int = anything", parser
+
+    it 'nullable types accept nothing; plain types do not', ->
+      passes "x :: Int? = nothing\nx = 3", parser
+      fails "y :: Int = nothing", parser, /Int/
+
+    it 'arrays of a type', ->
+      passes "xs :: Int[] = [1, 2]\nnames :: String[] = []", parser
+      fails "xs :: Int[] = ['two']", parser, /Int\[\]/
+      fails "xs :: Int[] = [1]\nxs = ['a']", parser, /Int\[\]/
+
+    # TODO(type-checker): a mixed literal ([1, 'two']) is not an Int[] but is accepted (todos.md)
+    it.skip 'a mixed array literal is rejected', ->
+      fails "xs :: Int[] = [1, 'two']", parser, /Int/
+
+    it 'structural object types', ->
+      passes "p :: {x :: Int, y :: Int} = {x: 1, y: 2}", parser
+      fails "p :: {x :: Int, y :: Int} = {x: 1}", parser, /y/
+
+  describe 'functions', ->
+    it 'parameter and return types are checked at the call and in the body', ->
+      passes "add = (a :: Int, b :: Int) :: Int -> a + b\nadd 1, 2", parser
+      fails "add = (a :: Int, b :: Int) :: Int -> a + b\nadd 1, 'x'", parser, /Int/
+      fails "f = (n :: Int) :: String -> n", parser, /String/
+
+    it 'function types on variables, in both spellings', ->
+      passes "f :: (Int, Int) -> Int = (a, b) -> a + b\ng :: Int * Int -> Int = (a, b) -> a * b", parser
+      fails "f :: (Int) -> Int = (a) -> 'no'", parser, /Int/
+
+    it 'a callback passed to a typed parameter is checked', ->
+      fails "each = (xs :: Int[], f :: (Int) -> Int) -> f x for x in xs\neach [1], (x) -> 'bad'", parser, /Int/
+
+  describe 'structs and blueprints', ->
+    it 'struct declares a named structural type', ->
+      src = "struct Point\n  x :: Int\n  y :: Int\np :: Point = {x: 1, y: 2}"
+      passes src, parser
+      fails "struct Point\n  x :: Int\n  y :: Int\np :: Point = {x: 1}", parser, /y/
+
+    it 'implements checks a blueprint against a struct', ->
+      passes "struct Named\n  name :: String\nblueprint User implements Named\n  name :: String\n  constructor: (@name) ->", parser
+      fails "struct Named\n  name :: String\nblueprint G implements Named\n  name :: Int\n  constructor: ->", parser, /name/
+
+    # TODO(type-checker): a blueprint that declares none of the struct's members passes implements (todos.md)
+    it.skip 'a blueprint missing a member of the struct it implements is rejected', ->
+      fails "struct Named\n  name :: String\nblueprint Ghost implements Named\n  constructor: ->", parser, /name/
+
+    it 'generic structs are instantiated at the use site', ->
+      passes "struct Box<T>\n  value :: T\nb :: Box<Int> = {value: 1}", parser
+      fails "struct Box<T>\n  value :: T\nb :: Box<Int> = {value: 'x'}", parser, /Int/
+
+    it 'a redeclaration with another type is an error; plain reassignment is not', ->
+      fails "x :: Int = 1\nx :: String = 'a'", parser, /x/
+      passes "x :: Int = 1\nx = 2", parser
+
+  describe 'modes', ->
+    it 'warn mode reports and continues; off mode skips the checker', ->
+      {error, warnings} = check "x :: Int = 'a'", parser, 'warn'
+      expect(error).toBe null
+      expect(warnings.length).toBe 1
+      expect(warnings[0]).toMatch /inline\.mamba:1:/
+      {error, warnings} = check "x :: Int = 'a'", parser, 'off'
+      expect(error).toBe null
+      expect(warnings).toEqual []
+
+    it 'the message names the file, position, both types and a fix', ->
+      {error} = check "age :: Int = 'thirty'", parser
+      expect(error.message).toMatch /inline\.mamba:1:\d+\s+TypeError/
+      expect(error.message).toMatch /Int/
+      expect(error.message).toMatch /String/
+      expect(error.message).toMatch /Fix:/
+
+  describe 'output', ->
+    it 'types leave no trace in the JavaScript', ->
+      ast = MambaScript.parse "n :: Int = 3\nf = (a :: Int) :: Int -> a", {parser, typeCheck: 'error', raw: yes, optimise: yes}
+      out = MambaScript.js MambaScript.compile ast, {bare: yes}
+      expect(out).not.toMatch /Int/
+      expect(out).toMatch /n = 3;/
+
+    it 'parity', ->
+      agree "struct P<T>\n  v :: T\nx :: Int? = nothing\nf = (a :: Int, b :: String[]) :: P<Int> -> {v: a}\nblueprint C implements P\n  v :: Int\n  constructor: (@v) ->"
+  return
