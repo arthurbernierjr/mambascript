@@ -55,3 +55,35 @@ source map is wanted (6%), the optimiser walk's `in$` scans over
 `listMembers` and `ancestry.unshift/shift` (6%), `Nodes.instanceof` (6%, now
 mostly the switch-style rule matching in the optimiser), `possibilitiesOf` and
 `concat` (6%).
+
+## Against TypeScript (2026-12-05)
+
+`npm run bench:ts` (`scripts/bench-ts.js`) installs `typescript@5` into
+`lib.bench-ts/` (never a dependency) and compiles the same programs with both:
+every MambaScript file of the corpus, and the JavaScript it produces as
+TypeScript's input (JavaScript is valid TypeScript, so both see a program of
+the same size and shape). Best of five rounds after a warm-up.
+
+Corpus: 110 programs, 629 KB of MambaScript; the JavaScript it compiles to (766 KB) is TypeScript's input. Best of 5 rounds after a warm-up; node v24.13.0, typescript 5.9.3, MambaScript 2.0.0, 2026-12-05.
+
+| | MambaScript | TypeScript | how |
+|---|---|---|---|
+| cold start, one small file (CLI) | 67 ms | 47 ms | node itself: 19 ms |
+| parse only | 19551 KB/s | 17832 KB/s | MambaScript.parse vs ts.createSourceFile |
+| transpile, no type check | 612 KB/s | 3053 KB/s | full compile (typeCheck off) vs ts.transpileModule |
+| compile with type checking | 528 KB/s (1191 ms) | 1278 KB/s (599 ms + 0 ms lib.d.ts) | typeCheck warn vs createProgram + getPreEmitDiagnostics + emit, skipLibCheck |
+| resident memory after the checked run | 653 MB | 730 MB | same process, TypeScript measured after MambaScript |
+
+Reading the table: the two parsers are equally fast. TypeScript's
+`transpileModule` is five times faster than a MambaScript compile with the
+checker off, because MambaScript's back end (optimiser, scope analysis, the
+CoffeeScript-style lowering to ES5 and escodegen) does more work per
+kilobyte than TypeScript's type-stripping emit. With type checking on the gap
+is 2.4x; TypeScript's checker is far more thorough, and its standard library
+load (`lib.d.ts`) is skipped here, which is why its first checked compile in a
+real project costs a few hundred milliseconds more than the table shows. Cold
+start favours `tsc` by 20 ms. The honest summary: TypeScript is the faster
+compiler; MambaScript is fast enough that a full build of a real application
+(the 15 files of `../mamba-cookout`) takes a fraction of a second, and its
+parser is not the bottleneck. The next lever is the back end
+(`docs/perf.md`, "Where the time goes").

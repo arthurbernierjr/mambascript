@@ -1,0 +1,3 @@
+# Golden baseline: reference section "`forEvery … in` → `for` over an array" (docs/reference.md)
+forEvery n in [1, 2, 3]
+  present n

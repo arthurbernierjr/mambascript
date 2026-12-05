@@ -1,0 +1,7 @@
+# Golden baseline: reference section "Grammar" (docs/reference.md)
+# typecheck
+n :: Int = 3
+x :: Number? = null
+list :: Int[] = [1, 2, 3]
+add :: (Int, Int) -> Int = (a, b) -> a + b
+mul :: Int * Int -> Int = (a, b) -> a * b

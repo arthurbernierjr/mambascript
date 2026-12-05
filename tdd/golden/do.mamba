@@ -1,0 +1,3 @@
+# Golden baseline: reference section "`do` → call immediately" (docs/reference.md)
+forEvery n in [1, 2]
+  do (n) -> setTimeout (-> present n), 10

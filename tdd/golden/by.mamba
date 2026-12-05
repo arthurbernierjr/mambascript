@@ -1,0 +1,5 @@
+# Golden baseline: reference section "`by` → step" (docs/reference.md)
+forEvery n in [0..10] by 2
+  present n
+
+walk = (s) -> (i for i in [6..0] by s)      # walk(-2) is [6, 4, 2, 0], walk(3) is []

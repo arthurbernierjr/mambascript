@@ -1,0 +1,6 @@
+# Golden baseline: reference section "`until` → `while (!…)`, `loop` → `while (true)`" (docs/reference.md)
+until done
+  tick()
+
+loop
+  bail if finished()

@@ -1,0 +1,2 @@
+# Golden baseline: reference section "`x?`, `x exists`" (docs/reference.md)
+if token exists then go()

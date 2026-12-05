@@ -1,0 +1,6 @@
+# Golden baseline: reference section "Tagged templates" (docs/reference.md)
+present upper"hello #{name}, you are #{age}"
+query = sql"""
+  SELECT * FROM users
+  WHERE id = #{id}
+  """

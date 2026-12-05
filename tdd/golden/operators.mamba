@@ -1,0 +1,9 @@
+# Golden baseline: reference section "Operators" (docs/reference.md)
+ok = a also b
+same = a is b
+different = a aint b
+flag = not done
+if dog areYouA Animal then present 'yes'
+thanos obj.key
+if config has 'port' then listen config.port
+if 2 in [1, 2, 3] then present 'found'
