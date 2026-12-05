@@ -65,6 +65,7 @@
     "vendor",
     "bin",
     "utils/esm.js",
+    "esm.js",
     "register.js",
     "decision.js",
     "stdlib.js",

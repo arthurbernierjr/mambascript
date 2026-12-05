@@ -1,0 +1,11 @@
+cjs-default-after-named.mamba:2:1  SyntaxError  share X would overwrite the named shares above it
+
+  1 | share {a}
+> 2 | share B
+    | ^^^^^^^
+
+  In CommonJS output share X becomes module.exports = X, which replaces the object the named shares were written to.
+
+  Fix: put share X first, or make it a named share too: share {X}.
+
+  See https://mambascript.org/docs/reference/errors#ms3003

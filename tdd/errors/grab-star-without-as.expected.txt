@@ -1,0 +1,10 @@
+grab-star-without-as.mamba:1:8  SyntaxError  expected as and a name after * in a grab statement
+
+> 1 | grab * from 'm'
+    |        ^^^^
+
+  grab * as name from 'module' binds the whole module to one name.
+
+  Fix: write grab * as fs from 'fs'.
+
+  See https://mambascript.org/docs/reference/errors#ms3004

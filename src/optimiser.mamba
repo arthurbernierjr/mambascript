@@ -86,7 +86,7 @@ mayHaveSideEffects =
       -> no
     ]
     [
-      MS.Break, MS.Continue, MS.Debugger, MS.DeleteOp, MS.NewOp, MS.Return, MS.Super, MS.Yield, MS.ForFrom, MS.TaggedTemplate
+      MS.Break, MS.Continue, MS.Debugger, MS.DeleteOp, MS.NewOp, MS.Return, MS.Super, MS.Yield, MS.ForFrom, MS.TaggedTemplate, MS.Grab, MS.Share, MS.DynamicImport
       MS.PreDecrementOp, MS.PreIncrementOp, MS.PostDecrementOp, MS.PostIncrementOp
       MS.ClassProtoAssignOp, MS.Constructor, MS.Throw, MS.JavaScript, MS.ExtendsOp
       MS.AwaitOp

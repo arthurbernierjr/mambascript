@@ -136,6 +136,7 @@ possibilitiesOf = (node) ->
         beingDeclared node.nameAssignee
         possibilitiesOf node.parent
       ]
+    when node.instanceof CS.Grab, CS.Share then possibilitiesOf node.cjs
     when node.instanceof CS.ForIn, CS.ForOf, CS.ForFrom
       concat [
         beingDeclared node.keyAssignee

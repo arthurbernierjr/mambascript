@@ -181,7 +181,7 @@ asyncify = (node) ->
     node
   else if (node.instanceof JS.CallExpression) and (fn = iifeFunction node.callee)? and fn.generated and fn.async and not fn.generator
     new JS.AwaitExpression node
-  else if (node.instanceof JS.Program) and containsAwaitShallow node
+  else if (node.instanceof JS.Program) and not node.esm and containsAwaitShallow node
     wrapper = (new JS.FunctionExpression null, [], new JS.BlockStatement node.body).g()
     wrapper.async = yes
     node.body = [stmt new JS.CallExpression (memberAccess wrapper, 'call'), [new JS.ThisExpression]]
@@ -232,9 +232,15 @@ builtinDeclarations = (block, inScope, options) ->
   builtins = builtinGlobals options
   referenced = nub concatMap block, referencedIdentifiers
   declared = union inScope, concatMap block, declaredIdentifiersDeep
+  imports = []
   decls = for own name, declare of builtins when name in referenced and name not in declared
+    if options.modules is 'esm' and name is '_'
+      # the stdlib is imported, not required, in ES module output
+      imports.push new JS.ImportDeclaration [new JS.ImportDefaultSpecifier new JS.Identifier '_'], new JS.Literal(options.stdlibPath ? 'mambascript/stdlib')
+      continue
     declare()
-  if decls.length then [new JS.VariableDeclaration 'var', decls] else []
+  decls = (d for d in decls when d?)
+  imports.concat (if decls.length then [new JS.VariableDeclaration 'var', decls] else [])
 
 declarationsNeeded = (node) ->
   return [] unless node?
@@ -372,6 +378,24 @@ checkLoopLabel = (node, ancestry, word) ->
   why = if shadowed then "#{node.label}: … here is the last line of its block, so its value is used and it is read as an object with one member, not as a label." else "#{word} #{node.label} jumps out of the loop labeled #{node.label}, so that label must be on a loop that encloses this line.#{known}"
   fix = if shadowed then "put a line after the loop (its result, or `return`) so the labeled loop is a statement." else "label the loop on its own line: #{node.label}: forEvery …, or use plain #{word} for the nearest loop."
   compileError node, "no loop is labeled #{node.label} here", {code: 'MS1131', why, fix}
+
+# the statements of the top level, looking through the SeqOps the optimiser makes of a Block
+topLevelStatements = (node) ->
+  return [] unless node?
+  if node.instanceof CS.Block then concatMap node.statements, topLevelStatements
+  else if node.instanceof CS.SeqOp then (topLevelStatements node.left).concat topLevelStatements node.right
+  else [node]
+
+# ES module imports and exports must be top-level statements
+atTopLevel = (node, ancestry, word) ->
+  ok = yes
+  for a in ancestry
+    break if a.instanceof CS.Program
+    unless a.instanceof CS.Block, CS.SeqOp
+      ok = no
+      break
+  return if ok
+  compileError node, "#{word} must be at the top level of the file", {code: 'MS3002', why: 'ES modules are static: every import and export is known before the code runs, so they cannot sit inside a function, a loop or an if.', fix: (if word is 'grab' then "move the grab to the top of the file, or load on demand with waitForIt import('module')." else 'move the share to the top level of the file.')}
 
 # Is this ObjectInitialiser/ArrayInitialiser a destructuring pattern? Walk out of enclosing
 # pattern nodes, then look at what holds the outermost one: an assignment's left side, a
@@ -608,8 +632,10 @@ for own h, fn of helpers
       usedHelpers[h] = yes
       enabledHelpers.push fn()
     new JS.CallExpression helperNames[h], arguments
+esmState = {defaultShared: no}
 resetHelpers = ->
   enabledHelpers.length = 0
+  esmState.defaultShared = no
   usedHelpers = {}
 
 inlineHelpers =
@@ -643,6 +669,9 @@ class exports.Compiler
       block =
         if block.instanceof JS.BlockStatement then block.body
         else [block]
+      # a statement that lowers to several (a named share) comes back as a block: splice it in
+      flattenBlocks = (stmts) -> concatMap stmts, (s) -> if s.instanceof JS.BlockStatement then flattenBlocks s.body else [s]
+      block = flattenBlocks block
 
       # Push function declaration helpers, unshift all other types (VariableDeclarations, etc.)
       [fnDeclHelpers, otherHelpers] = partition enabledHelpers, (helper) -> helper.instanceof JS.FunctionDeclaration
@@ -652,14 +681,27 @@ class exports.Compiler
       [].unshift.apply block, builtinDeclarations block, inScope, options
       decls = nub concatMap block, declarationsNeededRecursive
       if decls.length > 0
-        if options.bare
+        if options.bare or options.modules is 'esm'
           block.unshift makeVarDeclaration decls
         else
           # add a function wrapper
           block = [stmt new JS.UnaryExpression 'void', new JS.CallExpression (memberAccess (new JS.FunctionExpression null, [], new JS.BlockStatement block), 'call'), [new JS.ThisExpression]]
       # generate node
+      if options.modules is 'esm'
+        # imports first, in source order; everything else keeps its order
+        [imports, rest] = partition block, (s) -> s.instanceof JS.ImportDeclaration
+        block = imports.concat rest
       pkg = require './../package.json'
+      if options.modules isnt 'esm'
+        # CommonJS: `share X` after `share {a}` would clobber the named exports
+        seenNamed = no
+        for st in topLevelStatements(@body) when st.instanceof CS.Share
+          if st.isAll or (st.expression instanceof CS.ObjectInitialiser and st.expression.members.length and (st.expression.members.every (m) -> m.key instanceof CS.Identifier or m.key instanceof CS.String))
+            seenNamed = yes
+          else if seenNamed
+            compileError st, 'share X would overwrite the named shares above it', {code: 'MS3003', why: 'In CommonJS output share X becomes module.exports = X, which replaces the object the named shares were written to.', fix: 'put share X first, or make it a named share too: share {X}.'}
       program = new JS.Program block
+      program.esm = options.modules is 'esm'
       program.leadingComments = [
         type: 'Line'
         value: " Generated by MambaScript #{pkg.version}"
@@ -1387,6 +1429,51 @@ class exports.Compiler
     [CS.LogicalNotOp, ({expression: e}) -> new JS.UnaryExpression '!', expr e]
     [CS.BitNotOp, ({expression: e}) -> new JS.UnaryExpression '~', expr e]
     [CS.TypeofOp, ({expression: e}) -> new JS.UnaryExpression 'typeof', expr e]
+    [CS.Grab, ({compile, options, ancestry}) ->
+      return compile @cjs unless options.modules is 'esm'
+      atTopLevel this, ancestry, 'grab'
+      src = new JS.Literal @source.data
+      specifiers =
+        if not @assignee? then []
+        else if @isNamespace then [new JS.ImportNamespaceSpecifier new JS.Identifier @assignee.data]
+        else if @assignee.instanceof CS.Identifier then [new JS.ImportDefaultSpecifier new JS.Identifier @assignee.data]
+        else if @assignee.instanceof CS.ObjectInitialiser
+          for m in @assignee.members
+            unless (m.key instanceof CS.Identifier or m.key instanceof CS.String) and m.expression instanceof CS.Identifier and not m.computed
+              compileError m, 'grab cannot destructure deeper than one level', {code: 'MS3001', why: 'An import binds names, not patterns: grab {a, b: c} from \'m\' is the whole vocabulary.', fix: "grab the member first, then take it apart: grab {a} from 'm' and {b} = a."}
+            new JS.ImportSpecifier (new JS.Identifier m.key.data), new JS.Identifier m.expression.data
+        else
+          compileError this, 'grab cannot destructure deeper than one level', {code: 'MS3001', why: 'An import binds names, not patterns.', fix: "grab a name or {names} from 'm'."}
+      new JS.ImportDeclaration specifiers, src
+    ]
+    [CS.Share, ({compile, options, ancestry, expression}) ->
+      return compile @cjs unless options.modules is 'esm'
+      atTopLevel this, ancestry, 'share'
+      if @isAll
+        return new JS.ExportAllDeclaration new JS.Literal @source.data
+      e = @expression
+      named = e instanceof CS.ObjectInitialiser and e.members.length > 0 and (e.members.every (m) -> (m.key instanceof CS.Identifier or m.key instanceof CS.String) and not m.computed)
+      unless named
+        if esmState.defaultShared
+          compileError this, 'a file has one default share', {code: 'MS3003', why: 'share X is the default export; an ES module has exactly one.', fix: 'share the others by name: share {helper, other}.'}
+        esmState.defaultShared = yes
+        return new JS.ExportDefaultDeclaration expression
+      if @source?
+        return new JS.ExportNamedDeclaration null, (for m in e.members then new JS.ExportSpecifier (new JS.Identifier m.key.data), new JS.Identifier m.key.data), new JS.Literal @source.data
+      pre = []
+      specifiers = for m, i in e.members
+        unless /^[A-Za-z_$][\w$]*$/.test m.key.data
+          compileError m, 'a shared name must be an identifier', {code: 'MS3003', why: 'export {…} takes names; a string key cannot be exported.', fix: 'rename the member, or share an object: share {names: {…}}.'}
+        if m.expression instanceof CS.Identifier and m.expression.data is m.key.data
+          new JS.ExportSpecifier (new JS.Identifier m.key.data), new JS.Identifier m.key.data
+        else
+          tmp = genSym m.key.data
+          pre.push stmt new JS.AssignmentExpression '=', tmp, expression.properties[i].value
+          new JS.ExportSpecifier tmp, new JS.Identifier m.key.data
+      decl = new JS.ExportNamedDeclaration null, specifiers, null
+      if pre.length then new JS.BlockStatement pre.concat [decl] else decl
+    ]
+    [CS.DynamicImport, ({expression}) -> new JS.ImportExpression expr expression]
     [CS.TaggedTemplate, ({tag, quasis, expressions}) ->
       # the raw text is rebuilt from the cooked value (the build compiles without source raw)
       escapeRaw = (s) -> s.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${')
@@ -1487,12 +1574,12 @@ class exports.Compiler
         children[childName] =
           if childName in @listMembers
             for member in this[childName]
-              jsNode = walk.call member, fn, inScope, ancestry
+              jsNode = walk.call member, fn, inScope, ancestry, options
               inScope = extendScope inScope, envEnrichments member, inScope
               jsNode
           else
             child = this[childName]
-            jsNode = walk.call child, fn, inScope, ancestry
+            jsNode = walk.call child, fn, inScope, ancestry, options
             inScope = extendScope inScope, envEnrichments child, inScope
             jsNode
 
@@ -1500,7 +1587,7 @@ class exports.Compiler
       children.ancestry = ancestry
       children.options = options
       children.compile = (node) ->
-        walk.call node, fn, inScope, ancestry
+        walk.call node, fn, inScope, ancestry, options
 
       do ancestry.shift
       jsNode = fn.call this, children

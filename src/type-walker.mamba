@@ -993,6 +993,10 @@ walkFunctionApplication = (node, scope) ->
     if left and right
       checkTypeAnnotation scope, node, left, right
 
+walkDynamicImport = (node, scope) ->
+  walk node.expression, scope
+  node.typeAnnotation = ImplicitAny
+
 walkYield = (node, scope) ->
   walk node.expression, scope if node.expression?
   node.typeAnnotation = ImplicitAny
@@ -1090,6 +1094,8 @@ walk = (node, scope) ->
     # waitForIt
     when node.instanceof MS.AwaitOp then walkAwaitOp node, scope
     when node.instanceof MS.Yield then walkYield node, scope
+    when node.instanceof MS.Grab, MS.Share then walk node.cjs, scope
+    when node.instanceof MS.DynamicImport then walkDynamicImport node, scope
     when node.instanceof MS.LogicalNotOp then walkLogicalNotOp node, scope
     # While / until / loop
     when node.instanceof MS.While then walkWhile node, scope

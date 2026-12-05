@@ -1,12 +1,12 @@
 # Roadmap
 
 MambaScript 2.0 shipped the sentence keywords, a working type checker, `waitForIt`,
-zero runtime dependencies, MambaView + Decision + the `_` standard library, and a
-self-hosted fixpoint build. What comes next, roughly in order:
+zero runtime dependencies, MambaView + Decision + the `_` standard library, a
+self-hosted fixpoint build, and (2026-12-05) destructuring defaults, object rest/spread,
+numeric separators and BigInt, computed keys, labeled loops, generators, tagged templates
+and ES-module output with a Node loader. What comes next, roughly in order:
 
-1. Native ES modules: `grab`/`share` emit `import`/`export` when a project opts in, plus a Node loader hook so `import './x.mamba'` works.
-1. Object rest/spread and destructuring defaults (`{a, rest...} = obj`, `{a = 1} = obj`).
-1. `??` and native `?.` output (ES2020) behind an output-target option; `let`/`const` emission.
+1. `??` and native `?.` output (ES2020) behind an output-target option; `let`/`const` emission; native `**` (so BigInt exponents work).
 1. `mamba --watch` for compile-on-save.
 1. Fold the `mambascript` low-level CLI into `mamba` (one command, sub-commands).
 1. Use the 2.0 keywords inside `src/` itself (needs one more bootstrap), then port `vendor/` to MambaScript file by file.

@@ -1,0 +1,12 @@
+esm-two-defaults.mamba:3:1  SyntaxError  a file has one default share
+
+  1 | # modules: esm
+  2 | share A
+> 3 | share B
+    | ^^^^^^^
+
+  share X is the default export; an ES module has exactly one.
+
+  Fix: share the others by name: share {helper, other}.
+
+  See https://mambascript.org/docs/reference/errors#ms3003

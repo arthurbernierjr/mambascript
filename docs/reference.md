@@ -704,33 +704,60 @@ works.
 
 ## Modules
 
-### `grab … from …`, `grab …` → `require`
+`grab` and `share` are the module syntax. The output format is chosen by
+`modules: 'esm'` in the API, `mamba -c --esm`, or `"type": "module"` in the
+nearest `package.json`; the default is CommonJS, byte-identical to 0.5.x.
+
+| MambaScript | CommonJS (default) | ES module (`--esm`) |
+|---|---|---|
+| `grab x from 'm'` | `x = require('m')` | `import x from 'm'` |
+| `grab {a, b: c} from 'm'` | destructured `require` | `import {a, b as c} from 'm'` |
+| `grab * as ns from 'm'` | `ns = require('m')` | `import * as ns from 'm'` |
+| `grab 'm'` | `require('m')` | `import 'm'` |
+| `share X` (once) | `module.exports = X` | `export default X` |
+| `share {a, b}` | `module.exports.a = a; …` | `export {a, b}` |
+| `share {name: expr}` | `module.exports.name = expr` | `name$ = expr; export {name$ as name}` |
+| `share {a, b} from 'm'` | `module.exports.a = require('m').a; …` | `export {a, b} from 'm'` |
+| `share * from 'm'` | `Object.assign(module.exports, require('m'))` | `export * from 'm'` |
+| `waitForIt import('m')` | `await import('m')` | `await import('m')` |
 
 ```coffee
-grab fs from 'fs'
-grab {readFile} from 'fs'
-grab 'dotenv/config'
+grab express from 'express'
+grab {join, resolve: abs} from 'path'
+grab * as fs from 'fs/promises'
+grab './boot'
+
+router = express.Router()
+loadChart = -> waitForIt import('./chart.mamba')
+share {router, loadChart, PORT: 3000}
 ```
 ```js
-fs = require('fs');
-readFile = require('fs').readFile;
-require('dotenv/config');
+import express from 'express';
+import { join, resolve as abs } from 'path';
+import * as fs from 'fs/promises';
+import './boot';
+var router, loadChart, PORT$;
+router = express.Router();
+loadChart = async function () {
+  return await import('./chart.mamba');
+};
+PORT$ = 3000;
+export { router, loadChart, PORT$ as PORT };
 ```
-`from` is a keyword only in this position. When native ESM output lands,
-`grab` will emit `import` with no change to your source.
 
-### `share` → `module.exports`
+In ES module output the program is bare, imports come first, the standard
+library is imported, and a top-level `waitForIt` is a top-level `await`. A
+file has one `share X` (MS3003); in CommonJS a `share X` after named shares
+would overwrite them, so it is rejected (MS3003); `grab` and `share` sit at the
+top level (MS3002) and `grab` destructures one level deep (MS3001). `import`
+and `export` themselves are JavaScript words: the error says how to spell
+them (MS1124).
 
-```coffee
-share Server
-share {add, sub}
-```
-```js
-module.exports = Server;
-module.exports.add = add;
-module.exports.sub = sub;
-```
-Several `share {…}` lines accumulate.
+Running: `node --import mambascript/esm app.mamba` compiles `.mamba` files on
+import (Node 22 or later for CommonJS files loaded through the hook), and
+`mamba app.mamba` picks ES-module mode from `package.json`. With jest, the
+`mambascript/jest` transform emits ES modules when jest runs in ESM mode
+(`MAMBA_MODULES=esm` forces it).
 
 ## Types
 

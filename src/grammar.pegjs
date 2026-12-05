@@ -757,7 +757,8 @@ memberExpressionNoImplicitObjectCall
     }
 
 primaryExpression
-  = macro
+  = dynamicImport
+  / macro
   / Numbers
   / bool
   / null
@@ -1259,26 +1260,57 @@ throw
     }
 // `grab fs from 'fs'`, `grab {readFile} from 'fs'`, `grab 'side-effect-module'`
 grab
-  = GRAB __ a:Assignable _ FROM _ s:string {
+  = GRAB __ "*" _ "as" __ a:identifier _ FROM _ s:string {
       var req = c(new CS.FunctionApplication(c(new CS.Identifier('require'), s), [s]), s);
-      return rp(new CS.AssignOp(a, req));
+      var n = rp(new CS.Grab(true, a, s)); n.cjs = rp(new CS.AssignOp(a, req)); return n;
+    }
+  / GRAB __ a:Assignable _ FROM _ s:string {
+      var req = c(new CS.FunctionApplication(c(new CS.Identifier('require'), s), [s]), s);
+      var n = rp(new CS.Grab(false, a, s)); n.cjs = rp(new CS.AssignOp(a, req)); return n;
     }
   / GRAB __ s:string {
-      return rp(new CS.FunctionApplication(c(new CS.Identifier('require'), s), [s]));
+      var n = rp(new CS.Grab(false, null, s));
+      n.cjs = rp(new CS.FunctionApplication(c(new CS.Identifier('require'), s), [s])); return n;
     }
 // `share Thing` -> module.exports = Thing ; `share {a, b}` -> module.exports.a = a; module.exports.b = b
 share
-  = SHARE __ e:secondaryExpression {
+  = SHARE __ "*" _ FROM _ s:string {
+      var req = c(new CS.FunctionApplication(c(new CS.Identifier('require'), s), [s]), s);
+      var assign = c(new CS.MemberAccessOp(c(new CS.Identifier('Object'), s), 'assign'), s);
+      var exportsRef = c(new CS.MemberAccessOp(c(new CS.Identifier('module'), s), 'exports'), s);
+      var n = rp(new CS.Share(true, null, s)); n.cjs = rp(new CS.FunctionApplication(assign, [exportsRef, req])); return n;
+    }
+  / SHARE __ e:objectLiteral _ FROM _ src:string {
       var exportsRef = function(){ return c(new CS.MemberAccessOp(c(new CS.Identifier('module'), e), 'exports'), e); };
+      var n = rp(new CS.Share(false, e, src));
+      var assigns = e.members.map(function(m){
+        var name = m.key.data;
+        var req = c(new CS.FunctionApplication(c(new CS.Identifier('require'), src), [src]), src);
+        return c(new CS.AssignOp(c(new CS.MemberAccessOp(exportsRef(), name), m), c(new CS.MemberAccessOp(req, name), m)), m);
+      });
+      n.cjs = rp(new CS.Block(assigns));
+      return n;
+    }
+  / SHARE __ e:secondaryExpression source:(_ FROM _ string)? {
+      var src = source && e instanceof CS.ObjectInitialiser ? source[3] : null;
+      if(source && !src) return null;
+      var exportsRef = function(){ return c(new CS.MemberAccessOp(c(new CS.Identifier('module'), e), 'exports'), e); };
+      var n = rp(new CS.Share(false, e, src));
       if(e instanceof CS.ObjectInitialiser && e.members.length && e.members.every(function(m){ return m.key instanceof CS.Identifier || m.key instanceof CS.String; })) {
         var assigns = e.members.map(function(m){
-          var name = m.key instanceof CS.Identifier ? m.key.data : m.key.data;
-          return c(new CS.AssignOp(c(new CS.MemberAccessOp(exportsRef(), name), m), m.expression), m);
+          var name = m.key.data;
+          var value = m.expression;
+          if(src) { var req = c(new CS.FunctionApplication(c(new CS.Identifier('require'), src), [src]), src); value = c(new CS.MemberAccessOp(req, name), m); }
+          return c(new CS.AssignOp(c(new CS.MemberAccessOp(exportsRef(), name), m), value), m);
         });
-        return rp(new CS.Block(assigns));
+        n.cjs = rp(new CS.Block(assigns));
+      } else {
+        n.cjs = rp(new CS.AssignOp(exportsRef(), e));
       }
-      return rp(new CS.AssignOp(exportsRef(), e));
+      return n;
     }
+dynamicImport
+  = "import" !identifierPart _ "(" _ e:expression _ ")" { return rp(new CS.DynamicImport(e)); }
 return = RETURN _ e:secondaryExpression? { return rp(new CS.Return(e || null)); }
 continue = CONTINUE l:(__ identifier)? { var n = rp(new CS.Continue); n.label = l ? l[1].data : null; return n; }
 break = BREAK l:(__ identifier)? { var n = rp(new CS.Break); n.label = l ? l[1].data : null; return n; }

@@ -1,0 +1,11 @@
+esm-grab-nested.mamba:2:7  SyntaxError  grab cannot destructure deeper than one level
+
+  1 | # modules: esm
+> 2 | grab {a: {b}} from 'm'
+    |       ^^^^^^
+
+  An import binds names, not patterns: grab {a, b: c} from 'm' is the whole vocabulary.
+
+  Fix: grab the member first, then take it apart: grab {a} from 'm' and {b} = a.
+
+  See https://mambascript.org/docs/reference/errors#ms3001

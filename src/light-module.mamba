@@ -207,18 +207,20 @@ MambaScript =
   sourceMap: (jsAst, name, options) -> (@jsWithSourceMap jsAst, name, options).map
 
   # cs2js :: String * Options -> String   (whole pipeline, CommonJS output)
+  # options.modules: 'cjs' (default) or 'esm' (import/export output; bare)
   cs2js: (input, options = {}) ->
     options.optimise ?= on
     msAst = MambaScript.parse input, options
-    jsAst = MambaScript.compile msAst, bare: options.bare, stdlibPath: options.stdlibPath
+    jsAst = MambaScript.compile msAst, bare: options.bare, stdlibPath: options.stdlibPath, modules: options.modules
     MambaScript.js jsAst, compact: options.compact
 
-  # smoothCompile :: String * Options -> String   (ESM-rewritten output)
+  # smoothCompile :: String * Options -> String   (ES module output; the old regex rewriter is gone)
   smoothCompile: (input, options = {}) ->
-    options.optimise ?= on
-    msAst = MambaScript.parse input, options
-    jsAst = MambaScript.compile msAst, bare: true, stdlibPath: options.stdlibPath
-    MambaScript.jsEsm jsAst, compact: options.compact
+    options.modules = 'esm'
+    options.bare = true
+    @cs2js input, options
+  # Register the Node loader hooks so `import './x.mamba'` works (node --import mambascript/esm does the same).
+  registerEsm: -> require '../esm'
 
   esCompile: (mamba, options = {}) ->
     @smoothCompile mamba, options

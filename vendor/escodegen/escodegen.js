@@ -92,6 +92,15 @@
         ForStatement: 'ForStatement',
         ForInStatement: 'ForInStatement',
         ForOfStatement: 'ForOfStatement',
+        ImportDeclaration: 'ImportDeclaration',
+        ImportSpecifier: 'ImportSpecifier',
+        ImportDefaultSpecifier: 'ImportDefaultSpecifier',
+        ImportNamespaceSpecifier: 'ImportNamespaceSpecifier',
+        ImportExpression: 'ImportExpression',
+        ExportNamedDeclaration: 'ExportNamedDeclaration',
+        ExportSpecifier: 'ExportSpecifier',
+        ExportDefaultDeclaration: 'ExportDefaultDeclaration',
+        ExportAllDeclaration: 'ExportAllDeclaration',
         FunctionDeclaration: 'FunctionDeclaration',
         FunctionExpression: 'FunctionExpression',
         Identifier: 'Identifier',
@@ -1418,6 +1427,12 @@
             result = expr.value.raw;
             break;
 
+        case Syntax.ImportExpression:
+            // MambaScript: import('module')
+            result = ['import(', generateExpression(expr.source, { precedence: Precedence.Sequence, allowIn: true, allowCall: true }), ')'];
+            result = parenthesize(result, Precedence.Call, precedence);
+            break;
+
         case Syntax.TemplateLiteral:
             result = ['`'];
             for (i = 0, len = expr.quasis.length; i < len; ++i) {
@@ -1914,6 +1929,54 @@
             result.push(maybeBlock(stmt.body, semicolon === ''));
             break;
 
+        // MambaScript: ES module output (modules: 'esm')
+        case Syntax.ImportDeclaration:
+            if (stmt.specifiers.length === 0) {
+                result = ['import', space, generateExpression(stmt.source, { precedence: Precedence.Sequence, allowIn: true, allowCall: true }), semicolon];
+                break;
+            }
+            (function () {
+                var parts = [], named = [], k, sp;
+                for (k = 0; k < stmt.specifiers.length; ++k) {
+                    sp = stmt.specifiers[k];
+                    if (sp.type === Syntax.ImportDefaultSpecifier) {
+                        parts.push(generateIdentifier(sp.local));
+                    } else if (sp.type === Syntax.ImportNamespaceSpecifier) {
+                        parts.push('* as ' + generateIdentifier(sp.local));
+                    } else {
+                        named.push(sp.imported.name === sp.local.name ? generateIdentifier(sp.local) : generateIdentifier(sp.imported) + ' as ' + generateIdentifier(sp.local));
+                    }
+                }
+                if (named.length) {
+                    parts.push('{' + space + named.join(',' + space) + space + '}');
+                }
+                result = ['import ' + parts.join(',' + space) + ' from ', generateExpression(stmt.source, { precedence: Precedence.Sequence, allowIn: true, allowCall: true }), semicolon];
+            }());
+            break;
+
+        case Syntax.ExportNamedDeclaration:
+            (function () {
+                var named = [], k, sp;
+                for (k = 0; k < stmt.specifiers.length; ++k) {
+                    sp = stmt.specifiers[k];
+                    named.push(sp.local.name === sp.exported.name ? generateIdentifier(sp.exported) : generateIdentifier(sp.local) + ' as ' + generateIdentifier(sp.exported));
+                }
+                result = ['export {' + space + named.join(',' + space) + space + '}'];
+                if (stmt.source) {
+                    result.push(' from ', generateExpression(stmt.source, { precedence: Precedence.Sequence, allowIn: true, allowCall: true }));
+                }
+                result.push(semicolon);
+            }());
+            break;
+
+        case Syntax.ExportDefaultDeclaration:
+            result = ['export default ', generateExpression(stmt.declaration, { precedence: Precedence.Assignment, allowIn: true, allowCall: true }), semicolon];
+            break;
+
+        case Syntax.ExportAllDeclaration:
+            result = ['export * from ', generateExpression(stmt.source, { precedence: Precedence.Sequence, allowIn: true, allowCall: true }), semicolon];
+            break;
+
         case Syntax.ForOfStatement:
             // MambaScript: `for x from iterable` / `for waitForIt x from asyncIterable`
             result = ['for' + (stmt.await ? ' await' : '') + space + '('];
@@ -2126,6 +2189,10 @@
         case Syntax.EmptyStatement:
         case Syntax.ExpressionStatement:
         case Syntax.ForStatement:
+        case Syntax.ImportDeclaration:
+        case Syntax.ExportNamedDeclaration:
+        case Syntax.ExportDefaultDeclaration:
+        case Syntax.ExportAllDeclaration:
         case Syntax.ForOfStatement:
         case Syntax.ForInStatement:
         case Syntax.FunctionDeclaration:
@@ -2155,6 +2222,7 @@
         case Syntax.Identifier:
         case Syntax.Literal:
         case Syntax.BigIntLiteral:
+        case Syntax.ImportExpression:
         case Syntax.TaggedTemplateExpression:
         case Syntax.TemplateLiteral:
         case Syntax.LogicalExpression:

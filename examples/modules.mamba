@@ -1,0 +1,10 @@
+# Modules: grab brings things in, share sends things out. The output is CommonJS by default and
+# ES modules with `mamba -c --esm` or a package.json that says "type": "module".
+grab {join, resolve: abs} from 'path'
+grab * as fs from 'fs'
+
+here = abs '.'
+listing = -> fs.readdirSync here
+loadLater = -> waitForIt import('./helpers.mamba')
+
+share {here, listing, loadLater, VERSION: '2.0'}

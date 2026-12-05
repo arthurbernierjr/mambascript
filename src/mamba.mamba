@@ -14,7 +14,9 @@ repl = require './repl'
 
 SWITCHES = [
   ['-c', '--compile',        'compile .mamba files to JavaScript']
-  ['-z', '--svelte',         'compile .mamba files to ESM-style JavaScript']
+  ['-z', '--svelte',         'same as --esm (kept for 0.5 scripts)']
+  [      '--esm',            'compile to ES modules (import/export); the default when package.json says "type": "module"']
+  [      '--cjs',            'compile to CommonJS (require/module.exports) even in a "type": "module" package']
   ['-e', '--execute [FILE]', 'run a .mamba file (default when a file is given)']
   ['-o', '--out [DIR]',      'output directory for compiled files']
   ['-j', '--join [FILE]',    'concatenate all compiled files into FILE']
@@ -36,7 +38,7 @@ BANNER = """
 
     mamba app.mamba                 run app.mamba
     mamba -c src/*.mamba -o lib     compile files into lib/
-    mamba -z src/*.mamba -o dist    compile to ESM-style output
+    mamba -c --esm src/*.mamba -o dist   compile to ES modules
     mamba init my-app               create a new project in ./my-app
     mamba                           start the REPL
 """
@@ -62,7 +64,7 @@ reportCompileError = (fpath, e) ->
 try
   argv = parser.parse process.argv[2..]
   # compile modes take options anywhere: `mamba -c src/*.mamba -o lib`
-  if argv.compile or argv.svelte
+  if argv.compile or argv.svelte or argv.esm
     argv = parser.parse process.argv[2..], interleaved: yes
 catch e
   fail "#{e.message}\n#{parser.help()}"
@@ -96,8 +98,8 @@ compileSource = (fpath, source, {esm, bare, stdlibPath} = {}) ->
   if argv.mscodegen
     console.log MambaScript.compileTypedToCS csAst
     process.exit 0
-  jsAst = MambaScript.compile csAst, {bare: bare ? !!argv.bare, stdlibPath}
-  code = if esm then MambaScript.jsEsm jsAst else MambaScript.js jsAst
+  jsAst = MambaScript.compile csAst, {bare: bare ? !!argv.bare, stdlibPath, modules: (if esm then 'esm' else 'cjs')}
+  code = MambaScript.js jsAst
   code = "#{moduleCode}\n#{code}" if usesModules()
   {code, jsAst}
 
@@ -128,8 +130,33 @@ compileFiles = (files, esm) ->
   else
     writeOut o.to, o.code for o in outputs
 
+# "type": "module" in the nearest package.json makes a file an ES module
+packageIsModule = (fpath) ->
+  return no unless fpath?
+  dir = path.dirname path.resolve fpath
+  loop
+    candidate = path.join dir, 'package.json'
+    if fs.existsSync candidate
+      try
+        return JSON.parse(fs.readFileSync candidate, 'utf8').type is 'module'
+      catch e
+        return no
+    parent = path.dirname dir
+    return no if parent is dir
+    dir = parent
+
 execute = (fpath, scriptArgs) ->
   fail "mamba: file not found: #{fpath}" unless fs.existsSync fpath
+  if (argv.esm or packageIsModule fpath) and not argv.cjs
+    # an ES module program: Node's loader runs it through the .mamba hooks
+    MambaScript.registerEsm()
+    process.argv = [process.argv[0], path.resolve(fpath)].concat scriptArgs
+    fileUrl = require('url').pathToFileURL(path.resolve fpath).href
+    # src/ is compiled by the committed compiler, which predates import(); the backtick is raw JavaScript
+    `import(fileUrl)`.catch (e) ->
+      console.error e?.stack ? e
+      process.exit 1
+    return
   source = fs.readFileSync(fpath).toString()
   MambaScript.register()
   try
@@ -234,10 +261,10 @@ else if argv.version
   console.log "MambaScript #{MambaScript.VERSION}"
 else if positional[0] is 'init'
   scaffold positional[1]
-else if argv.svelte
+else if argv.svelte or argv.esm
   compileFiles positional, true
 else if argv.compile
-  compileFiles positional, false
+  compileFiles positional, (not argv.cjs and packageIsModule positional[0])
 else if argv.execute? or positional.length
   fpath = if typeof argv.execute is 'string' then argv.execute else positional.shift()
   execute fpath, positional

@@ -1409,6 +1409,13 @@ class Parser
         @next()
         return @r e.clone(), t
       when T.ARROW, T.FAT_ARROW, T.DCOLON then return @parseFunctionLiteral()
+    if k is T.RESERVED and @text(@i) is 'import' and @kindAt(@i + 1) is T.LPAREN and not @spaceBefore(@i + 1)
+      # import('module'): a dynamic import, the same in CommonJS and ESM output
+      @next()
+      @next()
+      source = @parseExpression()
+      @expect T.RPAREN, ') to close import('
+      return @rp new CS.DynamicImport(source), t
     if CAN_START_STATEMENT[k] is 1
       @unexpected @i
     @unexpected @i
@@ -2132,10 +2139,23 @@ class Parser
     t = @i
     @next()
     if @at T.STRING_START
+      # grab 'module': load for its side effects
       s = @parseString()
       req = @c new CS.Identifier('require'), s
-      return @rp new CS.FunctionApplication(req, [s]), t
-    a = @parseAssignable()
+      node = @rp new CS.Grab(no, null, s), t
+      node.cjs = @rp new CS.FunctionApplication(req, [s]), t
+      return node
+    isNamespace = no
+    if @at T.STAR
+      # grab * as fs from 'fs'
+      @next()
+      unless @at(IDENT) and @text(@i) is 'as' and @kindAt(@i + 1) is IDENT
+        @fail 'expected as and a name after * in a grab statement', null, {code: 'MS3004', why: "grab * as name from 'module' binds the whole module to one name.", fix: "write grab * as fs from 'fs'."}
+      @next()
+      a = @parseAssignable()
+      isNamespace = yes
+    else
+      a = @parseAssignable()
     unless @at(IDENT) and @text(@i) is 'from'
       @fail "expected from after the name in a grab statement, found #{@describe @i}", null, {code: 'MS1122', why: "grab x from 'module' binds the module's export to x; grab 'module' alone just loads the module.", fix: "add from 'module-name' after the name."}
     @next()
@@ -2143,12 +2163,44 @@ class Parser
       @fail "expected a module name in quotes after from, found #{@describe @i}", null, {code: 'MS1122', why: 'The module name is a string, exactly as you would pass it to require.', fix: "write it in quotes: grab join from 'path'."}
     s = @parseString()
     req = @c new CS.FunctionApplication(@c(new CS.Identifier('require'), s), [s]), s
-    @rp new CS.AssignOp(a, req), t
+    node = @rp new CS.Grab(isNamespace, a, s), t
+    node.cjs = @rp new CS.AssignOp(a, req), t
+    node
 
   parseShare: ->
     t = @i
     @next()
-    e = @parseSecondaryExpression no
+    if @at T.STAR
+      # share * from 'module': re-export everything
+      @next()
+      unless @at(IDENT) and @text(@i) is 'from'
+        @fail 'expected from after * in a share statement', null, {code: 'MS3004', why: "share * from 'module' re-exports everything the module exports.", fix: "write share * from './helpers'."}
+      @next()
+      s = @parseString()
+      node = @rp new CS.Share(yes, null, s), t
+      req = @c new CS.FunctionApplication(@c(new CS.Identifier('require'), s), [s]), s
+      assign = @c new CS.MemberAccessOp(@c(new CS.Identifier('Object'), s), 'assign'), s
+      exportsRef = @c new CS.MemberAccessOp(@c(new CS.Identifier('module'), s), 'exports'), s
+      node.cjs = @rp new CS.FunctionApplication(assign, [exportsRef, req]), t
+      return node
+    if @at T.LBRACE
+      # `share {a, b}` / `share {a, b} from 'm'`: the braces are the object, never a call target
+      et = @i
+      e = @parsePrimary no
+      e = @parseChain e, et, no, no
+    else
+      e = @parseSecondaryExpression no
+    source = null
+    if e instanceof CS.ObjectInitialiser and @at(IDENT) and @text(@i) is 'from'
+      # share {a, b} from 'module': re-export named members
+      @next()
+      source = @parseString()
+    node = @rp new CS.Share(no, e, source), t
+    node.cjs = @shareDesugar e, source, t
+    node
+
+  # the CommonJS form of a share statement (module.exports assignments), kept byte-identical
+  shareDesugar: (e, source, t) ->
     exportsRef = => @c new CS.MemberAccessOp(@c(new CS.Identifier('module'), e), 'exports'), e
     if e instanceof CS.ObjectInitialiser and e.members.length > 0
       allNamed = yes
@@ -2156,7 +2208,12 @@ class Parser
         allNamed = no unless m.key instanceof CS.Identifier or m.key instanceof CS.String
       if allNamed
         assigns = for m in e.members
-          @c new CS.AssignOp(@c(new CS.MemberAccessOp(exportsRef(), m.key.data), m), m.expression), m
+          value = if source?
+            req = @c new CS.FunctionApplication(@c(new CS.Identifier('require'), source), [source]), source
+            @c new CS.MemberAccessOp(req, m.key.data), m
+          else
+            m.expression
+          @c new CS.AssignOp(@c(new CS.MemberAccessOp(exportsRef(), m.key.data), m), value), m
         return @rp new CS.Block(assigns), t
     @rp new CS.AssignOp(exportsRef(), e), t
 
