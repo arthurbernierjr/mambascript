@@ -1,0 +1,2 @@
+# Golden baseline: reference section "`make` → `new`" (docs/reference.md)
+art = make Human 'Art', 33

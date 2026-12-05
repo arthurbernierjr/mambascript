@@ -1,0 +1,4 @@
+# Golden baseline: reference section "`blueprint` → `class`" (docs/reference.md)
+blueprint Human
+  constructor: (@name) ->
+  greet: -> "hi #{@name}"

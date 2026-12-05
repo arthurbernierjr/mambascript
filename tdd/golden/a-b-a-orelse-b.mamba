@@ -1,0 +1,2 @@
+# Golden baseline: reference section "`a ? b`, `a orElse b` → existential default" (docs/reference.md)
+name = input orElse 'anon'

@@ -1,0 +1,3 @@
+# Golden baseline: reference section "`forEvery … of` → `for … in` over keys" (docs/reference.md)
+forEvery key, value of obj
+  present key, value

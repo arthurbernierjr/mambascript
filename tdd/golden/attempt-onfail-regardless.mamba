@@ -1,0 +1,7 @@
+# Golden baseline: reference section "`attempt` / `onFail` / `regardless` → `try` / `catch` / `finally`" (docs/reference.md)
+attempt
+  risky()
+onFail err
+  complain err.message
+regardless
+  cleanup()

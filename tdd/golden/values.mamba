@@ -1,0 +1,4 @@
+# Golden baseline: reference section "Values" (docs/reference.md)
+a = nothing
+b = missing
+lights = on

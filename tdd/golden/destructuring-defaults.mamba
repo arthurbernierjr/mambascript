@@ -1,0 +1,4 @@
+# Golden baseline: reference section "Destructuring defaults" (docs/reference.md)
+{name, age = 18, address: {city = 'NYC'}} = person
+[first = 'a', second] = letters
+greet = ({name, greeting = 'Hello'}) -> "#{greeting}, #{name}"

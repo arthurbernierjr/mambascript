@@ -1,0 +1,3 @@
+# Golden baseline: reference section "`present` → `console.log`, `complain` → `console.warn`" (docs/reference.md)
+present 'hello', 42
+complain 'careful now'

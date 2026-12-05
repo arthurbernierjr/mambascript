@@ -1,0 +1,4 @@
+# Golden baseline: reference section "Labeled loops" (docs/reference.md)
+rows: forEvery row, r in grid
+  forEvery cell, c in row
+    bail rows if cell is target

@@ -1,0 +1,4 @@
+# Golden baseline: reference section "`@` → `this`" (docs/reference.md)
+blueprint Counter
+  constructor: -> @count = 0
+  bump: -> @count += 1

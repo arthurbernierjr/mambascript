@@ -1,0 +1,3 @@
+# Golden baseline: reference section "`panic` → `throw`" (docs/reference.md)
+panic 'something broke'
+panic err

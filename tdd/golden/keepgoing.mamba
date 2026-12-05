@@ -1,0 +1,5 @@
+# Golden baseline: reference section "`keepGoing` → `continue`, `bail` → `break`" (docs/reference.md)
+forEvery n in nums
+  keepGoing if n % 2 is 0
+  bail if n > 10
+  present n

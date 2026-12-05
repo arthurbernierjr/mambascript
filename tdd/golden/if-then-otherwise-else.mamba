@@ -1,0 +1,2 @@
+# Golden baseline: reference section "`if` / `then` / `otherwise` (`else`)" (docs/reference.md)
+if hungry then eat() otherwise nap()

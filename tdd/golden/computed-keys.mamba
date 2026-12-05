@@ -1,0 +1,4 @@
+# Golden baseline: reference section "Computed keys" (docs/reference.md)
+key = 'score'
+stats = {[key]: 10, ["#{key}Max"]: 100, total: 1}
+{[key]: current} = stats

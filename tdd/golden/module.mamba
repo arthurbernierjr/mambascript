@@ -1,0 +1,4 @@
+# Golden baseline: reference section "`module` → namespace" (docs/reference.md)
+module App.Models
+  blueprint @User
+    constructor: (@name) ->

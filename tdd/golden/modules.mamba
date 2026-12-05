@@ -1,0 +1,10 @@
+# Golden baseline: reference section "Modules" (docs/reference.md)
+# modules: esm
+grab express from 'express'
+grab {join, resolve: abs} from 'path'
+grab * as fs from 'fs/promises'
+grab './boot'
+
+router = express.Router()
+loadChart = -> waitForIt import('./chart.mamba')
+share {router, loadChart, PORT: 3000}

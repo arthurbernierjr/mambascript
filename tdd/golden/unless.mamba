@@ -1,0 +1,2 @@
+# Golden baseline: reference section "`unless` → `if (!…)`" (docs/reference.md)
+unless ready then wait()

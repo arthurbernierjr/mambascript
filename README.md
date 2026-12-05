@@ -140,10 +140,14 @@ async function and run immediately.
 not abbreviated.
 
 **Fast enough to not think about.** The compiler loads in about 20 ms, the
-hand-written parser reads 15 MB of source per second, a full compile with type
+hand-written parser reads source at the speed of TypeScript's own parser
+(19.5 against 17.8 MB/s on the same programs), a full compile with type
 checking runs at over 500 KB/s, and the compiler's own 67 KB source compiles in
-under 0.2 s (it was 3 s in 0.5.5). Single files, scripts and test runs finish
-before `tsc` has loaded its standard library. `docs/perf.md` has the numbers.
+under 0.2 s (it was 3 s in 0.5.5). TypeScript is faster at the whole job
+(about 2.4x with type checking, 5x without) and starts a little quicker
+(47 against 67 ms for one small file); both are well under the time it takes
+to notice. `npm run bench:ts` measures it; `docs/perf.md` and
+`docs/vs-typescript.md` have the numbers and the feature comparison.
 
 **Types that warn, not nag.** Annotate what you want checked. Mistakes print a
 `file:line:col` message with a code frame and the build keeps going; pass

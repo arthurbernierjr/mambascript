@@ -1,0 +1,18 @@
+# Golden JavaScript baselines: every tdd/golden/<name>.mamba compiles, with both parsers, to exactly
+# the committed <name>.js (and <name>.warnings.txt when annotations warn). Regenerate on purpose with
+# `node scripts/golden.js --write` and review the diff.
+fs = require 'fs'
+path = require 'path'
+{DIR, programs, compile} = require '../../scripts/golden'
+
+describe.each([['fast'], ['peg']]) 'golden baselines (%s)', (parser) ->
+  expect(programs.length).toBeGreaterThan 30
+  for file in programs then do (file) ->
+    it file, ->
+      base = file.replace /\.mamba$/, ''
+      {js, warnings} = compile file, parser
+      expect(js).toBe fs.readFileSync(path.join(DIR, "#{base}.js"), 'utf8')
+      warnFile = path.join DIR, "#{base}.warnings.txt"
+      expected = if fs.existsSync warnFile then fs.readFileSync(warnFile, 'utf8').replace(/\n$/, '') else ''
+      expect(warnings).toBe expected
+  return

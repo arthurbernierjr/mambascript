@@ -1,0 +1,4 @@
+# Golden baseline: reference section "Object rest and spread" (docs/reference.md)
+{id, password, safe...} = user
+clone = {user..., active: yes}
+merged = {defaults..., options..., version: 2}

@@ -1,0 +1,4 @@
+# Golden baseline: reference section "`waitForIt` → `await`" (docs/reference.md)
+fetchUser = (id) ->
+  res = waitForIt fetch "/users/#{id}"
+  waitForIt res.json()
