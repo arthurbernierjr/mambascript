@@ -25,6 +25,7 @@ SWITCHES = [
   ['-v', '--version',        'print the version']
   ['-h', '--help',           'show this help']
   [      '--typecheck',      'type check (default: on, warnings only; --no-typecheck to disable)']
+  [      '--parser [NAME]',  'parser to use: fast (hand-written) or peg (the previous PEG.js parser)']
   [      '--csast',          'print the MambaScript AST and stop']
   [      '--mscodegen',      'print the mscodegen rendering of the AST and stop']
 ]
@@ -70,6 +71,7 @@ parseFile = (fpath, source, extra = {}) ->
     inputSource: fpath
     filename: fpath
     typeCheck: typeCheckMode
+    parser: argv.parser
     warn: (msg) -> console.error msg
   MambaScript.parse source, opts
 

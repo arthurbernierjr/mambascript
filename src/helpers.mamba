@@ -42,6 +42,14 @@ cleanMarkers = (str) -> str.replace /[\uEFEF\uEFFE\uEFFF]/g, ''
   message = "Syntax error on line #{e.line}, column #{realColumn}: unexpected '#{found}' with the unicode value of (#{unicode}). Below you should be able to see where the error is contained, keep in mind this error normally comes from you not being mindful of your indentation, or ending lines with operators. You have to maintain the same consistent indentation throughout your program. If you think that you found a bug in the language this error is generated from src/helpers.mamba help me improve it"
   "#{message}\n#{pointToErrorLocation input, e.line, realColumn}"
 
+# Errors from the hand-written parser (src/fast-parser.mamba) already carry a
+# message naming the construct; add the location and the code frame.
+@formatSyntaxError = (input, e) ->
+  "Syntax error on line #{e.line}, column #{e.column}: #{e.message}\n#{pointToErrorLocation input, e.line, e.column}"
+
+# Literate MambaScript: every line that is not indented by four spaces is prose.
+@literateToCode = (input) -> input.replace /^( {0,3}\S)/gm, '    #$1'
+
 @pointToErrorLocation = pointToErrorLocation = (source, line, column, numLinesOfContext = 3) ->
   lines = source.split '\n'
   lines.pop() unless lines[lines.length - 1]

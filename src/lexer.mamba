@@ -1,0 +1,1008 @@
+# Hand-written lexer for MambaScript.
+#
+# Produces a flat token stream in parallel typed arrays. Indentation becomes
+# NEWLINE / INDENT / DEDENT tokens following exactly the rules of
+# src/preprocessor.mamba (which the PEG parser relies on), so no marker
+# characters are inserted and every position is an original-source position.
+# src/grammar.pegjs remains the reference for every lexical rule ported here.
+#
+# Performance notes: the hot loops use integer state, charCodeAt and `while`;
+# no closures or arrays are created per token. Only string, regex and
+# compound-assignment tokens carry a value (in `vals`).
+
+tables = require './syntax-tables'
+UC = require './unicode-classes'
+
+{T, KIND_NAMES, KEYWORD_KIND, MACRO_NAMES} = tables
+FLAG_SPACE_BEFORE = tables.FLAG_SPACE_BEFORE
+FLAG_NL_BEFORE_INDENT = tables.FLAG_NL_BEFORE_INDENT
+FLAG_HEREDOC = tables.FLAG_HEREDOC
+FLAG_DOUBLE_QUOTE = tables.FLAG_DOUBLE_QUOTE
+FLAG_NEWLINE_BEFORE = tables.FLAG_NEWLINE_BEFORE
+HEREGEX_WS = tables.HEREGEX_WS
+HEREGEX_TEXT = tables.HEREGEX_TEXT
+HEREGEX_CLASS = tables.HEREGEX_CLASS
+HEREGEX_ESCAPE = tables.HEREGEX_ESCAPE
+HEREGEX_CLASS_OPEN = tables.HEREGEX_CLASS_OPEN
+HEREGEX_CLASS_CLOSE = tables.HEREGEX_CLASS_CLOSE
+
+EOF = T.EOF
+NEWLINE = T.NEWLINE
+INDENT = T.INDENT
+DEDENT = T.DEDENT
+IDENT = T.IDENT
+NUMBER_INT = T.NUMBER_INT
+NUMBER_FLOAT = T.NUMBER_FLOAT
+STRING_START = T.STRING_START
+STRING_PIECE = T.STRING_PIECE
+STRING_END = T.STRING_END
+INTERP_START = T.INTERP_START
+INTERP_END = T.INTERP_END
+REGEX = T.REGEX
+HEREGEX_START = T.HEREGEX_START
+HEREGEX_PIECE = T.HEREGEX_PIECE
+HEREGEX_END = T.HEREGEX_END
+JSLITERAL = T.JSLITERAL
+MACRO = T.MACRO
+COMPOUND_ASSIGN = T.COMPOUND_ASSIGN
+EXISTS_ASSIGN = T.EXISTS_ASSIGN
+FIRST_WORD = T.AND
+LAST_WORD = T.RESERVED
+
+# lexer context stack entries
+CTX_PAREN = 1
+CTX_SQUARE = 2
+CTX_CURLY = 3
+CTX_INTERP = 4
+CTX_INDENT = 5
+
+# ---------------------------------------------------------------------------
+# SyntaxError: a real Error carrying line / column / offset / found, so
+# light-module can format it with the usual code frame. Same construction
+# pattern as TypeError in type-helpers.mamba (works under the committed
+# compiler, where `class X extends Error` does not).
+# ---------------------------------------------------------------------------
+MambaSyntaxError = (message, line, column, offset, found) ->
+  err = new Error message
+  err.name = 'SyntaxError'
+  err.line = line
+  err.column = column
+  err.offset = offset
+  err.found = if found? then found else null
+  err.expected = []
+  Object.setPrototypeOf err, MambaSyntaxError.prototype
+  err
+MambaSyntaxError.prototype = Object.create Error.prototype,
+  constructor: value: MambaSyntaxError, writable: yes, configurable: yes
+  name: value: 'SyntaxError', writable: yes, configurable: yes
+
+# ---------------------------------------------------------------------------
+# Character tables
+# ---------------------------------------------------------------------------
+IDENT_START = new Uint8Array 128
+IDENT_PART = new Uint8Array 128
+DIGIT = new Uint8Array 128
+HEX = new Uint8Array 128
+ci = 0
+while ci < 128
+  if (65 <= ci <= 90) or (97 <= ci <= 122) or ci is 36 or ci is 95
+    IDENT_START[ci] = 1
+    IDENT_PART[ci] = 1
+  if 48 <= ci <= 57
+    IDENT_PART[ci] = 1
+    DIGIT[ci] = 1
+    HEX[ci] = 1
+  if (65 <= ci <= 70) or (97 <= ci <= 102)
+    HEX[ci] = 1
+  ci++
+
+# the grammar's `whitespace` class (without the newline); `\r` is whitespace
+isWs = (c) ->
+  c is 32 or c is 9 or c is 11 or c is 12 or c is 13 or c is 160 or c is 0xFEFF or c is 0x1680 or c is 0x180E or (0x2000 <= c <= 0x200A) or c is 0x202F or c is 0x205F or c is 0x3000
+
+# token kinds that end a value: a following `/` is division unless the
+# implicit-call rule says otherwise (see lexSlash)
+VALUE_KIND = new Uint8Array KIND_NAMES.length
+for vk in [T.IDENT, T.NUMBER_INT, T.NUMBER_FLOAT, T.STRING_END, T.REGEX, T.HEREGEX_END, T.JSLITERAL, T.MACRO, T.RPAREN, T.RBRACKET, T.RBRACE, T.THIS, T.AT, T.NULL, T.UNDEFINED, T.TRUE, T.FALSE, T.RESERVED]
+  VALUE_KIND[vk] = 1
+
+# keyword lookup without prototype pollution (`constructor`, `toString`, ...)
+KW = Object.create null
+for own kwWord, kwKind of KEYWORD_KIND
+  KW[kwWord] = kwKind
+MACROS = Object.create null
+for macroName in MACRO_NAMES
+  MACROS[macroName] = 1
+
+# identifier fallback for non-ASCII characters and `\uXXXX` escapes: built from
+# the grammar's own Unicode classes (src/unicode-classes.mamba)
+alternatives = (cls, extra) ->
+  out = "[#{cls.body}#{extra}]"
+  for pair in cls.pairs
+    out += "|#{pair[0]}[#{pair[1]}]"
+  out
+IDENT_START_RE_SRC = "(?:#{alternatives UC.UnicodeLetter, '$_'}|\\\\u[0-9a-fA-F]{4})"
+IDENT_PART_RE_SRC = "(?:#{alternatives UC.UnicodeLetter, '$_'}|#{alternatives UC.UnicodeCombiningMark, ''}|#{alternatives UC.UnicodeDigit, ''}|#{alternatives UC.UnicodeConnectorPunctuation, ''}|\\u200C|\\u200D|\\\\u[0-9a-fA-F]{4})"
+IDENT_RE = new RegExp "#{IDENT_START_RE_SRC}#{IDENT_PART_RE_SRC}*", 'y'
+
+growInt32 = (old, cap) ->
+  a = new Int32Array cap
+  a.set old
+  a
+growUint8 = (old, cap) ->
+  a = new Uint8Array cap
+  a.set old
+  a
+
+# ---------------------------------------------------------------------------
+# Lexer
+# ---------------------------------------------------------------------------
+class Lexer
+  constructor: (src, options) ->
+    @src = src
+    @options = options or {}
+    @len = src.length
+    cap = (@len >> 1) + 64
+    @cap = cap
+    @kinds = new Int32Array cap
+    @starts = new Int32Array cap
+    @ends = new Int32Array cap
+    @lines = new Int32Array cap
+    @cols = new Int32Array cap
+    @flags = new Uint8Array cap
+    @pair = new Int32Array cap
+    @vals = []
+    @n = 0
+    @pos = 0
+    @line = 1
+    @lineStart = 0
+    @pending = 0
+    @prevKind = -1
+    @prevValue = no
+    @ctx = []
+    @ctxTok = []
+    @indentStart = []
+    @indentEnd = []
+    @baseStart = -1
+    @baseEnd = -1
+
+  # ---- errors -------------------------------------------------------------
+
+  positionOf: (offset) ->
+    src = @src
+    line = 1
+    ls = 0
+    i = 0
+    while i < offset
+      if src.charCodeAt(i) is 10
+        line++
+        ls = i + 1
+      i++
+    {line, column: offset - ls + 1}
+
+  fail: (message, offset, found) ->
+    p = @positionOf offset
+    throw new MambaSyntaxError message, p.line, p.column, offset, found
+
+  # ---- token buffer -------------------------------------------------------
+
+  grow: ->
+    cap = @cap * 2
+    @kinds = growInt32 @kinds, cap
+    @starts = growInt32 @starts, cap
+    @ends = growInt32 @ends, cap
+    @lines = growInt32 @lines, cap
+    @cols = growInt32 @cols, cap
+    @flags = growUint8 @flags, cap
+    @pair = growInt32 @pair, cap
+    @cap = cap
+
+  push: (kind, start, end, line, col) ->
+    n = @n
+    @grow() if n is @cap
+    @kinds[n] = kind
+    @starts[n] = start
+    @ends[n] = end
+    @lines[n] = line
+    @cols[n] = col
+    if kind is NEWLINE or kind is INDENT or kind is DEDENT
+      # layout tokens carry no flags and leave the pending flags for the next real token
+      @flags[n] = 0
+      @prevValue = no
+    else
+      @flags[n] = @pending
+      @pending = 0
+      if VALUE_KIND[kind] is 1
+        @prevValue = yes
+      else if kind >= FIRST_WORD and kind <= LAST_WORD and (@prevKind is T.DOT or @prevKind is T.DCOLON or @prevKind is T.AT)
+        @prevValue = yes   # keyword used as a member name: `a.if /2`
+      else
+        @prevValue = no
+    @prevKind = kind
+    @n = n + 1
+    n
+
+  # a token that starts on the current line
+  pushHere: (kind, start, end) ->
+    @push kind, start, end, @line, start - @lineStart + 1
+
+  # ---- entry point --------------------------------------------------------
+
+  tokenize: ->
+    @lineStartIndent()
+    @lexBody no
+    @finish()
+    this
+
+  finish: ->
+    pos = @pos
+    col = pos - @lineStart + 1
+    if @n > 0 and @kinds[@n - 1] isnt NEWLINE
+      @push NEWLINE, pos, pos, @line, col
+    while @ctx.length > 0
+      top = @ctx.pop()
+      opener = @ctxTok.pop()
+      switch top
+        when CTX_INDENT
+          @indentStart.pop()
+          @indentEnd.pop()
+          @push DEDENT, pos, pos, @line, col
+          @push NEWLINE, pos, pos, @line, col
+        when CTX_INTERP
+          @fail "unclosed interpolation: missing } for the #{'#{'} on line #{@lines[opener]}", @starts[opener], null
+        else
+          text = @src.slice @starts[opener], @ends[opener]
+          @fail "unclosed \"#{text}\": the #{text} on line #{@lines[opener]}, column #{@cols[opener]} is never closed", @starts[opener], null
+    @push EOF, pos, pos, @line, col
+
+  # ---- main loop ----------------------------------------------------------
+
+  lexBody: (inInterp) ->
+    src = @src
+    len = @len
+    while @pos < len
+      c = src.charCodeAt @pos
+      switch c
+        when 10 then @newline()
+        when 32, 9, 13, 11, 12, 160
+          @pos++
+          @pending |= FLAG_SPACE_BEFORE
+        when 35 then @comment()
+        when 92 then @backslash()
+        when 34, 39 then @lexString c
+        when 96 then @lexJsLiteral()
+        when 47 then @lexSlash()
+        when 40 then @opener T.LPAREN, CTX_PAREN
+        when 91 then @opener T.LBRACKET, CTX_SQUARE
+        when 123 then @opener T.LBRACE, CTX_CURLY
+        when 41 then @closer T.RPAREN, CTX_PAREN, ')'
+        when 93 then @closer T.RBRACKET, CTX_SQUARE, ']'
+        when 125
+          @closeIndents()
+          if inInterp and @ctx.length > 0 and @ctx[@ctx.length - 1] is CTX_INTERP
+            @ctx.pop()
+            @ctxTok.pop()
+            @pushHere INTERP_END, @pos, @pos + 1
+            @pos++
+            return
+          @closer T.RBRACE, CTX_CURLY, '}'
+        else
+          if c < 128
+            if IDENT_START[c] is 1 then @lexWord()
+            else if DIGIT[c] is 1 then @lexNumber()
+            else @punct c
+          else if isWs c
+            @pos++
+            @pending |= FLAG_SPACE_BEFORE
+          else
+            @lexWord()
+    if inInterp
+      opener = @ctxTok[@ctxTok.length - 1]
+      @fail "unclosed interpolation: missing } for the #{'#{'} on line #{@lines[opener]}", @starts[opener], null
+    return
+
+  # ---- layout -------------------------------------------------------------
+
+  newline: ->
+    if @n > 0 and @kinds[@n - 1] isnt NEWLINE
+      @push NEWLINE, @pos, @pos + 1, @line, @pos - @lineStart + 1
+    @pos++
+    @line++
+    @lineStart = @pos
+    @pending = FLAG_NEWLINE_BEFORE
+    @lineStartIndent()
+
+  matchesAt: (from, to, at) ->
+    src = @src
+    if at + (to - from) > @len then return no
+    i = from
+    j = at
+    while i < to
+      return no if src.charCodeAt(i) isnt src.charCodeAt(j)
+      i++
+      j++
+    yes
+
+  # Port of Preprocessor::consumeIndentation: called at the start of a line.
+  lineStartIndent: ->
+    src = @src
+    len = @len
+    # 1. blank lines and `#` / `##` comment lines do not count
+    loop
+      p = @pos
+      p++ while p < len and isWs src.charCodeAt p
+      if p >= len
+        @pos = p
+        return
+      c = src.charCodeAt p
+      if c is 10
+        @pos = p + 1
+        @line++
+        @lineStart = @pos
+        continue
+      if c is 35 and not (src.charCodeAt(p + 1) is 35 and src.charCodeAt(p + 2) is 35)
+        q = src.indexOf '\n', p
+        break if q is -1
+        @pos = q + 1
+        @line++
+        @lineStart = @pos
+        continue
+      break
+    # 2. base indentation (the first non-blank line's leading whitespace)
+    if @baseStart is -1
+      @baseStart = @pos
+      p = @pos
+      p++ while p < len and isWs src.charCodeAt p
+      @baseEnd = p
+      @pos = p
+    else
+      unless @matchesAt @baseStart, @baseEnd, @pos
+        @fail 'inconsistent base indentation: every line must start with the same indentation as the first line (white space matters, think Harvard outline)', @pos, null
+      @pos += @baseEnd - @baseStart
+    # 3. existing indentation levels
+    level = 0
+    depth = @indentStart.length
+    while level < depth
+      istart = @indentStart[level]
+      iend = @indentEnd[level]
+      if @matchesAt istart, iend, @pos
+        @pos += iend - istart
+        level++
+      else if @pos >= len or not isWs src.charCodeAt @pos
+        # this line lost one or more indentation levels
+        col = @pos - @lineStart + 1
+        while @indentStart.length > level
+          @indentStart.pop()
+          @indentEnd.pop()
+          unless @ctx.length > 0 and @ctx[@ctx.length - 1] is CTX_INDENT
+            @fail 'unexpected dedent: this line is indented less than the block it is in, but a bracket opened inside that block is still open', @pos, null
+          @ctx.pop()
+          @ctxTok.pop()
+          @push DEDENT, @pos, @pos, @line, col
+          @push NEWLINE, @pos, @pos, @line, col
+        break
+      else
+        total = 0
+        j = 0
+        while j < depth
+          total += @indentEnd[j] - @indentStart[j]
+          j++
+        throw new MambaSyntaxError 'indentation is ambiguous: this line is indented differently from the lines around it; use the same indentation for every line of a block', @line, total, @pos, null
+    # 4. a new indentation level
+    if @pos < len and isWs src.charCodeAt @pos
+      p = @pos
+      p++ while p < len and isWs src.charCodeAt p
+      if p < len and src.charCodeAt(p) isnt 35 and src.charCodeAt(p) isnt 10
+        @indentStart.push @pos
+        @indentEnd.push p
+        @ctx.push CTX_INDENT
+        @ctxTok.push -1
+        @pos = p
+        if @n > 0 and @kinds[@n - 1] is NEWLINE
+          @flags[@n - 1] |= FLAG_NL_BEFORE_INDENT
+        @push INDENT, p, p, @line, p - @lineStart + 1
+      else
+        @pos = p
+        @pending |= FLAG_SPACE_BEFORE
+    return
+
+  closeIndents: ->
+    while @ctx.length > 0 and @ctx[@ctx.length - 1] is CTX_INDENT
+      @ctx.pop()
+      @ctxTok.pop()
+      @indentStart.pop()
+      @indentEnd.pop()
+      col = @pos - @lineStart + 1
+      @push DEDENT, @pos, @pos, @line, col
+      @push NEWLINE, @pos, @pos, @line, col
+    return
+
+  opener: (kind, ctxKind) ->
+    idx = @pushHere kind, @pos, @pos + 1
+    @ctx.push ctxKind
+    @ctxTok.push idx
+    @pos++
+
+  closer: (kind, ctxKind, text) ->
+    @closeIndents()
+    unless @ctx.length > 0 and @ctx[@ctx.length - 1] is ctxKind
+      if @ctx.length > 0 and @ctx[@ctx.length - 1] isnt CTX_INTERP
+        open = @ctxTok[@ctxTok.length - 1]
+        otext = @src.slice @starts[open], @ends[open]
+        @fail "unexpected #{text}: the #{otext} opened on line #{@lines[open]}, column #{@cols[open]} must be closed first", @pos, text
+      @fail "unexpected #{text}: nothing is open that it could close", @pos, text
+    @ctx.pop()
+    open = @ctxTok.pop()
+    idx = @pushHere kind, @pos, @pos + 1
+    @pair[open] = idx
+    @pair[idx] = open
+    @pos++
+
+  # ---- trivia -------------------------------------------------------------
+
+  comment: ->
+    src = @src
+    p = @pos
+    if src.charCodeAt(p + 1) is 35 and src.charCodeAt(p + 2) is 35 and p + 3 < @len and src.charCodeAt(p + 3) isnt 35
+      # block comment `### ... ###`
+      close = src.indexOf '###', p + 4
+      @fail 'unclosed block comment: this ### is never closed', p, null if close is -1
+      i = p
+      while i < close
+        if src.charCodeAt(i) is 10
+          @line++
+          @lineStart = i + 1
+        i++
+      @pos = close + 3
+    else
+      q = src.indexOf '\n', p
+      @pos = if q is -1 then @len else q
+    @pending |= FLAG_SPACE_BEFORE
+
+  backslash: ->
+    src = @src
+    c1 = src.charCodeAt @pos + 1
+    if c1 is 10 or (c1 is 13 and src.charCodeAt(@pos + 2) is 10)
+      @pos += if c1 is 10 then 2 else 3
+      @line++
+      @lineStart = @pos
+      @pending |= FLAG_SPACE_BEFORE
+      # the preprocessor still processes indentation after a continued line
+      @lineStartIndent()
+    else
+      @fail 'unexpected \\: a backslash is only allowed at the end of a line, to continue it', @pos, '\\'
+
+  # ---- words --------------------------------------------------------------
+
+  matchIdentRe: (start) ->
+    IDENT_RE.lastIndex = start
+    m = IDENT_RE.exec @src
+    if m? then start + m[0].length else -1
+
+  lexWord: ->
+    src = @src
+    len = @len
+    start = @pos
+    c = src.charCodeAt start
+    p = -1
+    if c < 128
+      p = start + 1
+      cc = 0
+      while p < len
+        cc = src.charCodeAt p
+        break unless cc < 128 and IDENT_PART[cc] is 1
+        p++
+      if p < len and (cc >= 128 or cc is 92)
+        p = @matchIdentRe start
+    else
+      p = @matchIdentRe start
+    if p is -1
+      @fail "unexpected character '#{src.charAt start}'", start, src.charAt start
+    text = src.slice start, p
+    kind = KW[text]
+    unless kind?
+      kind = if MACROS[text]? then MACRO else IDENT
+    @pos = p
+    # `and=`, `or=`, `also=`
+    if (kind is T.AND or kind is T.OR or kind is T.ALSO) and src.charCodeAt(p) is 61 and src.charCodeAt(p + 1) isnt 61
+      @pos = p + 1
+      idx = @pushHere COMPOUND_ASSIGN, start, p + 1
+      @vals[idx] = text
+      return
+    @pushHere kind, start, p
+    return
+
+  # ---- numbers ------------------------------------------------------------
+
+  lexNumber: ->
+    src = @src
+    len = @len
+    start = @pos
+    c = src.charCodeAt start
+    p = start
+    kind = NUMBER_INT
+    c1 = src.charCodeAt start + 1
+    if c is 48 and (c1 is 98 or c1 is 111 or c1 is 120)
+      # 0b / 0o / 0x
+      p = start + 2
+      q = p
+      if c1 is 120
+        q++ while q < len and src.charCodeAt(q) < 128 and HEX[src.charCodeAt q] is 1
+      else if c1 is 111
+        q++ while q < len and 48 <= src.charCodeAt(q) <= 55
+      else
+        q++ while q < len and (src.charCodeAt(q) is 48 or src.charCodeAt(q) is 49)
+      if q is p
+        @fail "malformed number literal '#{src.slice start, p}'", start, src.slice(start, p)
+      p = q
+    else
+      if c is 48
+        p = start + 1   # a leading zero is the whole integer (`01` is `0` followed by `1`)
+      else
+        p++ while p < len and src.charCodeAt(p) < 128 and DIGIT[src.charCodeAt p] is 1
+      if src.charCodeAt(p) is 46 and p + 1 < len and src.charCodeAt(p + 1) < 128 and DIGIT[src.charCodeAt p + 1] is 1
+        p += 2
+        p++ while p < len and src.charCodeAt(p) < 128 and DIGIT[src.charCodeAt p] is 1
+        kind = NUMBER_FLOAT
+      e = src.charCodeAt p
+      if e is 101 or e is 69
+        q = p + 1
+        s = src.charCodeAt q
+        q++ if s is 43 or s is 45
+        if q < len and src.charCodeAt(q) < 128 and DIGIT[src.charCodeAt q] is 1
+          q++ while q < len and src.charCodeAt(q) < 128 and DIGIT[src.charCodeAt q] is 1
+          p = q
+          kind = NUMBER_FLOAT
+    @pos = p
+    @pushHere kind, start, p
+    return
+
+  # ---- strings ------------------------------------------------------------
+
+  lexString: (q) ->
+    src = @src
+    len = @len
+    start = @pos
+    heredoc = src.charCodeAt(start + 1) is q and src.charCodeAt(start + 2) is q
+    dq = q is 34
+    quoteLen = if heredoc then 3 else 1
+    startTok = @pushHere STRING_START, start, start + quoteLen
+    @flags[startTok] |= (if heredoc then FLAG_HEREDOC else 0) | (if dq then FLAG_DOUBLE_QUOTE else 0)
+    @pos = start + quoteLen
+    val = ''
+    chunk = @pos
+    pieceStart = @pos
+    pieceLine = @line
+    pieceLineStart = @lineStart
+    loop
+      if @pos >= len
+        @fail "unclosed string: the #{src.slice start, start + quoteLen} on line #{@lines[startTok]}, column #{@cols[startTok]} is never closed", start, null
+      c = src.charCodeAt @pos
+      if c is q and (not heredoc or (src.charCodeAt(@pos + 1) is q and src.charCodeAt(@pos + 2) is q))
+        val += src.slice chunk, @pos
+        if val.length > 0
+          idx = @push STRING_PIECE, pieceStart, @pos, pieceLine, pieceStart - pieceLineStart + 1
+          @vals[idx] = val
+        endTok = @pushHere STRING_END, @pos, @pos + quoteLen
+        @pair[startTok] = endTok
+        @pair[endTok] = startTok
+        @pos += quoteLen
+        return
+      if c is 92
+        c1 = src.charCodeAt @pos + 1
+        val += src.slice chunk, @pos
+        if c1 is 10 or (c1 is 13 and src.charCodeAt(@pos + 2) is 10)
+          # a backslash-newline is removed from the string data
+          @pos += if c1 is 10 then 2 else 3
+          @line++
+          @lineStart = @pos
+        else
+          @pos = @escape c1, val, (s) -> val = s
+        chunk = @pos
+      else if c is 35 and dq and src.charCodeAt(@pos + 1) is 123
+        val += src.slice chunk, @pos
+        if val.length > 0
+          idx = @push STRING_PIECE, pieceStart, @pos, pieceLine, pieceStart - pieceLineStart + 1
+          @vals[idx] = val
+        interp = @pushHere INTERP_START, @pos, @pos + 2
+        @pos += 2
+        @ctx.push CTX_INTERP
+        @ctxTok.push interp
+        @lexBody yes
+        @pair[interp] = @n - 1
+        @pair[@n - 1] = interp
+        val = ''
+        chunk = @pos
+        pieceStart = @pos
+        pieceLine = @line
+        pieceLineStart = @lineStart
+      else
+        if c is 10
+          @line++
+          @lineStart = @pos + 1
+        @pos++
+    return
+
+  # Decodes the escape sequence whose first character after the backslash is
+  # `c1` (at @pos + 1). Appends the decoded text through `set` and returns the
+  # new position. Mirrors grammar.pegjs stringData.
+  escape: (c1, val, set) ->
+    src = @src
+    p = @pos
+    switch c1
+      when 120   # \xHH
+        if p + 3 < src.length + 1 and HEX[src.charCodeAt(p + 2) & 127] is 1 and src.charCodeAt(p + 2) < 128 and HEX[src.charCodeAt(p + 3) & 127] is 1 and src.charCodeAt(p + 3) < 128
+          set val + String.fromCharCode(parseInt(src.slice(p + 2, p + 4), 16))
+          return p + 4
+        set val + 'x'
+        return p + 2
+      when 117   # \uHHHH
+        ok = yes
+        j = 2
+        while j < 6
+          cc = src.charCodeAt p + j
+          ok = no unless cc < 128 and HEX[cc] is 1
+          j++
+        if ok
+          set val + String.fromCharCode(parseInt(src.slice(p + 2, p + 6), 16))
+          return p + 6
+        set val + 'u'
+        return p + 2
+      when 48    # \0
+        nxt = src.charCodeAt p + 2
+        if nxt < 128 and DIGIT[nxt] is 1
+          @fail 'octal escape sequences are not allowed in strings; use \\x00-style hex escapes', p, src.slice(p, p + 3)
+        set val + '\0'
+        return p + 2
+      when 98 then set val + '\b'
+      when 116 then set val + '\t'
+      when 110 then set val + '\n'
+      when 118 then set val + '\v'
+      when 102 then set val + '\f'
+      when 114 then set val + '\r'
+      else
+        if p + 1 >= src.length
+          @fail 'a string cannot end with a lone backslash', p, '\\'
+        if c1 is 10
+          @line++
+          @lineStart = p + 2
+        set val + src.charAt(p + 1)
+    p + 2
+
+  lexJsLiteral: ->
+    src = @src
+    start = @pos
+    close = src.indexOf '`', start + 1
+    @fail 'unclosed JavaScript literal: the ` is never closed', start, null if close is -1
+    line = @line
+    col = start - @lineStart + 1
+    i = start
+    while i < close
+      if src.charCodeAt(i) is 10
+        @line++
+        @lineStart = i + 1
+      i++
+    @pos = close + 1
+    idx = @push JSLITERAL, start, close + 1, line, col
+    @vals[idx] = src.slice start + 1, close
+    return
+
+  # ---- regular expressions ------------------------------------------------
+
+  # Decides regex vs division. A regex is allowed when the previous token does
+  # not end a value; after a value it is the grammar's implicit-call case:
+  # whitespace before the `/`, no whitespace or `=` after it, and a closing
+  # `/` later on the same line (Preprocessor::introduceContext).
+  lexSlash: ->
+    src = @src
+    p = @pos
+    heregex = src.charCodeAt(p + 1) is 47 and src.charCodeAt(p + 2) is 47
+    allowed = not @prevValue
+    if not allowed and (@pending & FLAG_SPACE_BEFORE) isnt 0
+      nxt = src.charCodeAt p + 1
+      if heregex
+        allowed = yes
+      else if nxt isnt 61 and nxt isnt 10 and not isWs nxt
+        close = src.indexOf '/', p + 1
+        nl = src.indexOf '\n', p + 1
+        allowed = close isnt -1 and (nl is -1 or close < nl)
+    if allowed and heregex
+      @lexHeregex()
+      return
+    if allowed
+      end = @scanRegexBody p + 1
+      if end isnt -1
+        q = end + 1
+        q++ while q < @len and @isRegexFlag src.charCodeAt q
+        flags = src.slice end + 1, q
+        @checkFlags flags, end + 1
+        idx = @pushHere REGEX, p, q
+        @vals[idx] = {data: src.slice(p + 1, end), flags: flags}
+        @pos = q
+        return
+      unless @prevValue
+        @fail 'unterminated regular expression: the closing / must be on the same line', p, '/'
+    # division
+    if src.charCodeAt(p + 1) is 61 and src.charCodeAt(p + 2) isnt 61
+      idx = @pushHere COMPOUND_ASSIGN, p, p + 2
+      @vals[idx] = '/'
+      @pos = p + 2
+    else
+      @pushHere T.SLASH, p, p + 1
+      @pos = p + 1
+    return
+
+  isRegexFlag: (c) -> c is 103 or c is 105 or c is 109 or c is 121
+
+  checkFlags: (flags, at) ->
+    if flags.length > 4
+      @fail "invalid regular expression flags '#{flags}'", at, flags
+    i = 0
+    while i < flags.length
+      if flags.indexOf(flags.charAt(i), i + 1) isnt -1
+        @fail "duplicate regular expression flag '#{flags.charAt i}'", at, flags
+      i++
+    return
+
+  # index of the closing `/` of a regex body starting at `i`, or -1
+  scanRegexBody: (i) ->
+    src = @src
+    len = @len
+    while i < len
+      c = src.charCodeAt i
+      if c is 10 then return -1
+      if c is 92
+        return -1 if src.charCodeAt(i + 1) is 10
+        i += 2
+        continue
+      if c is 47 then return i
+      if c is 91
+        i++
+        while i < len
+          c = src.charCodeAt i
+          if c is 10 then return -1
+          if c is 92
+            i += 2
+            continue
+          break if c is 93
+          i++
+        return -1 if i >= len
+      i++
+    -1
+
+  lexHeregex: ->
+    src = @src
+    len = @len
+    start = @pos
+    startTok = @pushHere HEREGEX_START, start, start + 3
+    @pos = start + 3
+    loop
+      if @pos >= len
+        @fail "unclosed heregex: the /// on line #{@lines[startTok]} is never closed", start, null
+      c = src.charCodeAt @pos
+      if c is 47 and src.charCodeAt(@pos + 1) is 47 and src.charCodeAt(@pos + 2) is 47
+        p = @pos + 3
+        q = p
+        q++ while q < len and @isRegexFlag src.charCodeAt q
+        flags = src.slice p, q
+        @checkFlags flags, p
+        idx = @pushHere HEREGEX_END, @pos, q
+        @vals[idx] = flags
+        @pair[startTok] = idx
+        @pair[idx] = startTok
+        @pos = q
+        return
+      if c is 32 or c is 13 or c is 10
+        pieceStart = @pos
+        line = @line
+        col = @pos - @lineStart + 1
+        while @pos < len
+          c = src.charCodeAt @pos
+          break unless c is 32 or c is 13 or c is 10
+          if c is 10
+            @line++
+            @lineStart = @pos + 1
+          @pos++
+        idx = @push HEREGEX_PIECE, pieceStart, @pos, line, col
+        @flags[idx] |= HEREGEX_WS
+        @vals[idx] = ''
+      else if c is 35
+        if src.charCodeAt(@pos + 1) is 123
+          @heregexInterpolation()
+        else
+          # a comment: removed, as the preprocessor removes it
+          q = src.indexOf '\n', @pos
+          @pos = if q is -1 then len else q
+      else if c is 92
+        @heregexPiece @pos, @pos + 2, HEREGEX_ESCAPE
+        if src.charCodeAt(@pos + 1) is 10
+          @line++
+          @lineStart = @pos + 2
+        @pos += 2
+      else if c is 91
+        @lexHeregexClass()
+      else if c is 47
+        n = if src.charCodeAt(@pos + 1) is 47 then 2 else 1
+        @heregexPiece @pos, @pos + n, HEREGEX_ESCAPE
+        @pos += n
+      else
+        p = @pos
+        while p < len
+          c = src.charCodeAt p
+          break if c is 92 or c is 47 or c is 35 or c is 91 or c is 32 or c is 13 or c is 10
+          p++
+        @heregexPiece @pos, p, HEREGEX_TEXT
+        @pos = p
+    return
+
+  heregexPiece: (from, to, subkind) ->
+    idx = @push HEREGEX_PIECE, from, to, @line, from - @lineStart + 1
+    @flags[idx] |= subkind
+    @vals[idx] = @src.slice from, to
+    idx
+
+  heregexInterpolation: ->
+    interp = @pushHere INTERP_START, @pos, @pos + 2
+    @pos += 2
+    @ctx.push CTX_INTERP
+    @ctxTok.push interp
+    @lexBody yes
+    @pair[interp] = @n - 1
+    @pair[@n - 1] = interp
+    return
+
+  # `[ ... ]` inside a heregex: every plain character is its own piece in the
+  # grammar; adjacent pieces merge in the parser, so one piece per run is enough.
+  lexHeregexClass: ->
+    src = @src
+    len = @len
+    @heregexPiece @pos, @pos + 1, HEREGEX_CLASS_OPEN
+    @pos++
+    loop
+      if @pos >= len
+        @fail 'unclosed character class in heregex', @pos, null
+      c = src.charCodeAt @pos
+      if c is 93
+        @heregexPiece @pos, @pos + 1, HEREGEX_CLASS_CLOSE
+        @pos++
+        return
+      if c is 92
+        @heregexPiece @pos, @pos + 2, HEREGEX_ESCAPE
+        if src.charCodeAt(@pos + 1) is 10
+          @line++
+          @lineStart = @pos + 2
+        @pos += 2
+      else if c is 47
+        n = if src.charCodeAt(@pos + 1) is 47 then 2 else 1
+        @heregexPiece @pos, @pos + n, HEREGEX_ESCAPE
+        @pos += n
+      else if c is 35 and src.charCodeAt(@pos + 1) is 123
+        @heregexInterpolation()
+      else if c is 35
+        # a literal `#` inside a class is its own piece in the grammar (rp, own position)
+        @heregexPiece @pos, @pos + 1, HEREGEX_ESCAPE
+        @pos++
+      else
+        p = @pos
+        line = @line
+        col = p - @lineStart + 1
+        while p < len
+          c = src.charCodeAt p
+          break if c is 93 or c is 92 or c is 47 or c is 35
+          if c is 10
+            @line++
+            @lineStart = p + 1
+          p++
+        idx = @push HEREGEX_PIECE, @pos, p, line, col
+        @flags[idx] |= HEREGEX_CLASS
+        @vals[idx] = src.slice @pos, p
+        @pos = p
+    return
+
+  # ---- punctuation --------------------------------------------------------
+
+  punct: (c) ->
+    src = @src
+    p = @pos
+    c1 = src.charCodeAt p + 1
+    c2 = src.charCodeAt p + 2
+    c3 = src.charCodeAt p + 3
+    kind = -1
+    n = 1
+    compound = null
+    switch c
+      when 46   # .
+        if c1 is 46
+          if c2 is 46 then (kind = T.ELLIPSIS; n = 3) else (kind = T.DOTDOT; n = 2)
+        else kind = T.DOT
+      when 58   # :
+        if c1 is 58 then (kind = T.DCOLON; n = 2) else kind = T.COLON
+      when 44 then kind = T.COMMA
+      when 59 then kind = T.SEMI
+      when 64 then kind = T.AT
+      when 126 then kind = T.TILDE
+      when 63   # ?
+        if c1 is 61 and c2 isnt 61 then (kind = EXISTS_ASSIGN; n = 2) else kind = T.QUESTION
+      when 61   # =
+        if c1 is 62 then (kind = T.FAT_ARROW; n = 2)
+        else if c1 is 61 then (kind = T.EQEQ; n = 2)
+        else kind = T.ASSIGN
+      when 45   # -
+        if c1 is 62 then (kind = T.ARROW; n = 2)
+        else if c1 is 45 then (kind = T.MINUSMINUS; n = 2)
+        else if c1 is 61 and c2 isnt 61 then (compound = '-'; n = 2)
+        else kind = T.MINUS
+      when 43   # +
+        if c1 is 43 then (kind = T.PLUSPLUS; n = 2)
+        else if c1 is 61 and c2 isnt 61 then (compound = '+'; n = 2)
+        else kind = T.PLUS
+      when 42   # *
+        if c1 is 42
+          if c2 is 61 and c3 isnt 61 then (compound = '**'; n = 3) else (kind = T.STARSTAR; n = 2)
+        else if c1 is 61 and c2 isnt 61 then (compound = '*'; n = 2)
+        else kind = T.STAR
+      when 37   # %
+        if c1 is 61 and c2 isnt 61 then (compound = '%'; n = 2) else kind = T.PERCENT
+      when 60   # <
+        if c1 is 60
+          if c2 is 61 and c3 isnt 61 then (compound = '<<'; n = 3) else (kind = T.SHL; n = 2)
+        else if c1 is 61 then (kind = T.LTE; n = 2)
+        else kind = T.LT
+      when 62   # >
+        if c1 is 62
+          if c2 is 62
+            if c3 is 61 and src.charCodeAt(p + 4) isnt 61 then (compound = '>>>'; n = 4) else (kind = T.USHR; n = 3)
+          else if c2 is 61 and c3 isnt 61 then (compound = '>>'; n = 3)
+          else (kind = T.SHR; n = 2)
+        else if c1 is 61 then (kind = T.GTE; n = 2)
+        else kind = T.GT
+      when 38   # &
+        if c1 is 38
+          if c2 is 61 and c3 isnt 61 then (compound = '&&'; n = 3) else (kind = T.AMPAMP; n = 2)
+        else if c1 is 61 and c2 isnt 61 then (compound = '&'; n = 2)
+        else kind = T.AMP
+      when 124  # |
+        if c1 is 124
+          if c2 is 61 and c3 isnt 61 then (compound = '||'; n = 3) else (kind = T.PIPEPIPE; n = 2)
+        else if c1 is 61 and c2 isnt 61 then (compound = '|'; n = 2)
+        else kind = T.PIPE
+      when 94   # ^
+        if c1 is 61 and c2 isnt 61 then (compound = '^'; n = 2) else kind = T.CARET
+      when 33   # !
+        if c1 is 61 then (kind = T.NEQ; n = 2) else kind = T.BANG
+      else
+        @fail "unexpected character '#{src.charAt p}'", p, src.charAt p
+    if compound?
+      idx = @pushHere COMPOUND_ASSIGN, p, p + n
+      @vals[idx] = compound
+    else
+      @pushHere kind, p, p + n
+    @pos = p + n
+    return
+
+# ---------------------------------------------------------------------------
+# Public API
+# ---------------------------------------------------------------------------
+tokenize = (src, options) -> (new Lexer src, options).tokenize()
+
+# Human-readable token dump: one token per line, `line:col KIND text [flags]`.
+dumpTokens = (src, options) ->
+  lx = tokenize src, options
+  out = []
+  i = 0
+  while i < lx.n
+    kind = lx.kinds[i]
+    text = src.slice lx.starts[i], lx.ends[i]
+    text = JSON.stringify text
+    fl = []
+    fl.push 'space' if (lx.flags[i] & FLAG_SPACE_BEFORE) isnt 0
+    fl.push 'nl' if (lx.flags[i] & FLAG_NEWLINE_BEFORE) isnt 0
+    fl.push 'indent-next' if (lx.flags[i] & FLAG_NL_BEFORE_INDENT) isnt 0
+    line = "#{lx.lines[i]}:#{lx.cols[i]} #{KIND_NAMES[kind]} #{text}"
+    line += " = #{JSON.stringify lx.vals[i]}" if lx.vals[i]?
+    line += " [#{fl.join ' '}]" if fl.length > 0
+    out.push line
+    i++
+  out.join '\n'
+
+module.exports = {Lexer, tokenize, dumpTokens, SyntaxError: MambaSyntaxError, isWs, VALUE_KIND}

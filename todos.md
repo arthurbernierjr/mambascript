@@ -14,3 +14,8 @@ self-hosted fixpoint build. What comes next, roughly in order:
 1. Documentation site at mambascript.org generated from `docs/reference.md`; upgrade mambascript.org and bigpoppacode.io from 0.5.5 to 2.0.0.
 1. Publish `language-mambascript` 0.1.0 to the VS Code marketplace; add an ESLint-style `mamba lint`.
 1. Smooth MambaScript: rewrite the Smooth CoffeeScript prelude and chapters for 2.0.
+
+## Found while building the hand-written parser (2026-12-04)
+- Compiler crash in raw mode (both parsers): `details = (("#{r.file}" for r in list)[0...10]).join "\n"` compiled with `raw: true, optimise: true` throws "Cannot read properties of undefined (reading 'length')" in compiler.mamba's member-access column arithmetic (the interpolation's leading String has no raw). `mamba file.mamba` hits it because type checking forces raw on. Fix: guard `@expression.raw?` in compiler.mamba:1065-1072.
+- PEG parser silently drops accesses after the first in a call-free indented chain (`x = o\n  .a\n  .b` compiles to `o.a`): grammar.pegjs:709. The fast parser keeps the whole chain.
+- PEG parser keeps only the first access after `super(...)` (grammar.pegjs:630): `super('x').length` compiles as `super('x')`. The fast parser keeps the chain.

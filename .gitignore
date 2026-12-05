@@ -2,6 +2,8 @@ dist
 lib/bootstrap
 lib.stage*/
 lib.prev/
+lib.parity-*/
+lib.bench-ts/
 coffee-script-redux-*.tgz
 node_modules/
 coverage/

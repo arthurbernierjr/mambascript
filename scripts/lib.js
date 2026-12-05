@@ -60,7 +60,7 @@ function compileAll(compilerDir, outDir, opts = {}) {
     try {
       // Pre-2.0 compilers leak the type-walker root scope between parses in one process.
       delete global._root_;
-      const ast = MS.parse(src, { optimise: true, raw: false, typeCheck: 'off', filename: file, inputSource: file });
+      const ast = MS.parse(src, { optimise: true, raw: false, typeCheck: 'off', filename: file, inputSource: file, parser: opts.parser });
       const js = MS.js(MS.compile(ast, { bare: true }));
       writeAtomic(path.join(outDir, f.replace(/\.mamba$/, '.js')), js);
     } catch (e) {

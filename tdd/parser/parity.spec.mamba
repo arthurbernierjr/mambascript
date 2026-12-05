@@ -1,0 +1,24 @@
+# The hand-written parser must agree with the PEG parser on every file in the
+# repository: node positions, raw text where the compiler reads it, generated
+# JavaScript, source maps and type warnings. scripts/parity.js does the work;
+# this spec keeps it in `npm test`.
+path = require 'path'
+parity = require '../../scripts/parity'
+
+ROOT = path.resolve __dirname, '..', '..'
+
+describe 'parser parity (fast vs peg)', ->
+  jest.setTimeout 120000
+
+  it 'produces identical results on examples/, src/ and the smoke files', ->
+    out = parity.run {dirs: [path.join(ROOT, 'examples'), path.join(ROOT, 'src'), path.join(ROOT, 'scripts', 'smoke')], fuzz: 0}
+    details = (("#{r.file}: #{r.kind} #{r.detail}" for r in out.mismatches)[0...10]).join '\n'
+    expect(details).toBe ''
+    expect(out.total).toBeGreaterThan 40
+    return
+
+  it 'rejects every error fixture at the recorded line and column', ->
+    out = parity.run {dirs: [path.join(ROOT, 'tdd', 'parser', 'errors')], errors: yes, fuzz: 0}
+    details = (("#{r.file}: #{r.kind} #{r.detail}" for r in out.mismatches)[0...10]).join '\n'
+    expect(details).toBe ''
+    return

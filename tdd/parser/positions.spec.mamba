@@ -1,0 +1,21 @@
+# Positions the fast parser gets right where the PEG parser did not.
+fs = require 'fs'
+path = require 'path'
+MambaScript = require '../../lib/module'
+
+describe 'fast parser positions', ->
+  it 'keeps line numbers correct after a backslash-newline inside a string', ->
+    src = fs.readFileSync (path.join __dirname, 'fixtures', 'backslash-newline.mamba'), 'utf8'
+    ast = MambaScript.parse src, {raw: yes, typeCheck: 'off', optimise: no, parser: 'fast'}
+    [a, b, c] = ast.body.statements
+    expect(a.expression.data).toBe 'one  two'
+    expect(b.line).toBe 3
+    expect(c.line).toBe 4
+    return
+
+  it 'measures offsets in the original source', ->
+    ast = MambaScript.parse 'fn = ->\n  body\n', {raw: yes, typeCheck: 'off', optimise: no, parser: 'fast'}
+    body = ast.body.statements[0].expression.body.statements[0]
+    expect(body.offset).toBe 10
+    expect(body.raw).toBe 'body'
+    return

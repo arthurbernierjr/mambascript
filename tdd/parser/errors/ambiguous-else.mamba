@@ -1,0 +1,6 @@
+# expect: 5:6
+f = ->
+    if something
+      1
+  else
+    2

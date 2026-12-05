@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // MambaScript self-hosting build.
 //
-//   node scripts/build.js            fixpoint build, smoke tests, compat gate, atomic swap into lib/, jest
-//   node scripts/build.js --no-swap  stop after fixpoint + smoke; report diff against lib/ (CI mode)
+//   node scripts/build.js            fixpoint build, smoke tests, parity gate, compat gate, atomic swap into lib/, jest
+//   node scripts/build.js --no-swap  stop after fixpoint + gates; report diff against lib/ (CI mode)
+//   --skip-parity                    local debugging only: skip the parser parity gate (refused with --strict)
 //
 // Stages (all repo-root siblings of lib/, so relative requires inside the compiled files resolve):
 //   lib         -> lib.stage1   (new grammar + new src compiled by the committed compiler)
@@ -17,7 +18,9 @@ const B = require('./lib');
 
 const args = new Set(process.argv.slice(2));
 const NO_SWAP = args.has('--no-swap');
+const SKIP_PARITY = args.has('--skip-parity');
 const STAGES = ['lib.stage1', 'lib.stage2', 'lib.stage3'].map((d) => path.join(B.ROOT, d));
+const PARITY_DIRS = ['lib.parity-peg', 'lib.parity-fast'].map((d) => path.join(B.ROOT, d));
 const LIB = path.join(B.ROOT, 'lib');
 const PREV = path.join(B.ROOT, 'lib.prev');
 
@@ -87,9 +90,38 @@ function smoke(compilerDir) {
 }
 
 function compatGate(compilerDir) {
-  const r = spawnSync(process.execPath, [path.join(__dirname, 'compat.js'), '--compiler', compilerDir, '--baseline', path.join(B.ROOT, 'lib')], { encoding: 'utf8' });
-  process.stdout.write(r.stdout);
-  if (r.status !== 0) { process.stderr.write(r.stderr); B.fail('compat gate failed (sister sites no longer compile); lib/ untouched'); }
+  for (const parser of ['fast', 'peg']) {
+    const r = spawnSync(process.execPath, [path.join(__dirname, 'compat.js'), '--compiler', compilerDir, '--baseline', path.join(B.ROOT, 'lib'), '--parser', parser], { encoding: 'utf8' });
+    process.stdout.write(r.stdout);
+    if (r.status !== 0) { process.stderr.write(r.stderr); B.fail(`compat gate failed with the ${parser} parser (sister sites no longer compile); lib/ untouched`); }
+  }
+}
+
+// Parser parity gate: the same compiler must produce identical output for src/
+// whether it parses with the PEG parser or the hand-written one (a parser bug
+// that is self-consistent cannot hide behind the fixpoint), and the corpus
+// differential test must be clean.
+function parityGate(compilerDir) {
+  if (SKIP_PARITY) {
+    if (args.has('--strict')) B.fail('--skip-parity is not allowed with --strict');
+    B.log('parity gate: SKIPPED (--skip-parity)');
+    return;
+  }
+  for (const d of PARITY_DIRS) B.rmrf(d);
+  for (const [dir, parser] of [[PARITY_DIRS[0], 'peg'], [PARITY_DIRS[1], 'fast']]) {
+    const failures = B.compileAll(compilerDir, dir, { parser });
+    if (failures.length) {
+      for (const f of failures) process.stderr.write(`  ${f.file}: ${f.message}\n`);
+      B.fail(`parity gate: compiling src/ with the ${parser} parser failed (lib/ untouched)`);
+    }
+  }
+  const diffs = B.diffDirs(PARITY_DIRS[0], PARITY_DIRS[1]);
+  if (diffs.length) B.fail(`parity gate: the PEG and fast parsers disagree on src/ in ${diffs.join(', ')} (lib/ untouched)`);
+  B.log(`parity gate: peg(src/) == fast(src/) (${B.listJs(PARITY_DIRS[1]).length} files)`);
+  for (const d of PARITY_DIRS) B.rmrf(d);
+  const r = spawnSync(process.execPath, [path.join(__dirname, 'parity.js'), '--compiler', compilerDir, '--errors'], { encoding: 'utf8' });
+  process.stdout.write(r.stdout.split('\n').filter((l) => /^(FAIL|\[parity\]|    )/.test(l)).join('\n') + '\n');
+  if (r.status !== 0) { process.stderr.write(r.stderr); B.fail('parity gate: the differential test found mismatches; lib/ untouched'); }
 }
 
 function main() {
@@ -97,7 +129,7 @@ function main() {
   try { B.loadCompiler(LIB); } catch (e) {
     B.fail(`the committed compiler in lib/ does not load (${e.message}).\n  If lib/ still requires npm packages, install them temporarily with --no-save or restore lib/ from git.`);
   }
-  for (const s of STAGES) B.rmrf(s);
+  for (const s of STAGES.concat(PARITY_DIRS)) B.rmrf(s);
 
   stage(LIB, STAGES[0], 'stage1');
   stage(STAGES[0], STAGES[1], 'stage2');
@@ -106,8 +138,14 @@ function main() {
   const diffs = B.diffDirs(STAGES[1], STAGES[2]);
   if (diffs.length) B.fail(`no fixpoint: stage3 differs from stage2 in ${diffs.join(', ')} (lib/ untouched)`);
   B.log('fixpoint reached: stage3 == stage2');
+  // stage1 was produced by the committed compiler, stage2 by the new one: with a parser change
+  // between them this is the strongest cross-check available (old parser vs new parser on src/).
+  const crossDiffs = B.diffDirs(STAGES[0], STAGES[1]);
+  if (crossDiffs.length) B.log(`note: stage1 != stage2 in ${crossDiffs.join(', ')} (expected when src/ changed the compiler's own output)`);
+  else B.log('stage1 == stage2 (the committed compiler and the new one agree on src/)');
 
   smoke(STAGES[1]);
+  parityGate(STAGES[1]);
   compatGate(STAGES[1]);
 
   const libDiff = B.diffDirs(STAGES[1], LIB);

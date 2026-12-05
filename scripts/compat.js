@@ -13,6 +13,7 @@ function opt(name, def) { const i = argv.indexOf(name); return i === -1 ? def : 
 const compilerDir = path.resolve(B.ROOT, opt('--compiler', 'lib'));
 // --baseline DIR: a file only counts as a regression if the baseline compiler accepts it
 const baselineDir = opt('--baseline', null) ? path.resolve(B.ROOT, opt('--baseline', null)) : null;
+const parser = opt('--parser', undefined); // 'fast' | 'peg' | undefined (the compiler's default)
 const dirs = [];
 argv.forEach((a, i) => { if (a === '--dir') dirs.push(path.resolve(B.ROOT, argv[i + 1])); });
 if (!dirs.length) dirs.push(path.resolve(B.ROOT, '..', 'mambascript.org'), path.resolve(B.ROOT, '..', 'bigpoppacode.io'));
@@ -52,7 +53,7 @@ for (const dir of present) {
     if (/^\s*(export|import)\s/.test(src)) { preexisting++; continue; }
     try {
       delete global._root_;
-      const ast = MS.parse(src, { raw: true, optimise: true, filename: file, inputSource: file, typeCheck: 'warn', warn: () => { warnings++; } });
+      const ast = MS.parse(src, { raw: true, optimise: true, filename: file, inputSource: file, typeCheck: 'warn', warn: () => { warnings++; }, parser });
       MS.js(MS.compile(ast, { bare: true }));
     } catch (e) {
       if (!baselineAccepts(src, file)) { preexisting++; continue; }
@@ -63,7 +64,7 @@ for (const dir of present) {
   }
 }
 
-B.log(`compat (${path.basename(compilerDir)}): ${total} files from ${present.map((d) => path.basename(d)).join(', ')}; ${failures.length} failed; ${warnings} type warning(s)${preexisting ? `; ${preexisting} skipped (fail with the baseline compiler too)` : ''}`);
+B.log(`compat (${path.basename(compilerDir)}${parser ? ', ' + parser + ' parser' : ''}): ${total} files from ${present.map((d) => path.basename(d)).join(', ')}; ${failures.length} failed; ${warnings} type warning(s)${preexisting ? `; ${preexisting} skipped (fail with the baseline compiler too)` : ''}`);
 if (failures.length) {
   for (const f of failures) process.stdout.write(`  FAIL ${f.file}\n       ${f.msg}\n`);
   process.exit(1);

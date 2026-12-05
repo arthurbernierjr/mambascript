@@ -2,10 +2,11 @@
 # -> JavaScript. `module.mamba` adds MambaView, Decision, the stdlib and the
 # require hook on top of this. MambaView requires this file directly to avoid
 # a circular dependency.
-{formatParserError} = require './helpers'
+{formatParserError, formatSyntaxError, literateToCode} = require './helpers'
 Nodes = require './nodes'
 {Preprocessor} = require './preprocessor'
 Parser = require './parser'
+FastParser = require './fast-parser'
 TypeWalker = require './type-walker'
 {Optimiser} = require './optimiser'
 {Compiler} = require './compiler'
@@ -29,12 +30,26 @@ escodegenFormat =
 
 TYPE_CHECK_MODES = ['off', 'warn', 'error']
 
+# Which parser `parse` uses: the hand-written one ('fast', src/fast-parser.mamba)
+# or the PEG.js one ('peg', src/grammar.pegjs via the preprocessor). The option
+# `parser`, then the MAMBA_PARSER environment variable, then the default.
+PARSERS = ['peg', 'fast']
+DEFAULT_PARSER = 'peg'
+parserChoice = (options) ->
+  name = options.parser ? process.env.MAMBA_PARSER ? DEFAULT_PARSER
+  unless name in PARSERS
+    throw new Error "parser must be one of #{PARSERS.join ', '} (got #{name})"
+  name
+
 MambaScript =
 
   MambaScript: MambaScript
   Compiler: Compiler
   Optimiser: Optimiser
   Parser: Parser
+  FastParser: FastParser
+  parsers: {peg: Parser, fast: FastParser}
+  defaultParser: DEFAULT_PARSER
   Preprocessor: Preprocessor
   Nodes: Nodes
   TypeError: TypeError
@@ -56,22 +71,32 @@ MambaScript =
   #   optimise      run the optimiser
   #   literate      literate input
   #   persistScope  keep the type scope from the previous parse (REPL)
+  #   parser        'fast' | 'peg' (default: MAMBA_PARSER or the built-in default)
   parse: (mamba, options = {}) ->
     mode = options.typeCheck ? 'warn'
     unless mode in TYPE_CHECK_MODES
       throw new Error "typeCheck must be one of #{TYPE_CHECK_MODES.join ', '} (got #{mode})"
     file = options.filename ? options.inputSource
     raw = options.raw or mode isnt 'off'
+    which = parserChoice options
     reporter.clean()
-    preprocessed = null
+    errorSource = mamba
     try
-      preprocessed = Preprocessor.process mamba, literate: options.literate
-      parsed = Parser.parse preprocessed,
-        raw: raw
-        inputSource: options.inputSource ? file
+      if which is 'peg'
+        errorSource = Preprocessor.process mamba, literate: options.literate
+        parsed = Parser.parse errorSource,
+          raw: raw
+          inputSource: options.inputSource ? file
+      else
+        source = if options.literate then literateToCode mamba else mamba
+        parsed = FastParser.parse source,
+          raw: raw
+          inputSource: options.inputSource ? file
+          filename: file
+          pegCompat: options.pegCompat
       unless mode is 'off'
         TypeWalker.checkNodes parsed, persistScope: options.persistScope
-        ctx = {file, source: preprocessed}
+        ctx = {file, source: errorSource}
         warn = options.warn ? (msg) -> console.warn msg
         if reporter.has_warnings()
           warn reporter.reportWarnings ctx
@@ -83,8 +108,11 @@ MambaScript =
       return (if options.optimise then Optimiser.optimise parsed else parsed)
     catch e
       throw e if e instanceof TypeError
-      throw e unless e instanceof Parser.SyntaxError
-      throw new Error formatParserError preprocessed, e
+      if e instanceof Parser.SyntaxError
+        throw new Error formatParserError errorSource, e
+      if e instanceof FastParser.SyntaxError
+        throw new Error formatSyntaxError errorSource, e
+      throw e
 
   # compile :: CS-AST * Options -> JS-AST (basic object)
   # options: bare, inScope, stdlibPath

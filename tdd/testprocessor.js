@@ -6,10 +6,12 @@ const crypto = require('crypto');
 const libDir = path.join(__dirname, '..', 'lib');
 const MambaScript = require(path.join(libDir, 'module'));
 
-// Rebuilding the compiler must invalidate jest's transform cache.
+// Rebuilding the compiler (or switching parsers) must invalidate jest's transform cache.
 function libStamp() {
   try {
-    return String(fs.statSync(path.join(libDir, 'compiler.js')).mtimeMs) + ':' + String(fs.statSync(__filename).mtimeMs);
+    const parts = ['compiler.js', 'lexer.js', 'fast-parser.js', 'light-module.js'].map((f) => String(fs.statSync(path.join(libDir, f)).mtimeMs));
+    parts.push(String(fs.statSync(__filename).mtimeMs), process.env.MAMBA_PARSER || '');
+    return parts.join(':');
   } catch (e) {
     return 'nolib';
   }
@@ -24,7 +26,8 @@ module.exports = {
       inputSource: filename,
       filename,
       optimise: false,
-      typeCheck: process.env.MAMBA_TYPECHECK || 'off'
+      typeCheck: process.env.MAMBA_TYPECHECK || 'off',
+      parser: process.env.MAMBA_PARSER
     });
     const jsAst = MambaScript.compile(csAst, { bare: true, stdlibPath: path.join(libDir, 'underscore') });
     return { code: MambaScript.js(jsAst) };

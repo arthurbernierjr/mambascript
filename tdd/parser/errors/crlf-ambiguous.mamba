@@ -1,0 +1,4 @@
+# expect: 4:2
+if x
+  y
+ z

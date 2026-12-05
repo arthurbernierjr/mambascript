@@ -1,0 +1,2063 @@
+# Hand-written parser for MambaScript.
+#
+# Recursive descent over the token stream of src/lexer.mamba, with a
+# shift-reduce fold for binary operators ported from src/grammar.pegjs. It
+# builds the same CS node objects (src/nodes.mamba) with the same `raw`,
+# `line` and `column` as the PEG parser, so the type checker, optimiser and
+# compiler are unaffected. One method per grammar rule, in grammar order, so
+# the PEG's ordered-choice decisions are preserved. The PEG grammar stays the
+# reference; comments cite its rules.
+
+CS = require './nodes'
+tables = require './syntax-tables'
+lexer = require './lexer'
+pkg = require '../package.json'
+
+{T, KIND_NAMES, BINARY_OP_CLASS, PRECEDENCE, BINARY_OP_OF_KIND, PREFIX_OP_CLASS} = tables
+CHAINABLE = tables.CHAINABLE_COMPARISON_OPS
+RIGHT_ASSOC = tables.RIGHT_ASSOC_OPS
+FLAG_SPACE_BEFORE = tables.FLAG_SPACE_BEFORE
+FLAG_NL_BEFORE_INDENT = tables.FLAG_NL_BEFORE_INDENT
+FLAG_HEREDOC = tables.FLAG_HEREDOC
+FLAG_DOUBLE_QUOTE = tables.FLAG_DOUBLE_QUOTE
+HEREGEX_SUBKIND_MASK = tables.HEREGEX_SUBKIND_MASK
+HEREGEX_WS = tables.HEREGEX_WS
+HEREGEX_TEXT = tables.HEREGEX_TEXT
+HEREGEX_CLASS = tables.HEREGEX_CLASS
+HEREGEX_CLASS_OPEN = tables.HEREGEX_CLASS_OPEN
+HEREGEX_CLASS_CLOSE = tables.HEREGEX_CLASS_CLOSE
+MambaSyntaxError = lexer.SyntaxError
+
+EOF = T.EOF
+NEWLINE = T.NEWLINE
+INDENT = T.INDENT
+DEDENT = T.DEDENT
+IDENT = T.IDENT
+FIRST_WORD = T.AND
+LAST_WORD = T.RESERVED
+
+isWordKind = (k) -> k is IDENT or (k >= FIRST_WORD and k <= LAST_WORD)
+
+# token kinds that can begin an expression (used for optional operands and
+# inline bodies); control-flow keywords are included and refined by
+# `controlFlowArgPossible` where the grammar would need a body to succeed
+CAN_START = new Uint8Array KIND_NAMES.length
+CAN_START_KINDS = [
+  T.IDENT, T.MACRO, T.NUMBER_INT, T.NUMBER_FLOAT, T.STRING_START, T.REGEX, T.HEREGEX_START, T.JSLITERAL,
+  T.TRUE, T.FALSE, T.NULL, T.UNDEFINED, T.THIS, T.AT, T.SUPER, T.NEW, T.DO, T.TYPEOF, T.DELETE,
+  T.WAITFORIT, T.WAITFORALL, T.NOT, T.BANG, T.TILDE, T.PLUSPLUS, T.MINUSMINUS, T.PLUS, T.MINUS,
+  T.LPAREN, T.LBRACKET, T.LBRACE, T.ARROW, T.FAT_ARROW, T.DCOLON,
+  T.IF, T.UNLESS, T.WHILE, T.UNTIL, T.LOOP, T.TRY, T.FOR, T.FOREVERY, T.SWITCH, T.CLASS, T.BLUEPRINT,
+  T.RESERVED
+]
+for kindId in CAN_START_KINDS
+  CAN_START[kindId] = 1
+# kinds that may begin a statement but not an expression
+CAN_START_STATEMENT = new Uint8Array KIND_NAMES.length
+for kindId in [T.RETURN, T.BREAK, T.CONTINUE, T.THROW, T.PANIC, T.DEBUGGER, T.GRAB, T.SHARE, T.STRUCT]
+  CAN_START_STATEMENT[kindId] = 1
+CONTROL_FLOW = new Uint8Array KIND_NAMES.length
+for kindId in [T.IF, T.UNLESS, T.WHILE, T.UNTIL, T.LOOP, T.FOR, T.FOREVERY, T.SWITCH]
+  CONTROL_FLOW[kindId] = 1
+# the eight member access node classes (assignable targets)
+MEMBER_ACCESS = [
+  CS.MemberAccessOp, CS.ProtoMemberAccessOp, CS.SoakedMemberAccessOp, CS.SoakedProtoMemberAccessOp,
+  CS.DynamicMemberAccessOp, CS.DynamicProtoMemberAccessOp, CS.SoakedDynamicMemberAccessOp, CS.SoakedDynamicProtoMemberAccessOp
+]
+
+# ---------------------------------------------------------------------------
+# Helpers ported from the grammar's initialiser (grammar.pegjs lines 141-290)
+# ---------------------------------------------------------------------------
+
+binaryNode = (op, left, right) ->
+  if op.length > 4 and op.slice(0, 4) is 'not '
+    return new CS.LogicalNotOp binaryNode(op.slice(4), left, right)
+  if op is 'has'
+    return new CS.OfOp right, left
+  new CS[BINARY_OP_CLASS[op]] left, right
+
+isChainable = (op) -> CHAINABLE.indexOf(op) >= 0
+# operators in the precedence table are left-associative unless listed in
+# RIGHT_ASSOC; `extends` / `inheritsFrom` are in neither table, so the fold
+# never reduces them early and they end up right-associative, as in the PEG
+isLeftAssoc = (op) -> PRECEDENCE[op]? and RIGHT_ASSOC.indexOf(op) < 0
+
+# foldBinaryExpr (grammar.pegjs:141-199), including the chained-comparison quirk
+foldBinaryExpr = (parts, ignoreChains) ->
+  return parts[0] if parts.length < 3
+  stack = parts.slice 0, 3
+  parts = parts.slice 3
+  while parts.length > 0
+    nextOp = parts[0]
+    if not ignoreChains and stack.length > 2
+      operator = stack[stack.length - 2]
+      if isChainable(operator) and isChainable(nextOp)
+        chainStack = stack.slice -3
+        stack = stack.slice 0, stack.length - 3
+        nextPrec = 0
+        prec = 0
+        loop
+          operator = nextOp
+          chainStack.push parts.shift(), parts.shift()
+          nextOp = parts[0]
+          if nextOp?
+            nextPrec = PRECEDENCE[nextOp]
+            prec = PRECEDENCE[operator]
+          break unless nextOp? and (nextPrec > prec or isChainable nextOp)
+        stack.push new CS.ChainedComparisonOp foldBinaryExpr(chainStack, yes)
+        continue
+    # reduce
+    loop
+      break unless stack.length > 2
+      operator = stack[stack.length - 2]
+      prec = PRECEDENCE[operator]
+      nextPrec = PRECEDENCE[nextOp]
+      reduce = nextPrec < prec or (isChainable(operator) and isChainable(nextOp)) or (nextPrec is prec and isLeftAssoc operator)
+      break unless reduce
+      rightOperand = stack.pop()
+      stack.pop()
+      leftOperand = stack.pop()
+      stack.push binaryNode(operator, leftOperand, rightOperand)
+    # shift
+    stack.push parts.shift()
+    stack.push parts.shift()
+  expr = stack.pop()
+  while stack.length > 0
+    op = stack.pop()
+    expr = binaryNode op, stack.pop(), expr
+  expr
+
+copyPosition = (to, from) ->
+  to.line = from.line
+  to.column = from.column
+  to.offset = from.offset
+  to
+
+# createInterpolation (grammar.pegjs:201-222)
+createInterpolationIn = (es, raw) ->
+  init = (new CS.String '').g()
+  memo = init
+  for s in es
+    if s instanceof CS.String
+      left = memo
+      merged = no
+      while left
+        if left instanceof CS.String
+          if left is init
+            copyPosition left, s if raw
+            delete left.generated
+          left.data = left.data + s.data
+          merged = yes
+          break
+        else if left instanceof CS.ConcatOp
+          left = left.right
+        else
+          break
+      continue if merged
+    memo = new CS.ConcatOp memo, s
+  memo
+
+# stripLeadingWhitespace (grammar.pegjs:247-259)
+stripLeadingWhitespace = (str) ->
+  str = str.replace /\s+$/, ''
+  indent = null
+  matchStr = str
+  while (match = /\n+([^\n\S]*)/.exec matchStr)
+    candidate = match[1]
+    matchStr = matchStr.slice match.index + match[0].length
+    if not indent? or (0 < candidate.length and candidate.length < indent.length)
+      indent = candidate
+  if indent then str = str.replace (new RegExp '\\n' + indent, 'g'), '\n'
+  str = str.replace /^\n/, ''
+  str
+
+# stripLeadingWhitespaceInterpolation (grammar.pegjs:262-288)
+stripLeadingWhitespaceInterpolation = (pieces) ->
+  indent = null
+  l = pieces.length
+  i = 0
+  while i < l
+    piece = pieces[i]
+    if piece instanceof CS.String
+      if i is l - 1 then piece.data = piece.data.replace /\s+$/, ''
+      matchStr = piece.data
+      while (match = /\n+([^\n\S]*)/.exec matchStr)
+        candidate = match[1]
+        matchStr = matchStr.slice match.index + match[0].length
+        if not indent? or (0 < candidate.length and candidate.length < indent.length)
+          indent = candidate
+    i++
+  if indent
+    i = 0
+    while i < l
+      piece = pieces[i]
+      if piece instanceof CS.String
+        piece.data = piece.data.replace (new RegExp '\\n' + indent, 'g'), '\n'
+        if i is l - 1 then piece.data = piece.data.replace /(\n\s*)+$/, ''
+        if i is 0 then piece.data = piece.data.replace /^\n/, ''
+      i++
+  pieces
+
+typeIdentifierNode = (identifier) ->
+  node = new CS.Int 0
+  node.identifier = identifier
+  node.nodeType = 'identifier'
+  node
+
+# ---------------------------------------------------------------------------
+# Parser
+# ---------------------------------------------------------------------------
+class Parser
+  constructor: (src, options) ->
+    @src = src
+    @options = options or {}
+    @raw = !!@options.raw
+    lx = lexer.tokenize src, @options
+    @kinds = lx.kinds
+    @starts = lx.starts
+    @ends = lx.ends
+    @lines = lx.lines
+    @cols = lx.cols
+    @flags = lx.flags
+    @pair = lx.pair
+    @vals = lx.vals
+    @n = lx.n
+    @i = 0
+    @lastEnd = 0
+    @splitGt = 0
+
+  # ---- token access -------------------------------------------------------
+
+  kind: -> @kinds[@i]
+  kindAt: (t) -> if t < @n then @kinds[t] else EOF
+  at: (k) -> @kinds[@i] is k
+  text: (t) -> @src.slice @starts[t], @ends[t]
+  spaceBefore: (t) -> (@flags[t] & FLAG_SPACE_BEFORE) isnt 0
+  # whitespace, a newline or the end of input follows token t
+  spaceAfter: (t) ->
+    k = @kindAt t + 1
+    k is NEWLINE or k is EOF or k is INDENT or k is DEDENT or @spaceBefore(t + 1)
+
+  # consume the current (significant) token
+  next: ->
+    t = @i
+    @lastEnd = @ends[t]
+    @i = t + 1
+    t
+
+  # consume a layout token without moving `lastEnd`
+  skip: -> @i++
+
+  skipNewline: ->
+    @i++ if @kinds[@i] is NEWLINE
+    return
+
+  expect: (k, what) ->
+    unless @kinds[@i] is k
+      @fail "expected #{what}, found #{@describe @i}"
+    @next()
+
+  # NEWLINE? DEDENT (every DEDENT is followed by a NEWLINE in the token stream).
+  # The grammar's DEDENT rule consumes the newline (and any comment lines)
+  # before the marker, so text consumed by a block ends at the dedent position.
+  expectDedent: ->
+    @skipNewline()
+    unless @at DEDENT
+      @fail "expected the end of the indented block, found #{@describe @i}"
+    @lastEnd = @starts[@i]
+    @skip()
+
+  describe: (t) ->
+    switch @kindAt t
+      when EOF then 'end of input'
+      when NEWLINE then 'newline'
+      when INDENT then 'indentation'
+      when DEDENT then 'the end of the indented block'
+      when T.STRING_START, T.STRING_PIECE, T.STRING_END then 'a string'
+      else "'#{@text t}'"
+
+  fail: (message, t) ->
+    t = @i unless t?
+    t = @n - 1 if t >= @n
+    found = switch @kindAt t
+      when EOF then null
+      when NEWLINE then '\n'
+      when INDENT then '(INDENT)'
+      when DEDENT then '(DEDENT)'
+      else @text t
+    throw new MambaSyntaxError message, @lines[t], @cols[t], @starts[t], found
+
+  # ---- positions ----------------------------------------------------------
+
+  rp: (node, t) ->
+    if @raw
+      node.line = @lines[t]
+      node.column = @cols[t]
+      node.offset = @starts[t]
+      node.raw = @src.slice @starts[t], @lastEnd
+    node
+
+  p: (node, t) ->
+    if @raw
+      node.line = @lines[t]
+      node.column = @cols[t]
+      node.offset = @starts[t]
+    node
+
+  r: (node, t) ->
+    if @raw then node.raw = @src.slice @starts[t], @lastEnd
+    node
+
+  c: (to, from) ->
+    if @raw then copyPosition to, from
+    to
+
+  # speculative parse: run fn, restore the position if it throws a syntax error
+  speculate: (fn) ->
+    mark = @i
+    le = @lastEnd
+    sg = @splitGt
+    try
+      fn()
+    catch e
+      throw e unless e instanceof MambaSyntaxError
+      @i = mark
+      @lastEnd = le
+      @splitGt = sg
+      null
+
+  # ---- lookahead predicates ------------------------------------------------
+
+  # `key :` where key is a word, string or number (ObjectInitialiserKeys)
+  isObjectKeyStart: (t) ->
+    k = @kindAt t
+    if isWordKind(k) or k is T.NUMBER_INT or k is T.NUMBER_FLOAT
+      return @kindAt(t + 1) is T.COLON
+    if k is T.STRING_START
+      return @kindAt(@pair[t] + 1) is T.COLON
+    no
+
+  # does the token at t begin a function literal? `->`, `=>`, `(params) ->`, `:: T ->`
+  isFunctionStart: (t) ->
+    k = @kindAt t
+    return yes if k is T.ARROW or k is T.FAT_ARROW or k is T.DCOLON
+    if k is T.LPAREN
+      j = @pair[t]
+      return no if j is 0
+      nk = @kindAt j + 1
+      return nk is T.ARROW or nk is T.FAT_ARROW or nk is T.DCOLON
+    no
+
+  # the grammar's `expressionworthy` alternatives, in order
+  startsExpressionworthy: (t) ->
+    return yes if @isObjectKeyStart t
+    k = @kindAt t
+    return yes if CONTROL_FLOW[k] is 1 or k is T.TRY or k is T.CLASS or k is T.BLUEPRINT
+    @isFunctionStart t
+
+  # expressionworthy with the PEG's fallback behaviour: a `(params) ->` guess
+  # or a control-flow keyword used as a value may fail to parse and then the
+  # input is parsed the ordinary way instead
+  parseExpressionworthyOrNull: (noObj) ->
+    k = @kind()
+    if (k is T.LPAREN or CONTROL_FLOW[k] is 1) and not @isObjectKeyStart(@i)
+      return @speculate => @parseExpressionworthy noObj
+    @parseExpressionworthy noObj
+
+  # for a control-flow keyword used where the grammar needs a body: is there a
+  # `then` on this line or an indented block after it?
+  controlFlowArgPossible: (t) ->
+    j = t + 1
+    while j < @n
+      k = @kinds[j]
+      return yes if k is T.THEN
+      if k is NEWLINE
+        return (@flags[j] & FLAG_NL_BEFORE_INDENT) isnt 0
+      return no if k is EOF or k is T.RPAREN or k is T.RBRACKET or k is T.RBRACE or k is T.INTERP_END or k is DEDENT
+      if k is T.LPAREN or k is T.LBRACKET or k is T.LBRACE or k is T.STRING_START or k is T.HEREGEX_START
+        pr = @pair[j]
+        return no if pr is 0
+        j = pr
+      j++
+    no
+
+  canStartExpression: (t) ->
+    k = @kindAt t
+    return no unless CAN_START[k] is 1
+    if CONTROL_FLOW[k] is 1 then return @controlFlowArgPossible t
+    yes
+
+  # secondaryArgumentList: `__ !([+-/] __) secondaryArgument`
+  canStartImplicitArg: (t, noObj) ->
+    return no unless @spaceBefore t
+    k = @kindAt t
+    switch k
+      when T.PLUS, T.MINUS then return not @spaceAfter t
+      when T.SLASH, T.COMPOUND_ASSIGN, T.EXISTS_ASSIGN then return no
+      when T.NOT
+        nk = @kindAt t + 1
+        return not (nk is T.IN or nk is T.OF or nk is T.INSTANCEOF or nk is T.AREYOUA)
+      when T.DCOLON then return no
+    return no unless CAN_START[k] is 1
+    if CONTROL_FLOW[k] is 1 then return @controlFlowArgPossible t
+    yes
+
+  # ---- program and blocks (grammar.pegjs:355-369) ---------------------------
+
+  parseProgram: ->
+    @skipNewline()
+    if @at EOF
+      prog = new CS.Program null
+    else
+      body = @parseBlock yes
+      @skipNewline()
+      unless @at EOF
+        @fail "unexpected #{@describe @i}"
+      prog = new CS.Program body
+    if @raw
+      prog.line = 1
+      prog.column = 1
+      prog.offset = 0
+      prog.raw = @src.slice 0, @lastEnd
+    prog
+
+  parseBlock: (toplevel) ->
+    start = @i
+    statements = []
+    loop
+      k = @kind()
+      if toplevel and (k is T.RETURN or k is T.BREAK or k is T.CONTINUE)
+        @fail "#{@text @i} is not allowed at the top level of a program; it must be inside a function or loop"
+      statements.push @parseStatement()
+      if @at NEWLINE
+        @skip()
+        k = @kind()
+        break if k is DEDENT or k is EOF or k is T.RPAREN or k is T.RBRACKET or k is T.RBRACE or k is T.INTERP_END
+        continue
+      break
+    @rp new CS.Block(statements), start
+
+  # statement (grammar.pegjs:371-381)
+  parseStatement: ->
+    k = @kind()
+    switch k
+      when T.STRUCT then return @parseStructDef()
+      when T.GRAB then return @parseGrab()
+      when T.SHARE then return @parseShare()
+      when IDENT
+        if @text(@i) is 'module' and @spaceBefore(@i + 1) and isWordKind(@kindAt @i + 1)
+          node = @speculate => @parseModule()
+          return node if node?
+    @parseExpression()
+
+  # expression = expressionworthy / seqExpression
+  parseExpression: ->
+    if @startsExpressionworthy @i
+      node = @parseExpressionworthyOrNull no
+      return node if node?
+    start = @i
+    left = @parsePostfixControlFlow()
+    if @at T.SEMI
+      @next()
+      @skipNewline()
+      right = @parseExpression()
+      return @rp new CS.SeqOp(left, right), start
+    left
+
+  parseExpressionworthy: (noObj) ->
+    return @parseImplicitObjectLiteral() if @isObjectKeyStart @i
+    k = @kind()
+    switch k
+      when T.IF, T.UNLESS then @parseConditional()
+      when T.WHILE, T.UNTIL then @parseWhile()
+      when T.LOOP then @parseLoop()
+      when T.TRY then @parseTry()
+      when T.FOR, T.FOREVERY then @parseFor()
+      when T.SWITCH then @parseSwitch()
+      when T.CLASS, T.BLUEPRINT then @parseClass()
+      else @parseFunctionLiteral()
+
+  # postfixControlFlowExpression (grammar.pegjs:419-475)
+  parsePostfixControlFlow: ->
+    start = @i
+    expr = @parseSecondaryStatement()
+    loop
+      k = @kind()
+      if k is T.IF or k is T.UNLESS
+        @next()
+        cond = @parseAssignment no
+        if k is T.UNLESS
+          expr = @rp new CS.NegatedConditional((new CS.LogicalNotOp cond).g(), expr, null), start
+        else
+          expr = @rp new CS.Conditional(cond, expr, null), start
+      else if k is T.WHILE or k is T.UNTIL
+        @next()
+        cond = @parseAssignment no
+        if k is T.UNTIL
+          expr = @rp new CS.NegatedWhile((new CS.LogicalNotOp cond).g(), expr), start
+        else
+          expr = @rp new CS.While(cond, expr), start
+      else if k is T.FOR or k is T.FOREVERY
+        @next()
+        head = @parseForHead k is T.FOREVERY, no
+        if head.isIn
+          expr = @rp new CS.ForIn(head.val, head.key, head.target, head.step, head.filter, expr), start
+        else
+          expr = @rp new CS.ForOf(head.own, head.key, head.val, head.target, head.filter, expr), start
+      else
+        break
+    expr
+
+  # secondaryStatement (grammar.pegjs:384-392)
+  parseSecondaryStatement: ->
+    start = @i
+    switch @kind()
+      when T.GRAB then @parseGrab()
+      when T.SHARE then @parseShare()
+      when T.RETURN
+        @next()
+        e = null
+        if @canStartExpression @i
+          if CONTROL_FLOW[@kind()] is 1
+            e = @speculate => @parseSecondaryExpression no
+          else
+            e = @parseSecondaryExpression no
+        @rp new CS.Return(e), start
+      when T.CONTINUE
+        @next()
+        @rp new CS.Continue(), start
+      when T.BREAK
+        @next()
+        @rp new CS.Break(), start
+      when T.DEBUGGER
+        @next()
+        @rp new CS.Debugger(), start
+      when T.THROW
+        @next()
+        @rp new CS.Throw(@parseSecondaryExpression no), start
+      when T.PANIC
+        @next()
+        e = @parseSecondaryExpression no
+        if e instanceof CS.String or e instanceof CS.ConcatOp
+          ctor = @c new CS.Identifier('Error'), e
+          e = @c new CS.NewOp(ctor, [e]), e
+        @rp new CS.Throw(e), start
+      else @parseSecondaryExpression no
+
+  # secondaryExpression = expressionworthy / vardef / assignmentExpression
+  parseSecondaryExpression: (noObj) ->
+    if @startsExpressionworthy @i
+      node = @parseExpressionworthyOrNull noObj
+      return node if node?
+    @parseAssignment noObj
+
+  # ---- assignment (grammar.pegjs:476-529) ----------------------------------
+
+  parseAssignment: (noObj) ->
+    start = @i
+    left = @parseBinary noObj
+    k = @kind()
+    # `x :: Type` after a plain identifier or `@x`: a typed assignee or a vardef
+    if k is T.DCOLON and @spaceBefore(@i) and (left instanceof CS.Identifier or (left instanceof CS.MemberAccessOp and left.expression instanceof CS.This))
+      dcolon = @i
+      @next()
+      type = @parseTypeExpr()
+      annotation = @rp type, dcolon
+      if @at T.ASSIGN
+        left.typeAnnotation = annotation
+        @rp left, start
+        k = @kind()
+      else
+        return @vardefNode left, type, start
+    if k is T.ASSIGN
+      @toAssignable left
+      @next()
+      right = @parseAssignmentRhs noObj
+      return @rp new CS.AssignOp(left, right), start
+    if k is T.COMPOUND_ASSIGN or k is T.EXISTS_ASSIGN
+      unless @isCompoundAssignable left
+        @fail 'the left side of a compound assignment must be a variable or a property', start
+      op = if k is T.EXISTS_ASSIGN then '?' else @vals[@i]
+      @next()
+      right = @parseAssignmentRhs noObj
+      return @rp new CS.CompoundAssignOp(BINARY_OP_CLASS[op], left, right), start
+    left
+
+  # TERMINDENT secondaryExpression DEDENT / TERMINATOR? secondaryExpression
+  parseAssignmentRhs: (noObj) ->
+    if @at NEWLINE
+      if @kindAt(@i + 1) is INDENT
+        @skip()
+        @skip()
+        e = @parseSecondaryExpression noObj
+        @expectDedent()
+        return e
+      @skip()
+    @parseSecondaryExpression noObj
+
+  isCompoundAssignable: (node) ->
+    if node instanceof CS.Identifier
+      return node.data isnt 'arguments' and node.data isnt 'eval'
+    for klass in MEMBER_ACCESS
+      return yes if node instanceof klass
+    no
+
+  # validate and convert an expression into an assignment target in place
+  toAssignable: (node) ->
+    if node instanceof CS.Identifier
+      if node.data is 'arguments' or node.data is 'eval'
+        @fail "#{node.data} cannot be assigned to"
+      node.typeAnnotation = null unless node.typeAnnotation?
+      return node
+    for klass in MEMBER_ACCESS
+      return node if node instanceof klass
+    if node instanceof CS.ArrayInitialiser
+      members = node.members
+      j = 0
+      while j < members.length
+        m = members[j]
+        if m instanceof CS.Spread
+          rest = new CS.Rest @toAssignable(m.expression)
+          rest.line = m.line
+          rest.column = m.column
+          rest.offset = m.offset
+          rest.raw = m.raw
+          members[j] = rest
+        else
+          @toAssignable m
+        j++
+      return node
+    if node instanceof CS.ObjectInitialiser
+      for m in node.members
+        if m.key instanceof CS.String and m.key.generated and m.expression instanceof CS.MemberAccessOp and m.expression.expression instanceof CS.This
+          # `{@a}`: the destructuring form positions the key with raw `@a`
+          delete m.key.generated
+          m.key.raw = m.expression.raw if @raw
+        else if m.key isnt m.expression
+          @toAssignable m.expression
+        else
+          @toAssignable m.expression
+      return node
+    @fail 'the left side of = is not something that can be assigned to (expected a variable, property or destructuring pattern)'
+
+  # vardef (grammar.pegjs:1433): `name :: Type` without `=`
+  vardefNode: (left, type, start) ->
+    isStatic = no
+    if left instanceof CS.MemberAccessOp and left.expression instanceof CS.This
+      isStatic = yes
+      ref = left.memberName
+    else
+      ref = left.data
+    identifier = {typeRef: ref}
+    identifier.typeArguments = left.typeArguments if left.typeArguments?   # `map<T, U> :: ...`
+    name = typeIdentifierNode identifier
+    @c name, left
+    name.raw = left.raw if @raw
+    s = @rp new CS.Int(0), start
+    s.nodeType = 'vardef'
+    s.name = name
+    s.expr = type
+    s.isStatic = isStatic
+    s
+
+  # ---- binary expressions (grammar.pegjs:531-551) ---------------------------
+
+  # the binary operator at the current position, or null
+  binaryOpHere: ->
+    k = @kind()
+    op = BINARY_OP_OF_KIND[k]
+    if op?
+      # `a ? b` is an existential operator only when `?` is not glued to `a`
+      # (glued `?` is a postfix/soak, handled earlier)
+      return op
+    if k is T.NOT
+      nk = @kindAt @i + 1
+      if nk is T.INSTANCEOF or nk is T.AREYOUA or nk is T.IN or nk is T.OF
+        return 'not ' + BINARY_OP_OF_KIND[nk]
+    null
+
+  parseBinary: (noObj) ->
+    start = @i
+    left = @parsePrefix noObj
+    parts = null
+    loop
+      op = @binaryOpHere()
+      break unless op?
+      @next()
+      @next() if op.length > 4 and op.slice(0, 4) is 'not '
+      if @at NEWLINE
+        if @kindAt(@i + 1) is INDENT
+          @fail "unexpected indentation after the operator #{op}; the right operand must be on the same line or the next line at the same indentation", @i + 1
+        @skip()
+      right = null
+      right = @parseExpressionworthyOrNull noObj if @startsExpressionworthy @i
+      right = @parsePrefix noObj unless right?
+      parts = [left] unless parts?
+      parts.push op, right
+    return left unless parts?
+    if parts.length is 3
+      return @rp binaryNode(parts[1], parts[0], parts[2]), start
+    @rp foldBinaryExpr(parts, no), start
+
+  # ---- prefix expressions (grammar.pegjs:553-572) ---------------------------
+
+  parsePrefix: (noObj) ->
+    start = @i
+    k = @kind()
+    if k is T.DO
+      @next()
+      e = @speculate => @parseNfe start + 1
+      if not e? and @startsExpressionworthy @i
+        e = @parseExpressionworthyOrNull noObj
+      e = @parsePrefix noObj unless e?
+      return @rp new CS.DoOp(e), start
+    if PREFIX_OP_CLASS[k]? or k is T.WAITFORALL
+      ops = []
+      loop
+        k = @kind()
+        # `do` after another prefix operator is a plain prefix operator (no position, no nfe)
+        break unless PREFIX_OP_CLASS[k]? or k is T.WAITFORALL or k is T.DO
+        ops.push k
+        @next()
+      e = null
+      e = @parseExpressionworthyOrNull noObj if @startsExpressionworthy @i
+      e = @parsePrefix noObj unless e?
+      j = ops.length - 1
+      while j >= 0
+        k = ops[j]
+        if k is T.WAITFORALL
+          promiseAll = new CS.MemberAccessOp (new CS.Identifier 'Promise'), 'all'
+          e = new CS.AwaitOp new CS.FunctionApplication(promiseAll, [e])
+        else if k is T.DO
+          e = new CS.DoOp e
+        else
+          e = new CS[PREFIX_OP_CLASS[k]] e
+        j--
+      return @rp e, start
+    @parsePostfix noObj
+
+  # nfe: `do f = -> ...` (a named function expression)
+  parseNfe: (start) ->
+    a = @parseAssignable()
+    @fail 'expected = in the named function expression' unless @at T.ASSIGN
+    @next()
+    @fail 'expected a function literal' unless @isFunctionStart @i
+    f = @parseFunctionLiteral()
+    @rp new CS.AssignOp(a, f), start
+
+  # ---- postfix expressions (grammar.pegjs:574-585) --------------------------
+
+  parsePostfix: (noObj) ->
+    start = @i
+    e = @parseCall noObj
+    any = no
+    loop
+      k = @kind()
+      t = @i
+      if k is T.QUESTION and not @spaceBefore(t)
+        @next()
+        e = new CS.UnaryExistsOp e
+      else if k is T.EXISTS
+        @next()
+        e = new CS.UnaryExistsOp e
+      else if k is T.PLUSPLUS and not @spaceBefore(t)
+        @next()
+        e = new CS.PostIncrementOp e
+      else if k is T.MINUSMINUS and not @spaceBefore(t)
+        @next()
+        e = new CS.PostDecrementOp e
+      else
+        break
+      any = yes
+    @rp e, start
+
+  # ---- calls and member access (grammar.pegjs:587-749) ----------------------
+
+  parseCall: (noObj) ->
+    start = @i
+    k = @kind()
+    if k is T.SUPER
+      @next()
+      if @at(T.LPAREN) and not @spaceBefore(@i)
+        args = @parseArgumentList()
+        node = @rp new CS.Super(args), start
+        return @parseChain node, start, noObj, yes
+      if (@at(T.DOT) or @at(T.LBRACKET) or @at(T.DCOLON)) and not @spaceBefore(@i)
+        @fail 'super followed by a property access is not supported; call super(...) or use the parent class directly'
+      args = @implicitArgumentsOrNull @i, noObj
+      return @rp new CS.Super(args), start if args?
+      return @rp new CS.Super([]), start
+    if k is T.NEW
+      node = @parseNew noObj
+      return @parseChain node, start, noObj, yes
+    e = @parsePrimary noObj
+    @parseChain e, start, noObj, yes
+
+  # NEW __ e (grammar.pegjs:664-694)
+  parseNew: (noObj) ->
+    start = @i
+    @next()
+    k = @kind()
+    if @startsExpressionworthy(@i) and not @isObjectKeyStart(@i)
+      e = @parseExpressionworthyOrNull noObj
+      return @rp new CS.NewOp(e, []), start if e?
+    unless CAN_START[k] is 1
+      @fail "expected a class or constructor after new, found #{@describe @i}"
+    if PREFIX_OP_CLASS[k]? or k is T.WAITFORALL or k is T.DO
+      e = @parsePrefix noObj
+      return @rp new CS.NewOp(e, []), start
+    if k is T.NEW
+      # `new new fn(a)(b)`: the inner new takes `(a)`, the outer one `(b)` (memberExpression, grammar.pegjs:675-680)
+      ctor = @parseNew noObj
+    else
+      ctorStart = @i
+      ctor = @parsePrimary noObj
+      ctor = @parseChain ctor, ctorStart, noObj, no
+    if @at(T.LT) and not @spaceBefore(@i)
+      typeArgs = @speculate => @parseTypeArgumentList()
+    else
+      typeArgs = null
+    if @at(T.LPAREN) and not @spaceBefore(@i)
+      args = @parseArgumentList()
+      node = @rp new CS.NewOp(ctor, args), start
+      node.typeArguments = typeArgs or null
+      return @parseChain node, start, noObj, no
+    args = @implicitArgumentsOrNull @i, noObj
+    if args?
+      node = @rp new CS.NewOp(ctor, args), start
+      node.typeArguments = typeArgs or null
+      return node
+    @rp new CS.NewOp(ctor, []), start
+
+  # member accesses, calls and generics following a primary expression;
+  # `allowCalls` is false for the constructor of `new`
+  chain: (node, base, prev, accessStart, accessEnd) ->
+    if @raw
+      node.line = base.line
+      node.column = base.column
+      node.offset = base.offset
+      end = if accessEnd > 0 then accessEnd else @lastEnd
+      node.raw = (if prev.raw? then prev.raw else '') + @src.slice(accessStart, end)
+    node
+
+  # blockState: 0 = not inside an indented chain block; 1 = at the first
+  # access of a block that contains calls (callExpressionAccesses: the
+  # TERMINDENT is consumed outside, so the access text starts at the token);
+  # 3 = at the first access of a call-free block (MemberAccessOps alt 1: the
+  # access text spans the whole block, newline to dedent); 2 = later accesses
+  parseChain: (e, start, noObj, allowCalls, blockState) ->
+    base = e
+    first = yes
+    blockState = 0 unless blockState?
+    loop
+      k = @kind()
+      t = @i
+      sp = @spaceBefore t
+      accessEnd = -1
+      if blockState is 1
+        accessStart = @starts[t]
+      else if blockState is 3
+        accessStart = @blockRawStart
+        accessEnd = @blockRawEnd
+      else
+        accessStart = @lastEnd
+      blockState = 2 if blockState is 1 or blockState is 3
+      if k is T.DOT
+        @next()
+        name = @parseMemberName()
+        e = @chain new CS.MemberAccessOp(e, name), base, e, accessStart, accessEnd
+      else if k is NEWLINE and @kindAt(t + 1) is T.DOT
+        @skip()
+        continue
+      else if k is NEWLINE and (@flags[t] & FLAG_NL_BEFORE_INDENT) isnt 0 and @kindAt(t + 2) is T.DOT and allowCalls
+        # an indented chain of accesses and calls (callExpressionAccesses)
+        dedent = @blockDedent t + 1
+        if @blockHasCalls t + 2, dedent
+          @skip()
+          @skip()
+          e = @parseChain e, start, noObj, yes, 1
+        else
+          @blockRawStart = @starts[t]
+          @blockRawEnd = @starts[dedent]
+          @skip()
+          @skip()
+          e = @parseChain e, start, noObj, yes, 3
+        @expectDedent()
+        # a nested block inside a chain block is just more of the chain
+        return e if blockState is 0
+        continue
+      else if k is T.QUESTION and not sp
+        nk = @kindAt t + 1
+        nsp = @spaceBefore t + 1
+        if nk is T.DOT and not nsp
+          @next()
+          @next()
+          name = @parseMemberName()
+          e = @chain new CS.SoakedMemberAccessOp(e, name), base, e, accessStart, accessEnd
+        else if nk is T.LBRACKET and not nsp
+          @next()
+          @next()
+          idx = @parseExpression()
+          @expect T.RBRACKET, ']'
+          e = @chain new CS.SoakedDynamicMemberAccessOp(e, idx), base, e, accessStart, accessEnd
+        else if nk is T.DCOLON and not nsp
+          @next()
+          @next()
+          if @at(T.LBRACKET) and not @spaceBefore(@i)
+            @next()
+            idx = @parseExpression()
+            @expect T.RBRACKET, ']'
+            e = @chain new CS.SoakedDynamicProtoMemberAccessOp(e, idx), base, e, accessStart, accessEnd
+          else
+            name = @parseMemberName()
+            e = @chain new CS.SoakedProtoMemberAccessOp(e, name), base, e, accessStart, accessEnd
+        else if nk is T.LPAREN and not nsp and allowCalls
+          @next()
+          args = @parseArgumentList()
+          e = @chain new CS.SoakedFunctionApplication(e, args), base, e, accessStart, accessEnd
+        else if allowCalls and @canStartImplicitArg(t + 1, noObj)
+          mark = @i
+          le = @lastEnd
+          @next()
+          args = @implicitArgumentsOrNull @i, noObj
+          unless args?
+            @i = mark
+            @lastEnd = le
+            return e
+          return @rp new CS.SoakedFunctionApplication(e, args), start
+        else if allowCalls and not noObj and nk is NEWLINE and (@flags[t + 1] & FLAG_NL_BEFORE_INDENT) isnt 0 and @isObjectKeyStart(t + 3)
+          # `f?` followed by an indented implicit object: a soaked call
+          @next()
+          @skip()
+          @skip()
+          obj = @parseImplicitObjectLiteral()
+          @expectDedent()
+          return @rp new CS.SoakedFunctionApplication(e, [obj]), start
+        else
+          return e
+      else if k is T.LBRACKET and not sp
+        @next()
+        e = @parseIndexOrSlice e, base, accessStart, accessEnd
+      else if k is T.DCOLON and not sp
+        @next()
+        if @at(T.LBRACKET) and not @spaceBefore(@i)
+          @next()
+          idx = @parseExpression()
+          @expect T.RBRACKET, ']'
+          e = @chain new CS.DynamicProtoMemberAccessOp(e, idx), base, e, accessStart, accessEnd
+        else
+          name = @parseMemberName()
+          e = @chain new CS.ProtoMemberAccessOp(e, name), base, e, accessStart, accessEnd
+      else if k is T.LPAREN and not sp and allowCalls
+        args = @parseArgumentList()
+        e = @chain new CS.FunctionApplication(e, args), base, e, accessStart, accessEnd
+      else if k is T.LT and not sp and first
+        typeArgs = @speculate => @parseTypeArgumentList()
+        if typeArgs?
+          e.typeArguments = typeArgs
+        else
+          return e
+      else if allowCalls and @canStartImplicitArg(t, noObj)
+        args = @implicitArgumentsOrNull t, noObj
+        return e unless args?
+        return @rp new CS.FunctionApplication(e, args), start
+      else if allowCalls and not noObj and k is NEWLINE and (@flags[t] & FLAG_NL_BEFORE_INDENT) isnt 0 and @isObjectKeyStart(t + 2)
+        # `f\n  key: value` (secondaryArgumentList, second alternative)
+        @skip()
+        @skip()
+        obj = @parseImplicitObjectLiteral()
+        @expectDedent()
+        return @rp new CS.FunctionApplication(e, [obj]), start
+      else
+        return e
+      first = no
+    return
+
+  # index of the DEDENT closing the INDENT at `indentTok`
+  blockDedent: (indentTok) ->
+    depth = 0
+    j = indentTok
+    while j < @n
+      k = @kinds[j]
+      if k is INDENT then depth++
+      else if k is DEDENT
+        depth--
+        return j if depth is 0
+      j++
+    @n - 1
+
+  # does the chain block between the two token indexes contain a call `(`?
+  blockHasCalls: (from, to) ->
+    j = from
+    while j < to
+      return yes if @kinds[j] is T.LPAREN and not @spaceBefore(j)
+      j++
+    no
+
+  parseMemberName: ->
+    k = @kind()
+    unless isWordKind k
+      @fail "expected a property name, found #{@describe @i}"
+    @text @next()
+
+  # `[ ... ]` after an expression: dynamic member access or slice
+  parseIndexOrSlice: (e, base, accessStart, accessEnd) ->
+    k = @kind()
+    if k is T.DOTDOT or k is T.ELLIPSIS
+      inclusive = k is T.DOTDOT
+      @next()
+      right = if @at(T.RBRACKET) then null else @parseAssignment(no)
+      @expect T.RBRACKET, ']'
+      return @chain new CS.Slice(e, inclusive, null, right), base, e, accessStart, accessEnd
+    left = @parseExpression()
+    k = @kind()
+    if k is T.DOTDOT or k is T.ELLIPSIS
+      inclusive = k is T.DOTDOT
+      @next()
+      right = if @at(T.RBRACKET) then null else @parseAssignment(no)
+      @expect T.RBRACKET, ']'
+      return @chain new CS.Slice(e, inclusive, left, right), base, e, accessStart, accessEnd
+    @expect T.RBRACKET, ']'
+    @chain new CS.DynamicMemberAccessOp(e, left), base, e, accessStart, accessEnd
+
+  # argumentList (grammar.pegjs:591-606): at `(`
+  parseArgumentList: ->
+    open = @i
+    @next()
+    args = []
+    indented = no
+    if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
+      @skip()
+      @skip()
+      indented = yes
+    else if @at T.RPAREN
+      @next()
+      return args
+    loop
+      k = @kind()
+      break if k is T.RPAREN or k is DEDENT
+      args.push @parseArgument()
+      k = @kind()
+      if k is T.COMMA or k is NEWLINE
+        @skip()
+        continue
+      break
+    if indented
+      @expectDedent()
+      @skipNewline()
+    unless @at T.RPAREN
+      @fail "expected ) to close the call that started on line #{@lines[open]}, column #{@cols[open]}, found #{@describe @i}"
+    @next()
+    args
+
+  # argument = spread / expression
+  parseArgument: ->
+    start = @i
+    e = @parseExpression()
+    if @at(T.ELLIPSIS) and not @spaceBefore(@i)
+      @next()
+      return @rp new CS.Spread(e), start
+    e
+
+  # implicit arguments when the token at t can start one; a control-flow
+  # keyword is tried speculatively (it needs a body to parse as a value)
+  implicitArgumentsOrNull: (t, noObj) ->
+    return null unless @canStartImplicitArg t, noObj
+    if CONTROL_FLOW[@kindAt t] is 1
+      return @speculate => @parseImplicitArguments noObj
+    @parseImplicitArguments noObj
+
+  # secondaryArgumentList (grammar.pegjs:607-617): implicit call arguments
+  parseImplicitArguments: (noObj) ->
+    args = []
+    loop
+      start = @i
+      if not noObj and @isObjectKeyStart @i
+        args.push @parseSingleLineImplicitObjectLiteral()
+      else
+        e = @parseSecondaryExpression noObj
+        if @at(T.ELLIPSIS) and not @spaceBefore(@i)
+          @next()
+          e = @rp new CS.Spread(e), start
+        args.push e
+      if @at T.COMMA
+        @next()
+        if @at NEWLINE
+          if @kindAt(@i + 1) is INDENT
+            if not noObj and @isObjectKeyStart(@i + 2)
+              @skip()
+              @skip()
+              args.push @parseImplicitObjectLiteral()
+              @expectDedent()
+            break
+          @skip()
+        continue
+      if not noObj and @at(NEWLINE) and @kindAt(@i + 1) is INDENT and @isObjectKeyStart(@i + 2)
+        @skip()
+        @skip()
+        args.push @parseImplicitObjectLiteral()
+        @expectDedent()
+      break
+    args
+
+  # ---- primary expressions (grammar.pegjs:732-757) --------------------------
+
+  parsePrimary: (noObj) ->
+    t = @i
+    k = @kind()
+    switch k
+      when T.MACRO then return @parseMacro()
+      when T.NUMBER_INT
+        @next()
+        text = @text t
+        value = if text.charCodeAt(0) is 48 and text.length > 1
+          switch text.charCodeAt 1
+            when 120 then parseInt text.slice(2), 16
+            when 111 then parseInt text.slice(2), 8
+            when 98 then parseInt text.slice(2), 2
+            else +text
+        else +text
+        return @rp new CS.Int(value), t
+      when T.NUMBER_FLOAT
+        @next()
+        return @rp new CS.Float(parseFloat @text(t)), t
+      when T.TRUE
+        @next()
+        return @rp new CS.Bool(yes), t
+      when T.FALSE
+        @next()
+        return @rp new CS.Bool(no), t
+      when T.NULL
+        @next()
+        return @rp new CS.Null(), t
+      when T.UNDEFINED
+        @next()
+        return @rp new CS.Undefined(), t
+      when T.THIS
+        @next()
+        return @rp new CS.This(), t
+      when T.AT
+        @next()
+        if isWordKind(@kind()) and not @spaceBefore(@i)
+          self = @rp new CS.This(), t
+          name = @text @next()
+          node = @rp new CS.MemberAccessOp(self, name), t
+          return node
+        return @rp new CS.This(), t
+      when IDENT
+        @next()
+        node = @rp new CS.Identifier(@text t), t
+        node.typeArguments = null
+        return node
+      when T.LBRACKET then return @parseArrayOrRange()
+      when T.LBRACE then return @parseObjectLiteral()
+      when T.STRING_START then return @parseString()
+      when T.JSLITERAL
+        @next()
+        return @rp new CS.JavaScript(@vals[t]), t
+      when T.REGEX
+        @next()
+        v = @vals[t]
+        return @rp new CS.RegExp(v.data, v.flags.split('')), t
+      when T.HEREGEX_START then return @parseHeregex()
+      when T.LPAREN
+        if @isFunctionStart t
+          fn = @speculate => @parseFunctionLiteral()
+          return fn if fn?
+        @next()
+        if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
+          @skip()
+          @skip()
+          e = @parseExpression()
+          @expectDedent()
+          @skipNewline()
+        else
+          e = @parseExpression()
+          @skipNewline()
+        unless @at T.RPAREN
+          @fail "expected ) to close the ( on line #{@lines[t]}, column #{@cols[t]}, found #{@describe @i}"
+        @next()
+        return @r e.clone(), t
+      when T.ARROW, T.FAT_ARROW, T.DCOLON then return @parseFunctionLiteral()
+    if CAN_START_STATEMENT[k] is 1
+      @fail "#{@text @i} cannot be used as a value here"
+    @fail "unexpected #{@describe @i}"
+
+  parseMacro: ->
+    t = @i
+    name = @text @next()
+    switch name
+      when '__LINE__' then @rp new CS.Int(@lines[t]), t
+      when '__FILENAME__' then @rp new CS.String(@options.inputSource or ''), t
+      when '__DATE__' then @rp new CS.String((new Date).toDateString().slice 4), t
+      when '__TIME__' then @rp new CS.String((new Date).toTimeString().slice 0, 8), t
+      when '__DATETIMEMS__' then @rp new CS.Int(+new Date), t
+      when '__MAMBA_VERSION__' then @rp new CS.String(pkg.version), t
+      else @fail "unknown macro #{name}", t
+
+  # ---- array literals and ranges (grammar.pegjs:986-1012) -------------------
+
+  parseArrayOrRange: ->
+    t = @i
+    @next()
+    members = []
+    indented = no
+    if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
+      @skip()
+      @skip()
+      indented = yes
+    first = yes
+    loop
+      k = @kind()
+      break if k is T.RBRACKET or k is DEDENT
+      if k is NEWLINE and @kindAt(@i + 1) is T.RBRACKET
+        @skip()
+        break
+      if k is NEWLINE and @kindAt(@i + 1) is INDENT and @isObjectKeyStart(@i + 2)
+        @skip()
+        @skip()
+        members.push @parseImplicitObjectLiteral()
+        @expectDedent()
+      else
+        mstart = @i
+        e = @parseExpression()
+        isRange = first and not indented and (@at(T.DOTDOT) or (@at(T.ELLIPSIS) and CAN_START[@kindAt @i + 1] is 1))
+        if isRange
+          inclusive = @at T.DOTDOT
+          @next()
+          right = @parseSecondaryExpression no
+          unless @at T.RBRACKET
+            @fail "expected ] to close the range that started on line #{@lines[t]}, found #{@describe @i}"
+          @next()
+          return @rp new CS.Range(inclusive, e, right), t
+        if @at(T.ELLIPSIS) and not @spaceBefore(@i)
+          @next()
+          e = @rp new CS.Spread(e), mstart
+        members.push e
+      first = no
+      # separator: TERMINATOR ","? / "," TERMINATOR?
+      if @at NEWLINE
+        @skip()
+        @next() if @at T.COMMA
+        continue
+      if @at T.COMMA
+        @next()
+        @skipNewline() unless @kindAt(@i + 1) is INDENT
+        continue
+      break
+    if indented
+      @expectDedent()
+    @skipNewline()
+    unless @at T.RBRACKET
+      @fail "expected ] to close the [ on line #{@lines[t]}, column #{@cols[t]}, found #{@describe @i}"
+    @next()
+    @rp new CS.ArrayInitialiser(members), t
+
+  # ---- object literals (grammar.pegjs:1015-1070) ----------------------------
+
+  # ObjectInitialiserKeys = identifierName / string / Numbers
+  parseObjectKey: ->
+    t = @i
+    k = @kind()
+    if isWordKind k
+      @next()
+      return @rp new CS.Identifier(@text t), t
+    if k is T.NUMBER_INT or k is T.NUMBER_FLOAT
+      return @parsePrimary no
+    if k is T.STRING_START
+      node = @parseString()
+      unless node instanceof CS.String
+        @fail 'an object key cannot be an interpolated string', t
+      return node
+    @fail "expected an object key, found #{@describe @i}"
+
+  parseObjectLiteral: ->
+    t = @i
+    @next()
+    members = []
+    indented = no
+    if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
+      @skip()
+      @skip()
+      indented = yes
+    loop
+      k = @kind()
+      break if k is T.RBRACE or k is DEDENT
+      if k is NEWLINE and @kindAt(@i + 1) is T.RBRACE
+        @skip()
+        break
+      members.push @parseObjectLiteralMember()
+      if @at NEWLINE
+        @skip()
+        @next() if @at T.COMMA
+        continue
+      if @at T.COMMA
+        @next()
+        @skipNewline() unless @kindAt(@i + 1) is INDENT
+        continue
+      break
+    if indented
+      @expectDedent()
+    @skipNewline()
+    unless @at T.RBRACE
+      @fail "expected } to close the { on line #{@lines[t]}, column #{@cols[t]}, found #{@describe @i}"
+    @next()
+    @rp new CS.ObjectInitialiser(members), t
+
+  parseObjectLiteralMember: ->
+    t = @i
+    if @isObjectKeyStart t
+      return @parseImplicitObjectMember()
+    if @at(T.AT) and isWordKind(@kindAt @i + 1) and not @spaceBefore(@i + 1)
+      v = @parsePrimary no
+      key = @p (new CS.String v.memberName).g(), t
+      return @rp new CS.ObjectInitialiserMember(key, v), t
+    v = @parseObjectKey()
+    @rp new CS.ObjectInitialiserMember(v, v), t
+
+  # implicitObjectLiteralMember: key _ ":" _ value
+  parseImplicitObjectMember: ->
+    t = @i
+    key = @parseObjectKey()
+    @expect T.COLON, ':'
+    if @isObjectKeyStart @i
+      val = @parseSingleLineImplicitObjectLiteral()
+    else if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
+      @skip()
+      @skip()
+      val = @parseExpression()
+      @expectDedent()
+    else
+      val = @parseExpression()
+    @rp new CS.ObjectInitialiserMember(key, val), t
+
+  # implicitObjectLiteral: members separated by `TERMINATOR ","?` or `"," TERMINATOR?`
+  parseImplicitObjectLiteral: ->
+    t = @i
+    members = [@parseImplicitObjectMember()]
+    loop
+      if @at NEWLINE
+        j = @i + 1
+        j++ if @kindAt(j) is T.COMMA
+        break unless @isObjectKeyStart j
+        @i = j
+      else if @at T.COMMA
+        j = @i + 1
+        j++ if @kindAt(j) is NEWLINE
+        break unless @isObjectKeyStart j
+        @next()
+        @i = j
+      else
+        break
+      members.push @parseImplicitObjectMember()
+    @rp new CS.ObjectInitialiser(members), t
+
+  parseSingleLineImplicitObjectLiteral: ->
+    t = @i
+    members = [@parseImplicitObjectMember()]
+    while @at(T.COMMA) and @isObjectKeyStart(@i + 1)
+      @next()
+      members.push @parseImplicitObjectMember()
+    @rp new CS.ObjectInitialiser(members), t
+
+  # ---- strings (grammar.pegjs:1113-1150) ------------------------------------
+
+  parseString: ->
+    t = @i
+    flags = @flags[t]
+    heredoc = (flags & FLAG_HEREDOC) isnt 0
+    dq = (flags & FLAG_DOUBLE_QUOTE) isnt 0
+    @next()
+    pieces = []
+    interpolated = no
+    until @at T.STRING_END
+      k = @kind()
+      if k is T.STRING_PIECE
+        pt = @next()
+        pieces.push @rp new CS.String(@vals[pt]), pt
+      else if k is T.INTERP_START
+        interpolated = yes
+        @next()
+        pieces.push @parseExpression()
+        @expect T.INTERP_END, '} to close the interpolation'
+      else
+        @fail "unexpected #{@describe @i} inside a string"
+    @next()
+    if pieces.length is 0
+      return @rp new CS.String(''), t
+    if dq
+      # the `interpolation` rule: every non-empty "..." goes through createInterpolation
+      stripLeadingWhitespaceInterpolation pieces if heredoc
+      return @rp createInterpolationIn(pieces, @raw), t
+    data = pieces[0].data
+    data = stripLeadingWhitespace data if heredoc
+    @rp new CS.String(data), t
+
+  # ---- heregexes (grammar.pegjs:1152-1183) ----------------------------------
+
+  parseHeregex: ->
+    t = @i
+    @next()
+    pieces = []
+    classStart = -1
+    until @at T.HEREGEX_END
+      k = @kind()
+      if k is T.HEREGEX_PIECE
+        pt = @next()
+        sub = @flags[pt] & HEREGEX_SUBKIND_MASK
+        s = new CS.String @vals[pt]
+        if sub is HEREGEX_WS or sub is HEREGEX_TEXT
+          pieces.push @rp s.g(), pt
+        else if sub is HEREGEX_CLASS_OPEN
+          classStart = pt
+          pieces.push @p s, pt
+        else if sub is HEREGEX_CLASS or sub is HEREGEX_CLASS_CLOSE
+          pieces.push @p s, (if classStart is -1 then pt else classStart)
+          classStart = -1 if sub is HEREGEX_CLASS_CLOSE
+        else
+          pieces.push @rp s, pt
+      else if k is T.INTERP_START
+        @next()
+        pieces.push @parseExpression()
+        @expect T.INTERP_END, '} to close the interpolation'
+      else
+        @fail "unexpected #{@describe @i} inside a heregex"
+    endTok = @next()
+    flags = @vals[endTok].split ''
+    interp = if pieces.length is 0 then new CS.String('') else createInterpolationIn(pieces, @raw)
+    if interp instanceof CS.String
+      return @p new CS.RegExp(interp.data, flags), t
+    @rp new CS.HeregExp(interp, flags), t
+
+  # ---- functions (grammar.pegjs:951-983) ------------------------------------
+
+  parseFunctionLiteral: ->
+    t = @i
+    params = []
+    if @at T.LPAREN
+      @next()
+      unless @at T.RPAREN
+        if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
+          @skip()
+          @skip()
+          params = @parseParameterList()
+          @expectDedent()
+          @skipNewline()
+        else
+          params = @parseParameterList()
+      unless @at T.RPAREN
+        @fail "expected ) to close the parameter list that started on line #{@lines[t]}, found #{@describe @i}"
+      @next()
+    returnType = null
+    if @at T.DCOLON
+      @next()
+      unless @at(T.ARROW) or @at(T.FAT_ARROW)
+        returnType = @parseReturnTypeExpr()
+    k = @kind()
+    unless k is T.ARROW or k is T.FAT_ARROW
+      @fail "expected -> or => to start the function body, found #{@describe @i}"
+    @next()
+    body = null
+    if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
+      @skip()
+      @skip()
+      body = @parseBlock no
+      @expectDedent()
+    else if @canStartExpression(@i) or CAN_START_STATEMENT[@kind()] is 1
+      body = @parseStatement()
+    ctor = if k is T.ARROW then CS.Function else CS.BoundFunction
+    node = @rp new ctor(params, body), t
+    argTypes = []
+    for param in params
+      argTypes.push(if param.typeAnnotation? then param.typeAnnotation else null)
+    node.typeAnnotation = {nodeType: 'functionType', returnType: returnType, arguments: argTypes}
+    node
+
+  # parameterList: parameter ((","  TERMINATOR? / TERMINATOR) parameter)*
+  parseParameterList: ->
+    params = []
+    loop
+      start = @i
+      a = @parseAssignable()
+      if @at T.ASSIGN
+        @next()
+        d = @parseSecondaryExpression no
+        a = @rp new CS.DefaultParam(a, d), start
+      else if @at(T.ELLIPSIS) and not @spaceBefore(@i)
+        @next()
+        a = @rp new CS.Rest(a), start
+      params.push a
+      if @at T.COMMA
+        @next()
+        @skipNewline() unless @kindAt(@i + 1) is DEDENT
+        continue
+      if @at(NEWLINE) and @kindAt(@i + 1) isnt DEDENT and @kindAt(@i + 1) isnt T.RPAREN
+        @skip()
+        continue
+      break
+    params
+
+  # Assignable (grammar.pegjs:1231-1271)
+  parseAssignable: ->
+    t = @i
+    k = @kind()
+    if k is T.LBRACKET or k is T.LBRACE
+      node = @parsePrimary yes
+      return @toAssignable node
+    unless k is IDENT or k is T.AT or k is T.THIS or isWordKind(k) or CAN_START[k] is 1
+      @fail "expected a variable, property or destructuring pattern, found #{@describe @i}"
+    node = @parsePrimary yes
+    node = @parseChain node, t, yes, no
+    if node instanceof CS.Identifier
+      if node.data is 'arguments' or node.data is 'eval'
+        @fail "#{node.data} cannot be used as an assignment target", t
+      if @at(T.DCOLON) and @spaceBefore(@i)
+        dcolon = @next()
+        type = @parseTypeExpr()
+        node.typeAnnotation = @rp type, dcolon
+      else
+        node.typeAnnotation = null
+      return @rp node, t
+    @toAssignable node
+
+  # ---- control flow (grammar.pegjs:763-810, 896-949) ------------------------
+
+  # conditionalBody: TERMINDENT block DEDENT / TERMINATOR? then statement / then
+  parseConditionalBody: ->
+    if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
+      @skip()
+      @skip()
+      b = @parseBlock no
+      @expectDedent()
+      return b
+    if @at(NEWLINE) and @kindAt(@i + 1) is T.THEN
+      @skip()
+    if @at T.THEN
+      @next()
+      if @canStartExpression(@i) or CAN_START_STATEMENT[@kind()] is 1
+        return @parseStatement()
+      return null
+    @fail "expected an indented block or `then`, found #{@describe @i}"
+
+  # functionBody: TERMINDENT block DEDENT / statement
+  parseFunctionBody: ->
+    if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
+      @skip()
+      @skip()
+      b = @parseBlock no
+      @expectDedent()
+      return b
+    @parseStatement()
+
+  parseConditional: ->
+    t = @i
+    negated = @at T.UNLESS
+    @next()
+    cond = @parseAssignment yes
+    body = @parseConditionalBody()
+    alt = null
+    if @at(NEWLINE) and @kindAt(@i + 1) is T.ELSE
+      @skip()
+    if @at T.ELSE
+      @next()
+      alt = @parseFunctionBody()
+    if negated
+      cond = (new CS.LogicalNotOp cond).g()
+      return @rp new CS.NegatedConditional(cond, body, alt), t
+    @rp new CS.Conditional(cond, body, alt), t
+
+  parseWhile: ->
+    t = @i
+    negated = @at T.UNTIL
+    @next()
+    cond = @parseAssignment yes
+    body = @parseConditionalBody()
+    if negated
+      cond = (new CS.LogicalNotOp cond).g()
+      return @rp new CS.NegatedWhile(cond, body), t
+    @rp new CS.While(cond, body), t
+
+  parseLoop: ->
+    t = @i
+    @next()
+    body = @parseConditionalBody()
+    @rp new CS.Loop(body), t
+
+  parseTry: ->
+    t = @i
+    @next()
+    body = @parseFunctionBody()
+    assignee = null
+    catchBody = null
+    finallyBody = null
+    if @at(NEWLINE) and @kindAt(@i + 1) is T.CATCH
+      @skip()
+    if @at T.CATCH
+      @next()
+      if @canStartExpression(@i) and not @at(T.THEN)
+        assignee = @parseAssignable()
+      if @at(T.THEN) or (@at(NEWLINE) and (@kindAt(@i + 1) is INDENT or @kindAt(@i + 1) is T.THEN))
+        catchBody = @parseConditionalBody()
+      else
+        catchBody = new CS.Block []
+    if @at(NEWLINE) and @kindAt(@i + 1) is T.FINALLY
+      @skip()
+    if @at T.FINALLY
+      @next()
+      if (@at(NEWLINE) and @kindAt(@i + 1) is INDENT) or @canStartExpression(@i) or CAN_START_STATEMENT[@kind()] is 1
+        finallyBody = @parseFunctionBody()
+    @rp new CS.Try(body, assignee, catchBody, finallyBody), t
+
+  parseSwitch: ->
+    t = @i
+    @next()
+    e = null
+    unless @at(NEWLINE) or @at(T.THEN)
+      e = @parseExpressionworthyOrNull no if @startsExpressionworthy @i
+      e = @parseAssignment no unless e?
+    cases = []
+    alt = null
+    if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
+      @skip()
+      @skip()
+      loop
+        if @at T.WHEN
+          cases.push @parseCase()
+        else if @at T.ELSE
+          @next()
+          alt = @parseFunctionBody()
+        else
+          @fail "expected `when` or `else` inside the switch, found #{@describe @i}"
+        if @at(NEWLINE) and (@kindAt(@i + 1) is T.WHEN or @kindAt(@i + 1) is T.ELSE)
+          @skip()
+          continue
+        break
+      @expectDedent()
+    else if @at T.THEN
+      @next()
+      cases.push @parseCase() if @at T.WHEN
+    else
+      @fail "expected an indented block of `when` cases, found #{@describe @i}"
+    @rp new CS.Switch(e, cases, alt), t
+
+  parseCase: ->
+    t = @i
+    @expect T.WHEN, 'when'
+    conditions = [@parseAssignment yes]
+    while @at T.COMMA
+      @next()
+      conditions.push @parseAssignment yes
+    body = @parseConditionalBody()
+    @rp new CS.SwitchCase(conditions, body), t
+
+  # the head of a for loop after FOR/FOREVERY; `prefix` is true for the
+  # statement form (conditions use the NoImplicitObjectCall variants)
+  parseForHead: (isEvery, prefix) ->
+    own = no
+    k = @kind()
+    if k is IDENT and @text(@i) is 'own'
+      nk = @kindAt @i + 1
+      if (nk is IDENT or nk is T.AT or nk is T.LBRACKET or nk is T.LBRACE) and not (nk is T.OF or nk is T.IN)
+        own = yes
+        @next()
+    first = null
+    second = null
+    unless @at T.IN
+      first = @parseAssignable()
+      if @at T.COMMA
+        @next()
+        second = @parseAssignable()
+    if @at T.IN
+      @fail 'own can only be used with `of`' if own
+      @next()
+      target = @parseAssignment prefix
+      step = null
+      filter = null
+      if @at T.BY
+        @next()
+        step = @parseAssignment prefix
+      if @at T.WHEN
+        @next()
+        filter = @parseAssignment prefix
+      step = (new CS.Int 1).r('1').g() unless step?
+      return {isIn: yes, val: first, key: second, target, step, filter}
+    if @at T.OF
+      if isEvery and not prefix
+        @fail 'forEvery ... of is only available as a statement, not as a postfix'
+      @fail 'expected a variable before `of`' unless first?
+      @next()
+      target = @parseAssignment prefix
+      filter = null
+      if @at T.WHEN
+        @next()
+        filter = @parseAssignment prefix
+      return {isIn: no, own, key: first, val: second, target, filter}
+    @fail "expected `in` or `of` in the loop header, found #{@describe @i}"
+
+  parseFor: ->
+    t = @i
+    isEvery = @at T.FOREVERY
+    @next()
+    head = @parseForHead isEvery, yes
+    body = @parseConditionalBody()
+    if head.isIn
+      return @rp new CS.ForIn(head.val, head.key, head.target, head.step, head.filter, body), t
+    @rp new CS.ForOf(head.own, head.key, head.val, head.target, head.filter, body), t
+
+  # ---- classes (grammar.pegjs:813-892) --------------------------------------
+
+  parseClass: ->
+    t = @i
+    isBlueprint = @at T.BLUEPRINT
+    @next()
+    name = null
+    k = @kind()
+    if k is IDENT and @kindAt(@i + 1) is T.LT and not @spaceBefore(@i + 1)
+      nt = @next()
+      name = @rp new CS.Identifier(@text nt), nt
+      name.typeAnnotation = null
+    else if k is IDENT or k is T.AT or k is T.THIS or k is T.LBRACKET or k is T.LBRACE
+      name = @parseAssignable()
+    typeArgs = null
+    if @at(T.LT) and not @spaceBefore(@i)
+      typeArgs = @speculate => @parseTypeArgumentList()
+    parent = null
+    if (isBlueprint and @at T.INHERITSFROM) or (not isBlueprint and @at T.EXTENDS)
+      @next()
+      parent = @parseSecondaryExpression yes
+    implementArguments = null
+    if @at T.IMPLEMENTS
+      @next()
+      implementArguments = [@parseTypeIdentifier()]
+      while @at T.COMMA
+        @next()
+        implementArguments.push @parseTypeIdentifier()
+    body = null
+    if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
+      @skip()
+      @skip()
+      body = @parseClassBlock()
+      @expectDedent()
+    else if @at T.THEN
+      @next()
+      body = @parseClassStatement()
+    else
+      body = new CS.Block []
+    ctor = null
+    boundMembers = []
+    stmts = if body.statements? then body.statements else [body]
+    for m in stmts
+      if m.instanceof CS.Constructor
+        ctor = m
+      else if m.instanceof(CS.ClassProtoAssignOp) and m.expression.instanceof(CS.BoundFunction)
+        boundMembers.push m
+    node = @rp new CS.Class(name, parent, ctor, body, boundMembers), t
+    node.implementArguments = implementArguments
+    node.typeArguments = if typeArgs? then typeArgs else []
+    node
+
+  parseClassBlock: ->
+    start = @i
+    statements = []
+    loop
+      statements.push @parseClassStatement()
+      if @at NEWLINE
+        @skip()
+        k = @kind()
+        break if k is DEDENT or k is EOF
+        continue
+      break
+    @rp new CS.Block(statements), start
+
+  # classStatement = classProtoAssignment / staticAssignment / constructor / expression
+  parseClassStatement: ->
+    t = @i
+    if @isObjectKeyStart t
+      key = @parseObjectKey()
+      @expect T.COLON, ':'
+      isCtor = (key instanceof CS.Identifier or key instanceof CS.String) and key.data is 'constructor'
+      if isCtor
+        if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
+          @skip()
+          @skip()
+          e = @parseExpression()
+          @expectDedent()
+        else
+          @skipNewline()
+          e = @parseExpression()
+        if e instanceof CS.BoundFunction
+          f = new CS.Function e.parameters, e.body
+          f.raw = e.raw if @raw
+          e = @c f, e
+        return @rp new CS.Constructor(e), t
+      if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
+        @skip()
+        @skip()
+        e = @parseExpression()
+        @expectDedent()
+      else if @isObjectKeyStart @i
+        e = @parseSingleLineImplicitObjectLiteral()
+      else
+        @skipNewline()
+        e = @parseSecondaryExpression no
+      return @rp new CS.ClassProtoAssignOp(key, e), t
+    if @at(T.AT) and isWordKind(@kindAt @i + 1) and not @spaceBefore(@i + 1) and @kindAt(@i + 2) is T.COLON
+      key = @parsePrimary no
+      @expect T.COLON, ':'
+      if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
+        @skip()
+        @skip()
+        e = @parseExpression()
+        @expectDedent()
+      else
+        @skipNewline()
+        e = @parseExpression()
+      return @rp new CS.AssignOp(key, e), t
+    @parseExpression()
+
+  # ---- 2.0 statements (grammar.pegjs:1187-1217) -----------------------------
+
+  parseGrab: ->
+    t = @i
+    @next()
+    if @at T.STRING_START
+      s = @parseString()
+      req = @c new CS.Identifier('require'), s
+      return @rp new CS.FunctionApplication(req, [s]), t
+    a = @parseAssignable()
+    unless @at(IDENT) and @text(@i) is 'from'
+      @fail "expected `from` after the name in a grab statement, found #{@describe @i}"
+    @next()
+    unless @at T.STRING_START
+      @fail "expected a module name in quotes after `from`, found #{@describe @i}"
+    s = @parseString()
+    req = @c new CS.FunctionApplication(@c(new CS.Identifier('require'), s), [s]), s
+    @rp new CS.AssignOp(a, req), t
+
+  parseShare: ->
+    t = @i
+    @next()
+    e = @parseSecondaryExpression no
+    exportsRef = => @c new CS.MemberAccessOp(@c(new CS.Identifier('module'), e), 'exports'), e
+    if e instanceof CS.ObjectInitialiser and e.members.length > 0
+      allNamed = yes
+      for m in e.members
+        allNamed = no unless m.key instanceof CS.Identifier or m.key instanceof CS.String
+      if allNamed
+        assigns = for m in e.members
+          @c new CS.AssignOp(@c(new CS.MemberAccessOp(exportsRef(), m.key.data), m), m.expression), m
+        return @rp new CS.Block(assigns), t
+    @rp new CS.AssignOp(exportsRef(), e), t
+
+  # ---- modules, structs and types (grammar.pegjs:1418-1544) -----------------
+
+  parseModule: ->
+    t = @i
+    @next()
+    identStart = @i
+    ident = @parsePrimary yes
+    ident = @parseChain ident, identStart, yes, no
+    unless @at(NEWLINE) and @kindAt(@i + 1) is INDENT
+      @fail 'expected an indented block after the module name'
+    @skip()
+    @skip()
+    block = @parseBlock no
+    @expectDedent()
+    @rp new CS.Module(ident, block), t
+
+  parseStructDef: ->
+    t = @i
+    @next()
+    name = @parseTypeIdentifier()
+    implementArguments = null
+    if @at T.IMPLEMENTS
+      @next()
+      implementArguments = [@parseTypeIdentifier()]
+      while @at T.COMMA
+        @next()
+        implementArguments.push @parseTypeIdentifier()
+    props = @parseTypeBlock()
+    s = @rp new CS.Int(0), t
+    s.nodeType = 'struct'
+    s.name = name
+    s.expr = props
+    s.implementArguments = implementArguments
+    s
+
+  # typeBlock: "{" members "}" or an indented member list
+  parseTypeBlock: ->
+    members = []
+    if @at T.LBRACE
+      open = @i
+      @next()
+      indented = no
+      if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
+        @skip()
+        @skip()
+        indented = yes
+      members = @parseTypeBlockMembers()
+      @expectDedent() if indented
+      @skipNewline()
+      unless @at T.RBRACE
+        @fail "expected } to close the type block opened on line #{@lines[open]}, found #{@describe @i}"
+      @next()
+    else if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
+      @skip()
+      @skip()
+      members = @parseTypeBlockMembers()
+      @expectDedent()
+    else if isWordKind @kind()
+      members = @parseTypeBlockMembers()
+    {properties: members, nodeType: 'members'}
+
+  parseTypeBlockMembers: ->
+    members = []
+    loop
+      k = @kind()
+      break if k is T.RBRACE or k is DEDENT or k is EOF
+      symbol = @parseTypeIdentifier()
+      @expect T.DCOLON, ':: and a type'
+      symbol.typeAnnotation = @parseTypeExpr()
+      members.push symbol
+      if @at NEWLINE
+        if @kindAt(@i + 1) is T.COMMA
+          @skip()
+          @next()
+        else if @kindAt(@i + 1) is DEDENT or @kindAt(@i + 1) is T.RBRACE
+          break
+        else
+          @skip()
+        continue
+      if @at T.COMMA
+        @next()
+        @skipNewline()
+        continue
+      break
+    members
+
+  # typeExpr = primaryTypeFunction / typeFunction / typeBlock / typeIdentifier
+  parseTypeExpr: ->
+    k = @kind()
+    if k is T.LBRACE or (k is NEWLINE and @kindAt(@i + 1) is INDENT)
+      return @parseTypeBlock()
+    if k is T.LPAREN
+      @next()
+      if @at T.RPAREN
+        void_ = @rp typeIdentifierNode({isArray: no, typeRef: 'Void', typeArguments: []}), @i - 1
+        @next()
+        return @parseTypeFunctionTail [void_]
+      first = @parseTypeExpr()
+      args = [first]
+      while @at T.COMMA
+        @next()
+        args.push @parseReturnTypeExpr()
+      @expect T.RPAREN, ')'
+      if @at T.ARROW
+        @next()
+        returnType = @parseTypeExpr()
+        return {arguments: args, returnType, nodeType: 'functionType'}
+      if args.length > 1
+        @fail 'expected -> after the argument types of a function type'
+      return @parseTypeFunctionTail [first]
+    id = @parseTypeIdentifier()
+    @parseTypeFunctionTail [id]
+
+  # `A * B -> C` or `A -> C` after the first argument type; otherwise the type itself
+  parseTypeFunctionTail: (args) ->
+    while @at T.STAR
+      @next()
+      args.push @parseReturnTypeExpr()
+    if @at T.ARROW
+      @next()
+      returnType = @parseTypeExpr()
+      return {arguments: args, returnType, nodeType: 'functionType'}
+    if args.length > 1
+      @fail 'expected -> after the argument types of a function type'
+    args[0]
+
+  # returnTypeExpr = typeBlock / "(" typeFunction ")" / typeIdentifier
+  parseReturnTypeExpr: ->
+    k = @kind()
+    if k is T.LBRACE or (k is NEWLINE and @kindAt(@i + 1) is INDENT)
+      return @parseTypeBlock()
+    if k is T.LPAREN
+      # "(" typeFunction ")" (or a parenthesised type identifier): no arrow tail here
+      t = @i
+      @next()
+      if @at T.RPAREN
+        @next()
+        return @rp typeIdentifierNode({isArray: no, typeRef: 'Void', typeArguments: []}), t
+      inner = @parseTypeExpr()
+      @expect T.RPAREN, ')'
+      return inner
+    @parseTypeIdentifier()
+
+  # typeIdentifier: typeRef typeArguments? "?"? "[]"? "?"? "..."?
+  parseTypeIdentifier: ->
+    t = @i
+    unless isWordKind @kind()
+      if @at T.LPAREN
+        @next()
+        if @at T.RPAREN
+          @next()
+          return @rp typeIdentifierNode({isArray: no, typeRef: 'Void', typeArguments: []}), t
+        inner = @parseTypeIdentifier()
+        @expect T.RPAREN, ')'
+        return @rp inner, t
+      @fail "expected a type name, found #{@describe @i}"
+    ref = @text @next()
+    while @at(T.DOT) and isWordKind(@kindAt @i + 1)
+      @next()
+      ref = {left: ref, right: @text(@next()), nodeType: 'MemberAccess'}
+    obj = {typeRef: ref}
+    if @at(T.LT) and not @spaceBefore(@i)
+      obj.typeArguments = @parseTypeArgumentList()
+    if @at(T.QUESTION) and not @spaceBefore(@i)
+      @next()
+      obj.nullable = yes
+    if @at(T.LBRACKET) and @kindAt(@i + 1) is T.RBRACKET
+      @next()
+      @next()
+      obj.isArray = yes
+    if @at(T.QUESTION) and not @spaceBefore(@i)
+      @next()
+      obj.wholeNullable = yes
+    if @at(T.ELLIPSIS) and not @spaceBefore(@i)
+      @next()
+      obj.splats = yes
+    @rp typeIdentifierNode(obj), t
+
+  # "<" typeExpr ((","|"*") typeExpr)* ">"
+  parseTypeArgumentList: ->
+    @expect T.LT, '<'
+    args = [@parseTypeExpr()]
+    while @at(T.COMMA) or @at(T.STAR)
+      @next()
+      args.push @parseTypeExpr()
+    @expectGt()
+    args
+
+  # a `>` that may be the first half of a `>>` or `>>>` token (nested generics)
+  expectGt: ->
+    k = @kind()
+    if k is T.GT
+      @next()
+    else if (k is T.SHR and @splitGt < 1) or (k is T.USHR and @splitGt < 2)
+      @splitGt++
+      @lastEnd = @starts[@i] + @splitGt
+    else if k is T.SHR or k is T.USHR
+      @splitGt = 0
+      @next()
+    else
+      @fail "expected > to close the type arguments, found #{@describe @i}"
+    return
+
+# ---------------------------------------------------------------------------
+# Public API: same surface as the PEG parser module (lib/parser.js)
+# ---------------------------------------------------------------------------
+parse = (src, options) ->
+  parser = new Parser src, options
+  parser.parseProgram()
+
+createInterpolation = (es) -> createInterpolationIn es, yes
+module.exports = {parse, Parser, SyntaxError: MambaSyntaxError, foldBinaryExpr, createInterpolation}

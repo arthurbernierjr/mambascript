@@ -12,10 +12,11 @@ module.exports = {
       filename,
       inputSource: filename,
       typeCheck: process.env.MAMBA_TYPECHECK || 'warn',
+      parser: process.env.MAMBA_PARSER,
     });
     return { code };
   },
   getCacheKey(src, filename) {
-    return crypto.createHash('md5').update(src).update(filename).update(MambaScript.VERSION).digest('hex');
+    return crypto.createHash('md5').update(src).update(filename).update(MambaScript.VERSION).update(process.env.MAMBA_PARSER || '').digest('hex');
   },
 };
