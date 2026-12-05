@@ -1,0 +1,79 @@
+# Loops as expressions: comprehensions (array, object, range, from), ranges, slices and splices.
+{parsers, run, first, evaluate, code, agree, failure, rejects} = require './_support'
+
+describe.each(parsers) 'comprehensions, ranges and slices (%s)', (parser) ->
+  describe 'comprehensions', ->
+    it 'array comprehension with when and by', ->
+      expect(evaluate "(x * x for x in [1..10] when x % 3 is 0)", parser).toEqual [9, 36, 81]
+      expect(evaluate "(x for x in [10..0] by -5)", parser).toEqual [10, 5, 0]
+
+    it 'index and value', ->
+      expect(evaluate '("#{i}:#{v}" for v, i in [\'a\', \'b\'])', parser).toEqual ['0:a', '1:b']
+
+    it 'object comprehension with own', ->
+      src = "proto = {inherited: 1}\no = Object.create proto\no.a = 1\no.b = 2\npresent [(k for k of o).sort(), (k for own k of o).sort(), (v for own k, v of o)]"
+      expect(first src, parser).toEqual [['a', 'b', 'inherited'], ['a', 'b'], [1, 2]]
+
+    it 'nested comprehensions and a comprehension over a comprehension', ->
+      expect(evaluate "((x * y for y in [1, 2]) for x in [1, 2])", parser).toEqual [[1, 2], [2, 4]]
+      expect(evaluate "(z + 1 for z in (w * 2 for w in [1, 2]))", parser).toEqual [3, 5]
+
+    it 'the loop variable is not leaked into an enclosing comprehension', ->
+      expect(evaluate "(((j for j in [1, 2]).length for i in [1, 2, 3]))", parser).toEqual [2, 2, 2]
+
+    it 'destructuring in the loop variable', ->
+      expect(evaluate "(a + b for [a, b] in [[1, 2], [3, 4]])", parser).toEqual [3, 7]
+      expect(evaluate "(n for {n} in [{n: 1}, {n: 2}])", parser).toEqual [1, 2]
+
+    it 'keepGoing and bail inside a collecting loop', ->
+      src = "out = for x in [1, 2, 3, 4]\n  keepGoing if x is 2\n  bail if x is 4\n  x\npresent out"
+      expect(first src, parser).toEqual [1, 3]
+
+    it 'the step is evaluated once, and the bounds are cached', ->
+      src = "n = 0\nstep = -> n += 1; 2\npresent [(i for i in [0..6] by step()), n]"
+      expect(first src, parser).toEqual [[0, 2, 4, 6], 1]
+      src = "calls = []\nlo = -> calls.push 'lo'; 1\nhi = -> calls.push 'hi'; 3\npresent [(i for i in [lo()..hi()]), calls]"
+      expect(first src, parser).toEqual [[1, 2, 3], ['lo', 'hi']]
+
+    it 'a negative step walks a range down and a list from its end', ->
+      expect(evaluate "(i for i in [10..0] by -5)", parser).toEqual [10, 5, 0]
+      expect(evaluate "(x for x in ['a', 'b', 'c'] by -1)", parser).toEqual ['c', 'b', 'a']
+      expect(evaluate "(x for x in [1, 2, 3, 4, 5] by 2)", parser).toEqual [1, 3, 5]
+
+    it 'a variable step decides the direction at run time', ->
+      src = "walk = (s) -> (i for i in [6..0] by s)\npick = (s) -> (x for x in [1, 2, 3, 4, 5] by s)\npresent [walk(-2), walk(3), pick(-2), pick(2)]"
+      expect(first src, parser).toEqual [[6, 4, 2, 0], [], [5, 3, 1], [1, 3, 5]]
+
+  describe 'ranges', ->
+    it 'inclusive, exclusive, descending, empty', ->
+      expect(evaluate "[[1..4], [1...4], [3..1], [2...2], [-1..1]]", parser).toEqual [[1, 2, 3, 4], [1, 2, 3], [3, 2, 1], [], [-1, 0, 1]]
+
+    it 'variable bounds count in either direction; a step with the wrong sign gives an empty list', ->
+      src = "a = 2\nb = 5\npresent [[a..b], [b..a], (i for i in [a..b]), (i for i in [b..a]), (i for i in [1..5] by -1), (i for i in [a...b])]"
+      expect(first src, parser).toEqual [[2, 3, 4, 5], [5, 4, 3, 2], [2, 3, 4, 5], [5, 4, 3, 2], [], [2, 3, 4]]
+
+    it 'a static range counts down when its bounds say so', ->
+      expect(evaluate "(i for i in [3..1])", parser).toEqual [3, 2, 1]
+      expect(evaluate "([k, v] for v, k in [3...1])", parser).toEqual [[0, 3], [1, 2]]
+      expect(evaluate "(i for i in [5..1] when i % 2)", parser).toEqual [5, 3, 1]
+
+    it 'large static ranges compile to loops, small ones to literals', ->
+      expect(code "x = [1..3]", parser).toMatch /\[\s*1,\s*2,\s*3\s*\]/
+      expect(code "x = [1..100]", parser).toMatch /for \(/
+
+  describe 'slices and splices', ->
+    it 'slices with inclusive, exclusive, open and negative ends', ->
+      src = "a = [0, 1, 2, 3, 4]\npresent [a[1..2], a[1...3], a[2..], a[..1], a[-2..], a[1...-1]]"
+      expect(first src, parser).toEqual [[1, 2], [1, 2], [2, 3, 4], [0, 1], [3, 4], [1, 2, 3]]
+
+    it 'string slices', ->
+      expect(evaluate "'hello'[1..3]", parser).toBe 'ell'
+
+    it 'a slice is not an assignment target: use splice', ->
+      rejects "a = [0, 1, 2, 3]\na[1..2] = ['x']", parser, /left side of = is not something that can be assigned to/
+      expect(first "a = [0, 1, 2, 3]\na.splice 1, 2, 'x'\npresent a", parser).toEqual [0, 'x', 3]
+
+  describe 'parity', ->
+    it 'both parsers agree', ->
+      agree "a = (x for x in xs by 2 when x)\nb = (k for own k, v of o)\nc = ((y for y in z) for z in zs)\nd = l[1..-1]\ne = l[..2]\nf = [a..b]\ng = (p for p from q when p)\nh = (i for i in [n..0] by -1)"
+  return

@@ -111,7 +111,8 @@ mayHaveSideEffects =
     ]
     [MS.ExistsOp, (inScope) ->
       return yes if mayHaveSideEffects @left, inScope
-      return no if @left.instanceof MS.Undefined, MS.Null
+      # a left side that can never be nothing or missing means the right side never runs
+      return no if @left.instanceof MS.Int, MS.Float, MS.String, MS.Bool, MS.Function, MS.BoundFunction, MS.RegExp, MS.HeregExp, MS.ArrayInitialiser, MS.ObjectInitialiser
       mayHaveSideEffects @right, inScope
     ]
     [MS.FunctionApplication, MS.SoakedFunctionApplication, (inScope) ->

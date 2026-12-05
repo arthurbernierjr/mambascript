@@ -33,6 +33,21 @@
   `scripts/perf-gate.js` enforces the speed-up in CI; a nightly workflow fuzzes.
 - Known deviations are listed in `tdd/parser/parity-exceptions.txt`;
   pre-existing compiler bugs found along the way are in `todos.md`.
+- **Range loops count in the right direction** (2026-12-05): `forEvery i in [10..0]` and
+  `for i in [a..b]` with `a > b` used to run zero times, `by -1` over a range or a list looped
+  forever, and a `by step()` expression was re-evaluated every iteration. A range is now counted
+  directly (no intermediate array) in the direction of its bounds or of its step; a negative step
+  walks a list from its end; the step is evaluated once. The optimiser no longer deletes a
+  statement of the form `nothing orElse f()` (it treated the right side as dead code). The PEG
+  parser rejects a slice as an assignment target (`a[1..2] = x`) with the same message as the
+  fast parser instead of crashing. Bare output (`--bare`, the jest transform, ES modules) now
+  declares the temporaries its top level uses (`var a, b, cache$;` for `[a, b] = c`) instead of
+  leaking them as implicit globals, which was a ReferenceError in strict code; a name assigned twice
+  at the top level is declared once (`var x;`, not `var x, x;`); `o[key()] or= v`, `and=` and `?=`
+  evaluate a computed target once. Conformance suites `tdd/lang/{control-flow, operators,
+  existence-and-soaks, strings, functions, classes, comprehensions-ranges-slices, assignment,
+  objects-and-arrays, scope, exceptions}.spec.mamba` (both parsers, output executed) pin these and
+  the rest of the core language.
 - **ES modules** (2026-12-05): `grab`/`share` stay the syntax; `modules: 'esm'` (API), `mamba -c --esm`
   or a `"type": "module"` package produce `import`/`export`: `grab x from 'm'`, `grab {a, b: c} from
   'm'`, `grab * as ns from 'm'`, `grab 'm'`, `share X` (default), `share {a, b}`, `share {name: expr}`,

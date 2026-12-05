@@ -1,0 +1,71 @@
+# Blueprints: constructors, inheritsFrom, super, statics, bound methods, executable bodies, ::, class alias.
+{parsers, run, first, evaluate, code, agree, failure} = require './_support'
+
+describe.each(parsers) 'blueprints (%s)', (parser) ->
+  it 'a blueprint with a constructor and methods', ->
+    src = 'blueprint Animal\n  constructor: (@name) ->\n  speak: -> "#{@name} makes a sound"\npresent (make Animal \'Rex\').speak()'
+    expect(first src, parser).toBe 'Rex makes a sound'
+
+  it 'inheritsFrom, super in the constructor and in methods, and method overriding', ->
+    src = '''
+      blueprint Animal
+        constructor: (@name) ->
+        speak: -> "#{@name} makes a sound"
+      blueprint Dog inheritsFrom Animal
+        constructor: (name, @tricks = []) ->
+          super name
+        speak: -> super() + ' (woof)'
+      d = make Dog 'Rex'
+      present [d.speak(), d areYouA Animal, d.tricks]
+    '''
+    expect(first src, parser).toEqual ['Rex makes a sound (woof)', yes, []]
+
+  it 'a four-level chain keeps super straight', ->
+    src = """
+      blueprint A
+        f: -> 'a'
+      blueprint B inheritsFrom A
+        f: -> super() + 'b'
+      blueprint C inheritsFrom B
+        f: -> super() + 'c'
+      blueprint D inheritsFrom C
+        f: -> super() + 'd'
+      present (make D).f()
+    """
+    expect(first src, parser).toBe 'abcd'
+
+  it 'statics with @ and prototype access with ::', ->
+    src = "blueprint Counter\n  @count = 0\n  @make: -> @count += 1; make Counter\n  tick: -> 1\nCounter.make()\nCounter.make()\npresent [Counter.count, Counter::tick()]"
+    expect(first src, parser).toEqual [2, 1]
+
+  it 'bound methods stay bound when detached', ->
+    src = "blueprint W\n  id: 'w'\n  show: => @id\nw = make W\nf = w.show\npresent f()"
+    expect(first src, parser).toBe 'w'
+
+  it 'the body runs as code: computed members and local helpers', ->
+    src = "blueprint K\n  forEvery name in ['a', 'b']\n    @::[name] = do (name) -> -> name\n  helper = 2\n  twice: -> helper * 2\nk = make K\npresent [k.a(), k.b(), k.twice()]"
+    expect(first src, parser).toEqual ['a', 'b', 4]
+
+  it 'anonymous and nested blueprints, blueprint as an expression', ->
+    src = "Outer = blueprint\n  constructor: -> @inner = make (blueprint\n    v: 3)\npresent (make Outer).inner.v"
+    expect(first src, parser).toBe 3
+
+  it 'class and extends are accepted as aliases', ->
+    src = "class A\n  f: -> 1\nclass B extends A\n  g: -> @f() + 1\npresent (new B).g()"
+    expect(first src, parser).toBe 2
+
+  it 'an external constructor function', ->
+    src = "ctor = (@x) ->\nblueprint P\n  constructor: ctor\npresent (make P 4).x"
+    expect(first src, parser).toBe 4
+
+  it 'a blueprint inheriting from an expression', ->
+    src = "base = -> blueprint\n  f: -> 'base'\nblueprint Kid inheritsFrom base()\n  g: -> @f() + '!'\npresent (make Kid).g()"
+    expect(first src, parser).toBe 'base!'
+
+  it 'instances see methods added to the prototype later', ->
+    src = "blueprint P\np = make P\nP::late = -> 'late'\npresent p.late()"
+    expect(first src, parser).toBe 'late'
+
+  it 'parity', ->
+    agree "blueprint A inheritsFrom B\n  @s = 1\n  @m: -> @s\n  constructor: (@x, y = 2) ->\n    super y\n  f: => @x\n  g: -> super() + 1\nA::h = -> 1"
+  return

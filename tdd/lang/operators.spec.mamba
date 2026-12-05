@@ -1,0 +1,109 @@
+# Operators: every word alias and swapped keyword in every position, chained comparisons, in/of/has,
+# existential operators, arithmetic and bitwise, evaluation order.
+{parsers, run, first, evaluate, code, agree, failure, rejects} = require './_support'
+
+describe.each(parsers) 'operators (%s)', (parser) ->
+  describe 'word aliases', ->
+    it 'is / isnt / aint are strict equality', ->
+      expect(evaluate "[1 is 1, 1 is '1', 1 isnt '1', 1 aint 1, nothing is missing]", parser).toEqual [yes, no, yes, no, no]
+      expect(code "x = a is b", parser).toMatch /a === b/
+      expect(code "x = a isnt b", parser).toMatch /a !== b/
+
+    it '== and != are also strict', ->
+      expect(code "x = a == b\ny = a != b", parser).toMatch /a === b;\s*\n\s*y = a !== b/
+
+    it 'and / also / or / not', ->
+      expect(evaluate "[yes and no, yes also yes, no or 2, not yes, not not 3]", parser).toEqual [no, yes, 2, no, yes]
+
+    it 'and / or return an operand, not a boolean', ->
+      expect(evaluate "[0 or 'x', 'a' and 'b', nothing or missing]", parser).toEqual ['x', 'b', undefined]
+
+    it 'yes / no / on / off', ->
+      expect(evaluate "[yes, no, on, off]", parser).toEqual [yes, no, yes, no]
+
+    it 'areYouA is instanceof, thanos is delete, typeof works as usual', ->
+      src = "o = {a: 1}\nd = thanos o.a\npresent [[] areYouA Array, d, 'a' of o, typeof o]"
+      expect(first src, parser).toEqual [yes, yes, no, 'object']
+
+    it 'make is new', ->
+      expect(first "blueprint P\n  constructor: (@x) ->\npresent (make P 3).x", parser).toBe 3
+
+  describe 'in, of, has', ->
+    it 'in tests array membership; of tests keys; has is of with the operands swapped', ->
+      src = "list = [1, 2]\nobj = {k: 1}\npresent [2 in list, 3 in list, 'k' of obj, obj has 'k', obj has 'z', 3 not in list, 'k' not of obj]"
+      expect(first src, parser).toEqual [yes, no, yes, yes, no, yes, no]
+
+    it 'in with an array literal still evaluates the left side once', ->
+      src = "calls = 0\nf = -> calls += 1; 2\npresent [f() in [1, 2, 3], calls]"
+      expect(first src, parser).toEqual [yes, 1]
+
+    it 'in [] is false', ->
+      expect(evaluate "1 in []", parser).toBe no
+
+  describe 'chained comparisons', ->
+    it 'a < b < c evaluates each operand once', ->
+      src = "n = 0\nmid = -> n += 1; 5\npresent [1 < mid() < 10, 1 < mid() < 3, n]"
+      expect(first src, parser).toEqual [yes, no, 2]
+
+    it 'mixed and negated chains', ->
+      expect(evaluate "[1 <= 1 < 2, 3 > 2 >= 2, not (1 < 2 < 3), 'b' > 'a' > ' ']", parser).toEqual [yes, yes, no, yes]
+
+    it 'is can be chained', ->
+      expect(evaluate "[1 is 1 is 1, 1 is 1 is 2]", parser).toEqual [yes, no]
+
+  describe 'arithmetic and bitwise', ->
+    it 'the usual operators and **', ->
+      expect(evaluate "[7 % 3, 2 ** 10, -7 % 3, 10 / 4, 3 * -2]", parser).toEqual [1, 1024, -1, 2.5, -6]
+
+    it 'bitwise operators', ->
+      expect(evaluate "[10 & 3, 10 | 3, 10 ^ 3, 10 << 3, 10 >> 3, -10 >>> 28, ~5]", parser).toEqual [2, 11, 9, 80, 1, 15, -6]
+
+    it 'binary operators do not need spaces', ->
+      expect(evaluate "1+2*3-4", parser).toBe 3
+
+    it 'a line may end with an operator; the right side continues on the next line at the same indentation', ->
+      expect(first "x = 1 + 2 * 3 -\n4\npresent x", parser).toBe 3
+      rejects "x = 1 -\n  4", parser, /right side of - is indented/
+
+    it 'unary plus and minus coerce once', ->
+      expect(evaluate "[+'3', -'2', -(-1)]", parser).toEqual [3, -2, 1]
+
+    it 'compound assignment, including or= and and=', ->
+      src = "a = 1\na += 2\na *= 3\nb = nothing\nb or= 5\nc = 1\nc and= 7\nd = 0\nd ?= 9\npresent [a, b, c, d]"
+      expect(first src, parser).toEqual [9, 5, 7, 0]
+
+    it 'compound assignment evaluates the target once', ->
+      src = "n = 0\nnext = -> n += 1; 0\narr = [1]\narr[next()] += 5\npresent [arr, n]"
+      expect(first src, parser).toEqual [[6], 1]
+
+  describe 'existential operators', ->
+    it 'postfix ? / exists test for nothing and missing', ->
+      src = "a = nothing\nb = 0\npresent [a?, b?, a exists, b exists, undefinedName?]"
+      expect(first src, parser).toEqual [no, yes, no, yes, no]
+
+    it 'binary ? / orElse pick the right side only when the left is nothing or missing', ->
+      src = "present [nothing ? 1, 0 ? 1, missing orElse 'd', '' orElse 'd']"
+      expect(first src, parser).toEqual [1, 0, 'd', '']
+
+    it 'orElse evaluates the right side only when needed', ->
+      src = "n = 0\nf = -> n += 1\n0 orElse f()\nnothing orElse f()\npresent n"
+      expect(first src, parser).toBe 1
+
+    it 'soaks: ?. ?[] ?() and ?:: give undefined instead of throwing', ->
+      src = "o = nothing\nf = nothing\npresent [o?.a, o?['a'], f?(), o?.a.b.c, {a: {b: 2}}?.a.b]"
+      expect(first src, parser).toEqual [undefined, undefined, undefined, undefined, 2]
+
+    it 'a soak evaluates its base once', ->
+      src = "n = 0\ng = -> n += 1; {x: 1}\npresent [g()?.x, n]"
+      expect(first src, parser).toEqual [1, 1]
+
+  describe 'precedence', ->
+    it 'in and of bind tighter than and/or', ->
+      expect(evaluate "1 in [1] and 'k' of {k: 1} or no", parser).toBe yes
+    it '? is weaker than arithmetic and stronger than comparisons', ->
+      expect(evaluate "[nothing ? 1 + 1, (nothing ? 2) is 2]", parser).toEqual [2, yes]
+
+  describe 'parity', ->
+    it 'both parsers agree', ->
+      agree "x = a is b and c isnt d or not e\ny = 1 < a <= 3\nz = k of o and v in l and o has k\nw = a ? b orElse c\nq = a?.b?[c]?()\nr = 2 ** 3 % 4\ns = a areYouA B\nthanos o.k"
+  return
