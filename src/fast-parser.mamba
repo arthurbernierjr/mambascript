@@ -75,7 +75,7 @@ JS_HINTS =
 # `controlFlowArgPossible` where the grammar would need a body to succeed
 CAN_START = new Uint8Array KIND_NAMES.length
 CAN_START_KINDS = [
-  T.IDENT, T.MACRO, T.NUMBER_INT, T.NUMBER_FLOAT, T.STRING_START, T.REGEX, T.HEREGEX_START, T.JSLITERAL,
+  T.IDENT, T.MACRO, T.NUMBER_INT, T.NUMBER_FLOAT, T.NUMBER_BIGINT, T.STRING_START, T.REGEX, T.HEREGEX_START, T.JSLITERAL,
   T.TRUE, T.FALSE, T.NULL, T.UNDEFINED, T.THIS, T.AT, T.SUPER, T.NEW, T.DO, T.TYPEOF, T.DELETE,
   T.WAITFORIT, T.WAITFORALL, T.NOT, T.BANG, T.TILDE, T.PLUSPLUS, T.MINUSMINUS, T.PLUS, T.MINUS,
   T.LPAREN, T.LBRACKET, T.LBRACE, T.ARROW, T.FAT_ARROW, T.DCOLON,
@@ -299,7 +299,7 @@ class Parser
       pk = @kindAt t - 1
       if pk is T.REGEX
         @fail "'#{@text t}' is not a regular expression flag", t, {code: 'MS1017', why: 'The flags after a regular expression are chosen from g, i, m, s, u and y.', fix: "remove '#{@text t}', or put a space before it if it is code."}
-      if pk is T.NUMBER_INT or pk is T.NUMBER_FLOAT
+      if pk is T.NUMBER_INT or pk is T.NUMBER_FLOAT or pk is T.NUMBER_BIGINT
         @fail "'#{@text t - 1}#{@text t}' is not a valid number", t - 1, {code: 'MS1002', endColumn: @cols[t] + (@ends[t] - @starts[t]), why: 'A number is digits with an optional decimal point or exponent (1.5e3), or 0x, 0b, 0o followed by digits of that base.', fix: 'fix the digits, or put a space between the number and the word after it.'}
     if t > 0 and k isnt EOF and k isnt NEWLINE and k isnt DEDENT and k isnt INDENT and not @canStartExpression(t)
       # `if = 1`: a word that needs an operand got something that cannot start one
@@ -1270,9 +1270,13 @@ class Parser
     k = @kind()
     switch k
       when T.MACRO then return @parseMacro()
+      when T.NUMBER_BIGINT
+        @next()
+        text = @text(t).replace(/_/g, '')
+        return @rp new CS.BigInt(text.slice 0, -1), t
       when T.NUMBER_INT
         @next()
-        text = @text t
+        text = @text(t).replace /_/g, ''
         value = if text.charCodeAt(0) is 48 and text.length > 1
           switch text.charCodeAt 1
             when 120 then parseInt text.slice(2), 16
@@ -1283,7 +1287,7 @@ class Parser
         return @rp new CS.Int(value), t
       when T.NUMBER_FLOAT
         @next()
-        return @rp new CS.Float(parseFloat @text(t)), t
+        return @rp new CS.Float(parseFloat @text(t).replace(/_/g, '')), t
       when T.TRUE
         @next()
         return @rp new CS.Bool(yes), t

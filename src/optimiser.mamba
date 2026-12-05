@@ -30,6 +30,7 @@ isTruthy =
       else isTruthy @statements[@statements.length - 1]
     ]
     [MS.Bool, MS.Float, MS.Int, MS.String, -> !!@data]
+    [MS.BigInt, -> not /^(0[xob])?0+$/.test @data]
     [MS.Conditional, ->
       (isTruthy @condition) and (isTruthy @consequent) or
       (isFalsey @condition) and isTruthy @alternate
@@ -60,6 +61,7 @@ isFalsey =
       else isFalsey @statements[@statements.length - 1]
     ]
     [MS.Bool, MS.Float, MS.Int, MS.String, -> not @data]
+    [MS.BigInt, -> /^(0[xob])?0+$/.test @data]
     [MS.Conditional, ->
       (isTruthy @condition) and (isFalsey @consequent) or
       (isFalsey @condition) and isFalsey @alternate
@@ -138,7 +140,7 @@ mayHaveSideEffects =
       yes
     ]
     # category: Primitive
-    [MS.Bool, MS.Float, MS.Identifier, MS.Int, MS.String, -> no]
+    [MS.Bool, MS.Float, MS.Identifier, MS.Int, MS.BigInt, MS.String, -> no]
   ], (inScope) ->
     any @childNodes, (child) =>
       if child in @listMembers

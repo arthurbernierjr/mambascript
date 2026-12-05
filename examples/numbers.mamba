@@ -1,0 +1,7 @@
+# Numbers: separators for readability, BigInt for whole numbers past 2^53.
+million = 1_000_000
+mask = 0b1111_0000
+big = 9_007_199_254_740_993n
+half = 7n / 2n                       # 3n: BigInt division truncates
+present [million, mask, big, half, typeof big]
+present big > 9_007_199_254_740_992n

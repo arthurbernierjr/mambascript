@@ -1324,6 +1324,7 @@ class exports.Compiler
           memo
     ]
     [CS.Bool, CS.Int, CS.Float, CS.String, -> new JS.Literal @data]
+    [CS.BigInt, -> new JS.BigIntLiteral @data]
     [CS.Null, -> new JS.Literal null]
     [CS.Undefined, -> helpers.undef()]
     [CS.This, -> new JS.ThisExpression]

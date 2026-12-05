@@ -359,6 +359,14 @@ b = void 0;
 lights = true;
 ```
 
+Numbers take `_` between digits (`1_000_000`, `0b1010_1010`); the separator
+is dropped. A whole number followed by `n` is a BigInt (`10n`, `0xFFn`,
+`9_007_199_254_740_993n`), printed verbatim so no digit is rounded; its type
+is `BigInt`, and mixing it with an `Int` in arithmetic is a type error
+(MS2007), because JavaScript throws at run time. `**` compiles to `Math.pow`,
+which does not accept BigInt; multiply, or call `BigInt` arithmetic in a backtick
+literal.
+
 Strings interpolate with `#{…}`; `"""` and `'''` are multi-line. Ranges:
 `[1..5]` inclusive, `[1...5]` exclusive; slices `list[1..3]`. Regexes `/x/g`
 and heregexes `///…///`. Destructuring `{a, b} = obj`, `[x, y] = pair`; rest
