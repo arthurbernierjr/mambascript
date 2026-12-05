@@ -74,6 +74,8 @@ course corpus compile and run against it.
   `9_007_199_254_740_993n` printed verbatim. BigInt literals have the `BigInt`
   type; mixing a BigInt with an Int in arithmetic is a type error (MS2007).
   Misplaced separators and fractional BigInts are diagnostics.
+- `make(X).method()` constructs `X` and then calls the method, as CoffeeScript's
+  `new(X).method()` (the fast parser used to construct `X.method`).
 - **Typed `@` parameters**: `constructor: (@name :: String, @age :: Int = 1) ->`
   (the checker does not yet check calls against the annotation; see todos).
 - Regular expressions accept every JavaScript flag (`g i m s u y d v`).
@@ -283,6 +285,9 @@ and `Decision(React).$`.
   API, model, client and Playwright end-to-end parity proofs.
 - `../mamba-sites`: three styled static sites (kingchrissy, Eleven28, Devonie's
   trip) rebuilt in 2.0 with DOM, behaviour, asset and visual parity proofs.
+- `../create-mamba-app`: the project generator (`npx create-mamba-app --template static|fullstack|api`),
+  whose templates are extracted from the three reference repositories and kept byte-identical to
+  them by its own sync tests; each generated project installs, checks and tests green.
 - `../mambascript.org`: the site generator ported to 2.0 (registry-driven
   build, eleven gates, the compiler bundled for the browser playground).
 - The original `private-reference-api` (43 files of 0.5.x code), `../mamba-playground`

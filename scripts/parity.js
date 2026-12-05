@@ -19,6 +19,7 @@
 const fs = require('fs');
 const path = require('path');
 const B = require('./lib');
+const excludedSisterDirs = new Set(B.excludedDirs());
 
 const KNOWN = {
   // node.offset / toBasicObject().range: PEG measured offsets in the preprocessed text
@@ -51,6 +52,7 @@ function mambaFiles(dir) {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       if (e.name === 'node_modules' || e.name.startsWith('.')) continue;
       const p = path.join(d, e.name);
+      if (excludedSisterDirs.has(p)) continue;
       if (e.isDirectory()) walk(p); else if (e.name.endsWith('.mamba')) out.push(p);
     }
   })(dir);
