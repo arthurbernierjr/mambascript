@@ -1,0 +1,10 @@
+spread-prefix-dots.mamba:1:6  SyntaxError  write the spread as name... (the dots go after the expression)
+
+> 1 | x = {...a}
+    |      ^^^
+
+  MambaScript spreads with trailing dots, like f args... and [first, rest...]; JavaScript puts them in front.
+
+  Fix: move the dots after the expression: {options..., debug: yes}.
+
+  See https://mambascript.org/docs/reference/errors#ms1128

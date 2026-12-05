@@ -1,0 +1,10 @@
+two-rests.mamba:1:8  SyntaxError  a pattern can collect the rest only once
+
+> 1 | {a..., b...} = o
+    |        ^^^^
+
+  rest... gathers every key that the other members did not name; a second rest... would have nothing left to gather.
+
+  Fix: keep one rest... member, e.g. {id, rest...} = user.
+
+  See https://mambascript.org/docs/reference/errors#ms1302

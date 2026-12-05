@@ -1,0 +1,16 @@
+# Object rest and spread: the dots go after the expression, as in arrays and calls.
+user = {id: 7, password: 'secret', name: 'Ann', role: 'admin'}
+
+{id, password, safe...} = user
+present safe                       # {name: 'Ann', role: 'admin'}
+
+defaults = {color: 'red', size: 1}
+options = {size: 2}
+merged = {defaults..., options..., version: 2}
+present merged                     # {color: 'red', size: 2, version: 2}
+
+clone = {user...}
+present clone isnt user            # true: a shallow copy
+
+publicUser = ({password, rest...}) -> rest
+present publicUser user

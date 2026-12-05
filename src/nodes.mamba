@@ -323,7 +323,8 @@ Class::initialise = ->
       else @name
 Class::childNodes.push 'name'
 
-ObjectInitialiser::keys = -> map @members, (m) -> m.key
+# Spread (`{a...}`) and Rest (`{a, rest...} =`) members have no key; `vals` still yields their expression.
+ObjectInitialiser::keys = -> (m.key for m in @members when m.key?)
 ObjectInitialiser::vals = -> map @members, (m) -> m.expression
 
 RegExps::initialise = (_, flags) ->
