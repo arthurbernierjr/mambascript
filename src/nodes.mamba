@@ -344,7 +344,7 @@ ObjectInitialiser::vals = -> map @members, (m) -> m.expression
 
 RegExps::initialise = (_, flags) ->
   @flags = {}
-  for flag in ['g', 'i', 'm', 'y']
+  for flag in ['g', 'i', 'm', 's', 'u', 'y', 'd', 'v']
     @flags[flag] = flag in flags
   return
 

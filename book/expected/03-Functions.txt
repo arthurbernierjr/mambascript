@@ -1,0 +1,70 @@
+--- Pure functions ---
+4
+1024
+--- Exercise 7 ---
+144
+--- End of Exercise ---
+--- Declarative tests ---
+Pass: returns positive integers (pass=100, invalid=0)
+Pass: positive returns positive (pass=100, invalid=67)
+Pass: negative returns positive (pass=100, invalid=86)
+fail: power is Math.pow for integers
+pass=9, invalid=0
+shrinkedArgs=2,-1,2,0.5
+Failed case:
+-3,-4,81,0.012345679012345678
+Pass: power is Math.pow for small positive integers (pass=100, invalid=0)
+Completed test.
+--- Exercise 8 ---
+--- End of Exercise ---
+Pass: intensify grows by 2 when positive (pass=100, invalid=103)
+Pass: intensify grows by 2 when negative (pass=100, invalid=111)
+Pass: only non-zero intensify grows (pass=100, invalid=0)
+Completed test.
+--- Return revisited ---
+Yow!!
+--- Local scopes ---
+I am alive
+What happened?
+I am extinct
+I am A-OK
+possum is not defined
+--- Local environment ---
+The variable is: first
+In test, the variable holds second.
+In showVariable, the variable holds: second
+The variable is: second
+--- Siblings and children ---
+aLocal is not defined
+aLocal is defined
+--- Internal function variable ---
+local
+--- Synthesized function ---
+9
+--- Recursion ---
+power 3, 3 = 27
+--- Timing ---
+Timing add: a million calls made
+Timing Math.pow: a million calls made
+Timing power: a million calls made
+Timing powerRec: a million calls made
+--- Indirect recursion ---
+Lay an egg
+Chick hatched
+Lay an egg
+Chick hatched
+Lay an egg
+Chick hatched
+... thousands of rounds later: Maximum call stack size exceeded
+--- Recursive puzzle solving ---
+(((1 * 3) + 5) * 3)
+--- Anonymous functions ---
+14
+--- Exercise 9 ---
+false
+--- End of Exercise ---
+--- Extra function arguments ---
+Hello!!
+undefined!!
+--- Variable number of arguments ---
+R 2 D 2

@@ -1,0 +1,88 @@
+# No Solutions
+# ============
+# Copies the chapters to a directory next to them, with every
+# exercise's solution replaced by a line for your own.
+#
+#   bin/mamba book/src/A4-NoSolutions.mamba book/src
+grab fs from "fs"
+grab path from "path"
+
+String::contains = (pattern) ->
+  ///#{pattern}///.test this
+
+leadingWhitespace = (str) ->
+  (str.match /(\s*)\w/)[1] ? ""
+
+errorWrapper = (action) ->
+  (err, args...) ->
+    if err then panic err
+    action args...
+
+ifFileExists = (filename, action) ->
+  fs.stat filename, errorWrapper (stat) ->
+    if stat.isFile() then action()
+
+getFileAsLines = (filename, action) ->
+  ifFileExists filename, ->
+    fs.readFile filename, "utf8", errorWrapper (content) ->
+      action content.split "\n"
+
+saveFile = (filename, content) ->
+  fs.writeFile filename, content, errorWrapper -> present "Saved #{filename}"
+
+stripSolutions = (lines) ->
+  out = ""
+  inSolution = no
+  concat = (str) -> out += str + "\n"
+  forEvery line in lines
+    if line.contains "'--- Exercise \\d+ ---'"
+      inSolution = yes
+      concat line
+      indent = leadingWhitespace line
+      concat "#{indent}process.exit() # Replace this line with your solution"
+    else if inSolution
+      if line.contains "'--- End of Exercise ---'"
+        concat line
+        inSolution = no
+      # else ignore line in solution
+    otherwise
+      concat line
+  # Remove trailing newline
+  out[...out.length-1]
+
+stripFile = (fromName, toName) ->
+  if fromName?
+    getFileAsLines fromName, (lines) ->
+      saveFile toName, stripSolutions lines
+  otherwise
+    present "Expected a file name to strip for solutions"
+
+copyFile = (fromName, toName) ->
+  if fromName?
+    ifFileExists fromName, ->
+      fs.readFile fromName, "utf8", errorWrapper (content) ->
+        saveFile toName, content
+  otherwise
+    present "Expected a file name to copy"
+
+# The copies go next to the chapters, whatever the current directory is.
+toDir = path.join __dirname, "..", "src-no-solutions"
+
+fromDir = process.argv[2]
+if fromDir?
+  fs.mkdir toDir, (err) ->
+    if err
+      panic err unless err.code is 'EEXIST'
+      present "Reusing"
+    otherwise
+      present "Created"
+  fs.readdir fromDir, errorWrapper (files) ->
+    forEvery filename in files
+      if filename.contains "\\w\\w-\\w+.mamba"
+        stripFile path.join(fromDir, filename), path.join(toDir, filename)
+      otherwise
+        copyFile path.join(fromDir, filename), path.join(toDir, filename)
+    return
+otherwise
+  present "Expected a directory with solutions to strip"
+  present "Usage: bin/mamba book/src/A4-NoSolutions.mamba book/src"

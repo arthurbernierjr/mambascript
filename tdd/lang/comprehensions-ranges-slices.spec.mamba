@@ -52,8 +52,10 @@ describe.each(parsers) 'comprehensions, ranges and slices (%s)', (parser) ->
       src = "a = 2\nb = 5\npresent [[a..b], [b..a], (i for i in [a..b]), (i for i in [b..a]), (i for i in [1..5] by -1), (i for i in [a...b])]"
       expect(first src, parser).toEqual [[2, 3, 4, 5], [5, 4, 3, 2], [2, 3, 4, 5], [5, 4, 3, 2], [], [2, 3, 4]]
 
-    it 'a static range counts down when its bounds say so', ->
+    it 'a static range counts down when its bounds say so; a written by 1 pins the count upwards', ->
       expect(evaluate "(i for i in [3..1])", parser).toEqual [3, 2, 1]
+      expect(evaluate "(i for i in [3..1] by 1)", parser).toEqual []
+      expect(evaluate "n = 0\n[(i for i in [1...n]), (i for i in [1...n] by 1)]".replace(/\n/, '; '), parser).toEqual [[1], []]
       expect(evaluate "([k, v] for v, k in [3...1])", parser).toEqual [[0, 3], [1, 2]]
       expect(evaluate "(i for i in [5..1] when i % 2)", parser).toEqual [5, 3, 1]
 

@@ -1,0 +1,152 @@
+# Course corpus: javascript/async-promises.js from the Super Coder prep library, in MambaScript 2.0.
+# JS ASYNC — PROMISES, ASYNC/AWAIT, EVENT LOOP ORDER
+# COMBINATORS : Promise.all (fail-fast), allSettled (never rejects), race (first
+#               settled), any (first fulfilled; AggregateError if all reject)
+# ORDER       : sync code -> microtasks (promise callbacks, queueMicrotask,
+#               process.nextTick first in Node) -> macrotasks (setTimeout, I/O)
+# TRAPS       : forEach(async) doesn't await; waitForIt in a loop = sequential;
+#               forgetting return in .then; unhandled rejection; a function using
+#               waitForIt always returns a Promise; attempt/onFail only catches awaited rejections
+# SAY         : "microtask queue", "fail-fast", "sequential vs concurrent",
+#               "concurrency limit / pool", "backoff with jitter", "idempotent
+#               retry", "AbortController for cancellation/timeouts"
+
+tick = (v, ms = 0) -> new Promise (res) -> setTimeout (-> res v), ms
+fail = (msg, ms = 0) -> new Promise (_, rej) -> setTimeout (-> rej make Error msg), ms
+
+describe 'course: javascript/async-promises', ->
+  it '1. Event loop order — the classic "what prints?"', ->
+    # jest runs a test body inside a promise job, where the microtask queue drains before nextTick;
+    # starting from a timer (a macrotask, like a script's top level) gives the classic order.
+    order = []
+    waitForIt new Promise (done) ->
+      setTimeout (->
+        setTimeout (-> order.push 'timeout'), 0
+        Promise.resolve().then -> order.push 'micro'
+        process.nextTick -> order.push 'nextTick'
+        order.push 'sync'
+        tick(nothing, 5).then done), 0
+    expect(order).toEqual ['sync', 'nextTick', 'micro', 'timeout']
+
+  it '2. Combinators', ->
+    expect(waitForIt waitForAll [tick(1), tick(2), 3]).toEqual [1, 2, 3]            # non-promises pass through
+    waitForIt expect(Promise.all [tick(1), fail 'boom']).rejects.toThrow /boom/     # fail-fast
+    settled = waitForIt Promise.allSettled [tick(1), fail 'x']
+    expect(settled.map (s) -> s.status).toEqual ['fulfilled', 'rejected']
+    expect(settled[1].reason.message).toBe 'x'
+    expect(waitForIt Promise.race [tick('slow', 20), tick('fast', 1)]).toBe 'fast'
+    expect(waitForIt Promise.any [fail('a'), tick('ok', 1)]).toBe 'ok'
+    waitForIt expect(Promise.any [fail('a'), fail('b')]).rejects.toThrow AggregateError
+
+  it '3. Sequential vs concurrent', ->
+    t0 = Date.now()
+    forEvery ms in [10, 10, 10]
+      waitForIt tick nothing, ms                                                    # ~30ms, one after another
+    seq = Date.now() - t0
+    t1 = Date.now()
+    waitForAll [10, 10, 10].map (ms) -> tick nothing, ms                            # ~10ms, all at once
+    par = Date.now() - t1
+    expect(seq > par).toBe yes
+    # arr.forEach (x) -> waitForIt f x   does NOT wait: fire-and-forget. Use forEvery or waitForAll(map).
+
+  it '4. Concurrency limit (pool of N workers) — asked constantly', ->
+    mapLimit = (items, limit, fn) ->
+      results = new Array items.length
+      next = 0
+      worker = ->
+        while next < items.length
+          i = next++
+          results[i] = waitForIt fn items[i], i
+        return
+      waitForAll Array.from {length: Math.min limit, items.length}, worker
+      results
+    inFlight = 0; peak = 0
+    out = waitForIt mapLimit [1, 2, 3, 4, 5], 2, (x) ->
+      peak = Math.max peak, ++inFlight
+      waitForIt tick nothing, 2
+      inFlight--
+      x * 2
+    expect(out).toEqual [2, 4, 6, 8, 10]
+    expect(peak).toBe 2
+
+  it '5. Error handling shapes', ->
+    mayThrow = (bad) ->
+      panic 'nope' if bad
+      waitForIt 'fine'
+    expect(waitForIt mayThrow no).toBe 'fine'
+    attempt
+      waitForIt mayThrow yes
+      panic 'unreachable'
+    onFail e
+      expect(e.message).toBe 'nope'
+    safe = waitForIt mayThrow(yes).catch (e) -> "caught #{e.message}"
+    expect(safe).toBe 'caught nope'
+    # Without waitForIt, attempt/onFail does NOT catch:  attempt then mayThrow yes  -> unhandled rejection.
+    r = waitForIt Promise.reject(make Error 'z').then (-> 'no'), (-> 'yes')         # second arg = onRejected
+    expect(r).toBe 'yes'
+    finallyRan = no
+    waitForIt tick(1).finally -> finallyRan = yes
+    expect(finallyRan).toBe yes
+
+  it '6. Retry with exponential backoff + jitter', ->
+    retry = (fn, {attempts = 3, baseMs = 1, factor = 2} = {}) ->
+      lastErr = nothing
+      forEvery i in [0...attempts]
+        attempt
+          return waitForIt fn i
+        onFail e
+          lastErr = e
+          delay = baseMs * factor ** i * (0.5 + Math.random() / 2)                 # jitter
+          waitForIt tick nothing, delay
+      panic lastErr
+    tries = 0
+    expect(waitForIt retry -> if ++tries < 3 then panic 'flaky' else waitForIt 'ok').toBe 'ok'
+    expect(tries).toBe 3
+    waitForIt expect(retry (-> panic 'always'), {attempts: 2}).rejects.toThrow /always/
+
+  it '7. Timeout / cancellation', ->
+    withTimeout = (promise, ms) ->
+      timer = nothing
+      timeout = new Promise (_, rej) -> timer = setTimeout (-> rej make Error 'timeout'), ms
+      Promise.race([promise, timeout]).finally -> clearTimeout timer
+    expect(waitForIt withTimeout tick('v', 1), 50).toBe 'v'
+    waitForIt expect(withTimeout tick('v', 50), 1).rejects.toThrow /timeout/
+    ac = new AbortController
+    abortable = new Promise (res, rej) ->
+      t = setTimeout (-> res 'done'), 50
+      ac.signal.addEventListener 'abort', (-> clearTimeout t; rej ac.signal.reason), {once: yes}
+    ac.abort make Error 'cancelled'
+    waitForIt expect(abortable).rejects.toThrow /cancelled/
+    # fetch(url, {signal: ac.signal}) and AbortSignal.timeout(ms) use the same mechanism.
+
+  it '8. Promisify a callback API / build a promise by hand / deferred', ->
+    cbStyle = (x, cb) -> setTimeout (-> if x < 0 then cb make Error 'neg' else cb nothing, x * 2), 0
+    promisified = (x) -> new Promise (res, rej) -> cbStyle x, (err, v) -> if err then rej err else res v
+    expect(waitForIt promisified 2).toBe 4
+    waitForIt expect(promisified -1).rejects.toThrow /neg/
+    {promise, resolve} = Promise.withResolvers?() ? do ->
+      resolve = nothing
+      promise = new Promise (r) -> resolve = r
+      {promise, resolve}
+    resolve 7
+    expect(waitForIt promise).toBe 7                                                # Node 22+ has withResolvers
+
+  it '9. Chaining gotchas', ->
+    chained = waitForIt Promise.resolve(1).then((v) -> v + 1).then((v) -> v + 1; return).then (v) -> v
+    expect(chained).toBe missing                                                    # forgot to return -> undefined
+    flattened = waitForIt Promise.resolve(1).then (v) -> Promise.resolve v + 1      # returned promise is unwrapped
+    expect(flattened).toBe 2
+    returnsPromise = -> waitForIt 1
+    expect(returnsPromise() areYouA Promise).toBe yes
+
+  it '10. Async iteration / generators', ->
+    pages = ->
+      forEvery p in [1..3]
+        waitForIt tick nothing, 1
+        yield p
+      return
+    got = []
+    for waitForIt p from pages()
+      got.push p
+    expect(got).toEqual [1, 2, 3]
+  return

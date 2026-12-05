@@ -1,0 +1,205 @@
+# Course corpus: algorithms/heaps.js from the Super Coder prep library, in MambaScript 2.0.
+# WHAT   : complete binary tree in an array; root is min (or max); O(log n) push/pop, O(1) peek.
+# TELL   : "k largest / smallest", "top k", "kth", "merge k sorted", "running median", "schedule by
+#          priority", "closest k", "most frequent first", "min rooms".
+# SAY    : min-heap / max-heap, priority queue, sift up (bubble up) / sift down (heapify down),
+#          heapify in O(n), two-heap technique, k-way merge, comparator.
+# BIG-O  : push/pop O(log n), peek O(1), build from array O(n). "Top k" = O(n log k) with heap of size k.
+# NOTE   : JS HAS NO BUILT-IN HEAP. Write this class from memory. Indexing: parent (i-1)>>1, children 2i+1, 2i+2.
+
+# ── 1. MinHeap with comparator (cmp(a,b) < 0 => a has higher priority); pass (a, b) -> b - a for a MaxHeap
+# differs from JavaScript: #private fields and getters are not supported; _a is a property by convention and
+# `get size()` becomes a method, so call it: heap.size().
+blueprint Heap
+  constructor: (@_cmp = ((a, b) -> a - b), items = []) ->
+    @_a = []
+    @push x forEvery x in items
+  size: -> @_a.length
+  peek: -> @_a[0]
+  push: (x) ->
+    @_a.push x
+    i = @_a.length - 1 # sift up
+    while i > 0
+      p = (i - 1) >> 1
+      bail if @_cmp(@_a[i], @_a[p]) >= 0
+      [@_a[i], @_a[p]] = [@_a[p], @_a[i]]
+      i = p
+    return
+  pop: ->
+    a = @_a
+    top = a[0]
+    last = a.pop()
+    if a.length
+      a[0] = last
+      i = 0 # sift down
+      loop
+        l = 2 * i + 1
+        r = l + 1
+        m = i
+        m = l if l < a.length and @_cmp(a[l], a[m]) < 0
+        m = r if r < a.length and @_cmp(a[r], a[m]) < 0
+        bail if m is i
+        [a[i], a[m]] = [a[m], a[i]]
+        i = m
+    top
+# heapify in O(n): sift-down from (n>>1)-1 to 0 instead of n pushes. Not shown; say it exists.
+
+# ── 2. Kth largest element  —  min-heap of size k; pop when size > k; root is answer  —  O(n log k) / O(k)
+findKthLargest = (nums, k) ->
+  hp = make Heap
+  forEvery x in nums
+    hp.push x
+    hp.pop() if hp.size() > k
+  hp.peek()
+
+# ── 3. Top-k frequent elements  —  freq map, min-heap of [count, val] size k  —  O(n log k) / O(n)
+topKFrequent = (nums, k) ->
+  f = make Map
+  f.set x, (f.get(x) ? 0) + 1 forEvery x in nums
+  hp = make Heap (a, b) -> a[0] - b[0]
+  forEvery [val, count] from f
+    hp.push [count, val]
+    hp.pop() if hp.size() > k
+  out = []
+  out.push hp.pop()[1] while hp.size()
+  out.reverse() # most frequent first
+
+# ── 4. Merge k sorted arrays  —  heap of [value, arrayIdx, elemIdx]; pop min, push its successor  —  O(N log k) / O(k)
+mergeK = (arrays) ->
+  hp = make Heap (a, b) -> a[0] - b[0]
+  out = []
+  forEvery arr, i in arrays
+    hp.push [arr[0], i, 0] if arr.length
+  while hp.size()
+    [v, i, j] = hp.pop()
+    out.push v
+    hp.push [arrays[i][j + 1], i, j + 1] if j + 1 < arrays[i].length
+  out
+
+# ── 5. Find median from data stream (two heaps)  —  maxHeap = lower half, minHeap = upper half; keep sizes within 1  —  O(log n) add / O(1) median
+blueprint MedianFinder
+  constructor: ->
+    @_lo = make Heap (a, b) -> b - a
+    @_hi = make Heap
+  addNum: (x) ->
+    @_lo.push x
+    @_hi.push @_lo.pop() # ensure every lo <= every hi
+    @_lo.push @_hi.pop() if @_hi.size() > @_lo.size() # lo holds the extra when odd
+    return
+  findMedian: ->
+    if @_lo.size() > @_hi.size() then @_lo.peek() else (@_lo.peek() + @_hi.peek()) / 2
+
+# ── 6. K closest points to origin  —  max-heap by distance, size k  —  O(n log k) / O(k)
+kClosest = (points, k) ->
+  d = ([x, y]) -> x * x + y * y
+  hp = make Heap (a, b) -> d(b) - d(a)
+  forEvery p in points
+    hp.push p
+    hp.pop() if hp.size() > k
+  out = []
+  out.push hp.pop() while hp.size()
+  out.sort (a, b) -> d(a) - d(b)
+
+# ── 7. Task scheduler (greedy, math form)  —  idle slots = (maxFreq-1)*(n+1) + countOfMax; answer = max(len, that)  —  O(n) / O(26)
+#        Heap form: pop up to n+1 most frequent per round, decrement, push back. Same answer; math is faster to write.
+leastInterval = (tasks, n) ->
+  f = make Map
+  f.set t, (f.get(t) ? 0) + 1 forEvery t in tasks
+  counts = Array.from f.values()
+  maxF = Math.max counts...
+  ties = (c for c in counts when c is maxF).length
+  Math.max tasks.length, (maxF - 1) * (n + 1) + ties
+
+# ── 8. Meeting rooms II (min rooms) with heap  —  sort by start; min-heap of end times; pop if top <= start  —  O(n log n) / O(n)
+minMeetingRooms = (intervals) ->
+  ends = make Heap
+  forEvery [s, e] in intervals[..].sort((a, b) -> a[0] - b[0])
+    ends.pop() if ends.size() and ends.peek() <= s # reuse a room
+    ends.push e
+  ends.size()
+
+# ── 9. Reorganize string (no two adjacent same)  —  max-heap by count; pop most frequent, hold back previous  —  O(n log 26) / O(26)
+reorganizeString = (s) ->
+  f = make Map
+  f.set c, (f.get(c) ? 0) + 1 forEvery c from s
+  hp = make Heap ((a, b) -> b[0] - a[0]), ([n, c] for [c, n] from f)
+  out = ''
+  prev = nothing
+  while hp.size()
+    [n, c] = hp.pop()
+    out += c
+    hp.push prev if prev
+    prev = if n - 1 > 0 then [n - 1, c] else nothing
+  if out.length is s.length then out else ''
+
+# ── 10. Ugly number II (nth with only factors 2,3,5)  —  min-heap + seen set; pop min, push x*2, x*3, x*5  —  O(n log n) / O(n)
+nthUglyNumber = (n) ->
+  hp = make Heap missing, [1] # missing -> default numeric comparator
+  seen = make Set [1]
+  x = 1
+  forEvery i in [0...n]
+    x = hp.pop()
+    forEvery m in [2, 3, 5] when not seen.has(x * m)
+      seen.add x * m
+      hp.push x * m
+  x
+
+describe 'course: algorithms/heaps', ->
+  it '1. MinHeap with comparator (cmp(a,b) < 0 => a has higher priority); pass (a, b) -> b - a for a MaxHeap', ->
+    h = make Heap
+    h.push x forEvery x in [5, 3, 8, 1]
+    expect([h.pop(), h.pop(), h.pop(), h.pop(), h.pop()]).toEqual [1, 3, 5, 8, missing]
+    mx = make Heap ((a, b) -> b - a), [5, 3, 8]
+    expect(mx.peek()).toBe 8
+    expect((make Heap).size()).toBe 0
+
+  it '2. Kth largest element: min-heap of size k; pop when size > k; root is answer; O(n log k) / O(k)', ->
+    expect(findKthLargest [3, 2, 1, 5, 6, 4], 2).toBe 5
+    expect(findKthLargest [3, 2, 3, 1, 2, 4, 5, 5, 6], 4).toBe 4
+    expect(findKthLargest [-1], 1).toBe -1
+
+  it '3. Top-k frequent elements: freq map, min-heap of [count, val] size k; O(n log k) / O(n)', ->
+    expect(topKFrequent [1, 1, 1, 2, 2, 3], 2).toEqual [1, 2]
+    expect(topKFrequent [1], 1).toEqual [1]
+    expect(topKFrequent [], 2).toEqual []
+
+  it '4. Merge k sorted arrays: heap of [value, arrayIdx, elemIdx]; pop min, push its successor; O(N log k) / O(k)', ->
+    expect(mergeK [[1, 4, 5], [1, 3, 4], [2, 6]]).toEqual [1, 1, 2, 3, 4, 4, 5, 6]
+    expect(mergeK [[], [1]]).toEqual [1]
+    expect(mergeK []).toEqual []
+
+  it '5. Find median from data stream (two heaps): maxHeap = lower half, minHeap = upper half; keep sizes within 1; O(log n) add / O(1) median', ->
+    mf = make MedianFinder
+    mf.addNum 1
+    mf.addNum 2
+    expect(mf.findMedian()).toBe 1.5
+    mf.addNum 3
+    expect(mf.findMedian()).toBe 2
+    mf.addNum -10
+    expect(mf.findMedian()).toBe 1.5
+
+  it '6. K closest points to origin: max-heap by distance, size k; O(n log k) / O(k)', ->
+    expect(kClosest [[1, 3], [-2, 2]], 1).toEqual [[-2, 2]]
+    expect(kClosest [[3, 3], [5, -1], [-2, 4]], 2).toEqual [[3, 3], [-2, 4]]
+    expect(kClosest [], 1).toEqual []
+
+  it '7. Task scheduler (greedy, math form): idle slots = (maxFreq-1)*(n+1) + countOfMax; answer = max(len, that); O(n) / O(26)', ->
+    expect(leastInterval ['A', 'A', 'A', 'B', 'B', 'B'], 2).toBe 8
+    expect(leastInterval ['A', 'A', 'A', 'B', 'B', 'B'], 0).toBe 6
+    expect(leastInterval ['A'], 5).toBe 1
+
+  it '8. Meeting rooms II (min rooms) with heap: sort by start; min-heap of end times; pop if top <= start; O(n log n) / O(n)', ->
+    expect(minMeetingRooms [[0, 30], [5, 10], [15, 20]]).toBe 2
+    expect(minMeetingRooms [[7, 10], [2, 4]]).toBe 1
+    expect(minMeetingRooms []).toBe 0
+
+  it '9. Reorganize string (no two adjacent same): max-heap by count; pop most frequent, hold back previous; O(n log 26) / O(26)', ->
+    expect(reorganizeString 'aab').toBe 'aba'
+    expect(reorganizeString 'aaab').toBe ''
+    expect(reorganizeString 'a').toBe 'a'
+
+  it '10. Ugly number II (nth with only factors 2,3,5): min-heap + seen set; pop min, push x*2, x*3, x*5; O(n log n) / O(n)', ->
+    expect(nthUglyNumber 10).toBe 12
+    expect(nthUglyNumber 1).toBe 1
+    expect(nthUglyNumber 15).toBe 24
+  return

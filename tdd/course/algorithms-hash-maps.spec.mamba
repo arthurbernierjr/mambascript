@@ -1,0 +1,205 @@
+# Course corpus: algorithms/hash-maps.js from the Super Coder prep library, in MambaScript 2.0.
+# WHAT   : trade O(n) space for O(1) lookups; turn nested loops into one pass.
+# TELL   : "count", "frequency", "seen before", "pairs that sum to", "group by",
+#          "consecutive", "subarray sum equals", "LRU", "O(n) required".
+# SAY    : hash map / hash set, frequency map, complement lookup, prefix-sum map,
+#          bucket sort by frequency, chaining, load factor, rehash, Map insertion order.
+# BIG-O  : O(1) average per op; O(n) worst case (all keys collide).
+
+# ── 1. Frequency counting idiom  —  map.set k, (map.get(k) ? 0) + 1  —  O(n) / O(k)
+freq = (iter) ->
+  m = make Map
+  m.set x, (m.get(x) ? 0) + 1 forEvery x from iter
+  m
+
+# ── 2. Two-sum  —  complement lookup; one pass  —  O(n) / O(n)
+twoSum = (nums, target) ->
+  seen = make Map
+  forEvery x, i in nums
+    return [seen.get(target - x), i] if seen.has target - x
+    seen.set x, i
+  []
+
+# ── 3. Group anagrams  —  key = count signature (26 ints joined) avoids sorting  —  O(nk) / O(nk)
+groupAnagrams = (strs) ->
+  g = make Map
+  forEvery w in strs
+    cnt = Array(26).fill(0)
+    cnt[c.charCodeAt(0) - 97] += 1 forEvery c from w
+    key = cnt.join '#'
+    g.set key, [] unless g.has key
+    g.get(key).push w
+  Array.from g.values()
+
+# ── 4. Longest consecutive sequence  —  Set; only start counting from x when x-1 absent  —  O(n) / O(n)
+longestConsecutive = (nums) ->
+  set = make Set nums
+  best = 0
+  forEvery x from set
+    keepGoing if set.has(x - 1) # not a sequence start
+    len = 1
+    len += 1 while set.has(x + len)
+    best = Math.max best, len
+  best
+
+# ── 5. Subarray sum equals k (count)  —  prefix-sum map: count[pre - k]; seed {0:1}  —  O(n) / O(n)
+subarraySum = (nums, k) ->
+  count = make Map [[0, 1]]
+  pre = 0
+  total = 0
+  forEvery x in nums
+    pre += x
+    total += count.get(pre - k) ? 0
+    count.set pre, (count.get(pre) ? 0) + 1
+  total
+
+# ── 6. Contains duplicate within distance k  —  map value -> last index  —  O(n) / O(n)
+containsNearbyDuplicate = (nums, k) ->
+  last = make Map
+  forEvery x, i in nums
+    return yes if last.has(x) and i - last.get(x) <= k
+    last.set x, i
+  no
+
+# ── 7. LRU cache via Map insertion order  —  get: delete + re-set moves to end; evict map.keys().next().value  —  O(1) / O(cap)
+# differs from JavaScript: #private fields are not supported; _cap and _m are ordinary properties by convention.
+blueprint LRUCache
+  constructor: (capacity) ->
+    @_cap = capacity
+    @_m = make Map
+  get: (key) ->
+    return -1 unless @_m.has key
+    v = @_m.get key
+    @_m.delete key # refresh recency
+    @_m.set key, v
+    v
+  put: (key, value) ->
+    @_m.delete key if @_m.has key
+    @_m.set key, value
+    @_m.delete @_m.keys().next().value if @_m.size > @_cap # oldest = first key
+    return
+
+# ── 8. First non-repeating character  —  freq pass + order pass (Map keeps insertion order)  —  O(n) / O(k)
+firstNonRepeating = (s) ->
+  f = freq s
+  forEvery [c, n] from f
+    return c if n is 1
+  nothing
+
+# ── 9. Intersection of two arrays (unique)  —  Set of a, filter b, dedupe  —  O(n+m) / O(n)
+intersection = (a, b) ->
+  sa = make Set a
+  kept = b.filter (x) -> sa.has x
+  Array.from make Set kept
+
+# ── 10. Top-k frequent elements (bucket sort variant)  —  bucket[count] = [values]; walk from high count  —  O(n) / O(n)
+topKFrequent = (nums, k) ->
+  f = freq nums
+  buckets = ([] for i in [0..nums.length])
+  buckets[c].push v forEvery [v, c] from f
+  out = []
+  forEvery c in [buckets.length - 1..0] by -1
+    bail if out.length >= k
+    out.push buckets[c]...
+  out[0...k]
+
+# ── 11. Design a HashMap (buckets + chaining)  —  hash(key) % buckets; each bucket is a list of [k,v]
+#        SAY: collision -> chaining (lists) or open addressing (linear probing);
+#             load factor = size / buckets; rehash (double buckets) when > ~0.75 keeps O(1) amortized.
+# differs from JavaScript: getters are not supported, so `get size()` becomes a method: hm.size().
+blueprint MyHashMap
+  constructor: (n = 16) ->
+    @_buckets = ([] for i in [0...n])
+    @_size = 0
+  _hash: (key) ->
+    h = 0
+    h = (h * 31 + c.charCodeAt 0) | 0 forEvery c from String key
+    Math.abs(h) % @_buckets.length
+  put: (key, value) ->
+    b = @_buckets[@_hash key]
+    e = b.find (p) -> p[0] is key
+    if e
+      e[1] = value
+    else
+      b.push [key, value]
+      @_size += 1
+    @_rehash() if @_size / @_buckets.length > 0.75
+    return
+  get: (key) -> @_buckets[@_hash key].find((p) -> p[0] is key)?[1] ? -1
+  remove: (key) ->
+    b = @_buckets[@_hash key]
+    i = b.findIndex (p) -> p[0] is key
+    if i >= 0
+      b.splice i, 1
+      @_size -= 1
+    return
+  _rehash: ->
+    old = @_buckets.flat()
+    @_buckets = ([] for i in [0...@_buckets.length * 2])
+    @_size = 0
+    @put k, v forEvery [k, v] in old
+    return
+  size: -> @_size
+
+describe 'course: algorithms/hash-maps', ->
+  it '1. Frequency counting idiom: map.set k, (map.get(k) ? 0) + 1; O(n) / O(k)', ->
+    expect(Array.from freq 'aabc').toEqual [['a', 2], ['b', 1], ['c', 1]]
+    expect(Array.from freq []).toEqual []
+
+  it '2. Two-sum: complement lookup; one pass; O(n) / O(n)', ->
+    expect(twoSum [2, 7, 11, 15], 9).toEqual [0, 1]
+    expect(twoSum [-1, -2, -3], -5).toEqual [1, 2]
+    expect(twoSum [], 1).toEqual []
+
+  it '3. Group anagrams: key = count signature (26 ints joined) avoids sorting; O(nk) / O(nk)', ->
+    expect(groupAnagrams ['eat', 'tea', 'tan', 'ate', 'nat', 'bat']).toEqual [['eat', 'tea', 'ate'], ['tan', 'nat'], ['bat']]
+    expect(groupAnagrams []).toEqual []
+
+  it '4. Longest consecutive sequence: Set; only start counting from x when x-1 absent; O(n) / O(n)', ->
+    expect(longestConsecutive [100, 4, 200, 1, 3, 2]).toBe 4
+    expect(longestConsecutive [0, 3, 7, 2, 5, 8, 4, 6, 0, 1]).toBe 9
+    expect(longestConsecutive []).toBe 0
+
+  it '5. Subarray sum equals k (count): prefix-sum map: count[pre - k]; seed {0:1}; O(n) / O(n)', ->
+    expect(subarraySum [1, 1, 1], 2).toBe 2
+    expect(subarraySum [1, 2, 3], 3).toBe 2
+    expect(subarraySum [1, -1, 0], 0).toBe 3 # negatives OK (sliding window would NOT be)
+
+  it '6. Contains duplicate within distance k: map value -> last index; O(n) / O(n)', ->
+    expect(containsNearbyDuplicate [1, 2, 3, 1], 3).toBe yes
+    expect(containsNearbyDuplicate [1, 2, 3, 1, 2, 3], 2).toBe no
+    expect(containsNearbyDuplicate [], 1).toBe no
+
+  it '7. LRU cache via Map insertion order: get: delete + re-set moves to end; evict map.keys().next().value; O(1) / O(cap)', ->
+    lru = make LRUCache 2
+    lru.put 1, 1
+    lru.put 2, 2
+    expect(lru.get 1).toBe 1
+    lru.put 3, 3 # evicts 2
+    expect(lru.get 2).toBe -1
+    expect(lru.get 3).toBe 3
+
+  it '8. First non-repeating character: freq pass + order pass (Map keeps insertion order); O(n) / O(k)', ->
+    expect(firstNonRepeating 'swiss').toBe 'w'
+    expect(firstNonRepeating 'aabb').toBe nothing
+    expect(firstNonRepeating '').toBe nothing
+
+  it '9. Intersection of two arrays (unique): Set of a, filter b, dedupe; O(n+m) / O(n)', ->
+    expect(intersection [1, 2, 2, 1], [2, 2]).toEqual [2]
+    expect(intersection [4, 9, 5], [9, 4, 9, 8, 4]).toEqual [9, 4]
+    expect(intersection [], [1]).toEqual []
+
+  it '10. Top-k frequent elements (bucket sort variant): bucket[count] = [values]; walk from high count; O(n) / O(n)', ->
+    expect(topKFrequent [1, 1, 1, 2, 2, 3], 2).toEqual [1, 2]
+    expect(topKFrequent [1], 1).toEqual [1]
+    expect(topKFrequent [], 1).toEqual []
+
+  it '11. Design a HashMap (buckets + chaining): hash(key) % buckets; each bucket is a list of [k,v]', ->
+    hm = make MyHashMap 2 # tiny so rehash actually triggers
+    hm.put i, i * i forEvery i in [0...20]
+    expect(hm.get 7).toBe 49
+    expect(hm.get 99).toBe -1
+    hm.remove 7
+    expect(hm.get 7).toBe -1
+    expect(hm.size()).toBe 19
+  return

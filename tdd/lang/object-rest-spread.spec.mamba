@@ -77,3 +77,12 @@ describe 'object rest and spread (fast parser errors)', ->
   it 'a member expression inside braces must be spread', ->
     expect(-> js "x = {a.b}", 'fast').toThrow /expected \.\.\. after a/
   return
+
+describe.each([['fast'], ['peg']]) 'spreads in awkward places (%s)', (parser) ->
+  {first} = require './_support'
+  it 'an object or array with a spread as an inline function body', ->
+    src = "f = (o) -> {o..., k: 1}\ng = (o) -> [o..., 2]\npresent [f({a: 1}), g([1])]"
+    expect(first src, parser).toEqual [{a: 1, k: 1}, [1, 2]]
+  it 'a spread of an object written in place, of a parenthesised expression, or of a value word', ->
+    expect(first "pick = (o) -> o\npresent {{a: 1, b: 2}..., {b: 3}..., (pick c: 4)..., nothing..., missing...}", parser).toEqual {a: 1, b: 3, c: 4}
+  return

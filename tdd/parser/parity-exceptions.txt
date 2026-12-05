@@ -7,3 +7,4 @@ tdd/parser/fixtures/backslash-newline.mamba   # the preprocessor deletes a backs
 tdd/errors/type-missing.mamba   # grammar.pegjs accepts `name :: )` (an empty type after ::); the fast parser rejects it
 tdd/errors/unknown-macro.mamba   # the fast parser reserves __NAME__ for macros and reports an unknown one (MS1115); the PEG grammar reads it as an identifier
 tdd/errors/tagged-backtick.mamba   # the fast parser rejects tag`…` with a hint (MS1132); the PEG grammar reads an implicit call with a JavaScript literal
+tdd/ydkjs/types-grammar.spec.mamba   # grammar.pegjs: a comment line that follows a nested block (before the dedent) is included in the previous function literal's raw text; the fast parser ends the function at the block (positions and trees agree)

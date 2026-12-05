@@ -1,0 +1,199 @@
+# Course corpus: algorithms/tries.js from the Super Coder prep library, in MambaScript 2.0.
+# WHAT   : tree keyed by characters; a path from root spells a prefix; shared prefixes share nodes.
+# TELL   : "prefix", "autocomplete", "starts with", "dictionary of words", "many lookups against a
+#          fixed word set", "wildcard match", "word search II on a grid".
+# SAY    : trie / prefix tree, TrieNode, children map, terminal flag (isEnd), insert / search / startsWith,
+#          prefix count, DFS collect, pruning (delete leaf nodes after a word is found).
+# BIG-O  : insert / search / startsWith O(L) where L = word length; space O(total chars * alphabet).
+# NOTE   : children as Map (any alphabet, iteration order), object {} (simple), or Array(26) (fastest, lowercase only).
+
+# ── 1. TrieNode / Trie  —  insert, search, startsWith, delete (recursive, prunes empty nodes)  —  O(L) each
+# differs from JavaScript: class fields (`children = new Map()`) are not supported; instance fields are set in the
+# constructor (`@x = v` in a blueprint body would be a static). #private methods become _walk by convention.
+blueprint TrieNode
+  constructor: ->
+    @children = make Map # char -> TrieNode
+    @isEnd = no
+    @count = 0 # number of words passing through (for prefix counts)
+
+blueprint Trie
+  constructor: -> @root = make TrieNode
+  insert: (word) ->
+    n = @root
+    forEvery c from word
+      n.children.set c, make TrieNode unless n.children.has c
+      n = n.children.get c
+      n.count += 1
+    n.isEnd = yes
+  _walk: (prefix) -> # node at end of prefix, or nothing
+    n = @root
+    forEvery c from prefix
+      n = n.children.get c
+      return nothing unless n
+    n
+  search: (word) -> @_walk(word)?.isEnd ? no
+  startsWith: (prefix) -> @_walk(prefix) isnt nothing
+  countPrefix: (prefix) -> @_walk(prefix)?.count ? 0
+  delete: (word) ->
+    rec = (n, i) -> # returns yes if n should be removed from its parent
+      if i is word.length
+        return no unless n.isEnd
+        n.isEnd = no
+        return n.children.size is 0
+      child = n.children.get word[i]
+      return no unless child
+      child.count -= 1
+      n.children.delete word[i] if rec child, i + 1
+      not n.isEnd and n.children.size is 0
+    rec @root, 0
+    return
+  # ── 2. Autocomplete  —  walk to prefix, DFS collect every isEnd below  —  O(prefix + size of subtree)
+  wordsWithPrefix: (prefix) ->
+    start = @_walk prefix
+    out = []
+    return out unless start
+    dfs = (n, acc) ->
+      out.push acc if n.isEnd
+      dfs child, acc + c forEvery [c, child] from n.children
+      return
+    dfs start, prefix
+    out
+
+# ── 3. Word search II idea (trie + grid DFS)  —  build trie of words; DFS grid walking trie nodes; mark cell visited; collect on isEnd
+#        PRUNE: set isEnd=no after finding (no dups); optionally delete leaf nodes to shrink the trie. O(mn * 4 * 3^(L-1)) worst.
+findWords = (board, words) ->
+  trie = make Trie
+  trie.insert w forEvery w in words
+  m = board.length
+  n = if m then board[0].length else 0
+  out = []
+  dfs = (r, c, node, acc) ->
+    return if r < 0 or c < 0 or r >= m or c >= n or board[r][c] is '#'
+    ch = board[r][c]
+    next = node.children.get ch
+    return unless next
+    if next.isEnd
+      out.push acc + ch
+      next.isEnd = no
+    board[r][c] = '#' # visited
+    dfs r + dr, c + dc, next, acc + ch forEvery [dr, dc] in [[1, 0], [-1, 0], [0, 1], [0, -1]]
+    board[r][c] = ch # un-choose
+    return
+  forEvery r in [0...m]
+    forEvery c in [0...n]
+      dfs r, c, trie.root, ''
+  out.sort()
+
+# ── 4. Longest common prefix via trie  —  walk down while exactly one child and not isEnd  —  O(total chars)
+longestCommonPrefix = (words) ->
+  return '' if words.length is 0
+  trie = make Trie
+  trie.insert w forEvery w in words
+  n = trie.root
+  out = ''
+  while n.children.size is 1 and not n.isEnd
+    [c, child] = n.children.entries().next().value
+    out += c
+    n = child
+  out
+
+# ── 5. Replace words (shortest root in dictionary)  —  walk each word; stop at first isEnd  —  O(total chars)
+replaceWords = (dict, sentence) ->
+  trie = make Trie
+  trie.insert w forEvery w in dict
+  shortestRoot = (w) ->
+    n = trie.root
+    acc = ''
+    forEvery c from w
+      n = n.children.get c
+      return w unless n
+      acc += c
+      return acc if n.isEnd
+    w
+  sentence.split(' ').map(shortestRoot).join ' '
+
+# ── 6. Add and search word with '.' wildcard  —  DFS; on '.', try every child  —  O(26^dots * L) worst
+blueprint WordDictionary
+  constructor: -> @_root = make TrieNode
+  addWord: (w) ->
+    n = @_root
+    forEvery c from w
+      n.children.set c, make TrieNode unless n.children.has c
+      n = n.children.get c
+    n.isEnd = yes
+  search: (w) ->
+    dfs = (n, i) ->
+      return n.isEnd if i is w.length
+      if w[i] is '.'
+        forEvery child from n.children.values()
+          return yes if dfs child, i + 1
+        return no
+      child = n.children.get w[i]
+      if child then dfs child, i + 1 else no
+    dfs @_root, 0
+
+# ── 8. Children representation note (say it when asked about space)
+#   Map            : any alphabet (unicode), predictable iteration, ~most memory per node.
+#   object {}      : simplest to write; fine for lowercase; watch out for inherited keys (use Object.create(null) or Map).
+#   Array(26)      : children[c.charCodeAt(0) - 97]; fastest and most compact for lowercase a-z; wastes 26 slots per node.
+blueprint ArrayTrieNode
+  constructor: ->
+    @children = Array(26).fill(nothing)
+    @isEnd = no
+
+describe 'course: algorithms/tries', ->
+  it '1. TrieNode / Trie: insert, search, startsWith, delete (recursive, prunes empty nodes); O(L) each', ->
+    t = make Trie
+    t.insert w forEvery w in ['apple', 'app', 'apt', 'bat']
+    expect(t.search 'app').toBe yes
+    expect(t.search 'ap').toBe no
+    expect(t.startsWith 'ap').toBe yes
+    expect(t.search '').toBe no
+    # ── 2. Autocomplete  —  walk to prefix, DFS collect every isEnd below  —  O(prefix + size of subtree)
+    expect(t.wordsWithPrefix 'ap').toEqual ['app', 'apple', 'apt'] # pre-order: a word is emitted before its extensions
+    expect(t.wordsWithPrefix 'z').toEqual []
+    expect(t.countPrefix 'ap').toBe 3
+    t.delete 'apple'
+    expect(t.search 'apple').toBe no
+    expect(t.search 'app').toBe yes # prefix word survives
+    expect(t.countPrefix 'ap').toBe 2
+    t.delete 'nothere' # no-op
+    expect(t.countPrefix 'b').toBe 1
+
+  it '3. Word search II idea (trie + grid DFS): build trie of words; DFS grid walking trie nodes; mark cell visited; collect on isEnd', ->
+    board = [['o', 'a', 'a', 'n'], ['e', 't', 'a', 'e'], ['i', 'h', 'k', 'r'], ['i', 'f', 'l', 'v']]
+    expect(findWords board, ['oath', 'pea', 'eat', 'rain']).toEqual ['eat', 'oath']
+    expect(findWords [['a']], ['a', 'b']).toEqual ['a']
+    expect(findWords [], ['a']).toEqual []
+
+  it '4. Longest common prefix via trie: walk down while exactly one child and not isEnd; O(total chars)', ->
+    expect(longestCommonPrefix ['flower', 'flow', 'flight']).toBe 'fl'
+    expect(longestCommonPrefix ['dog', 'racecar']).toBe ''
+    expect(longestCommonPrefix ['a']).toBe 'a'
+
+  it '5. Replace words (shortest root in dictionary): walk each word; stop at first isEnd; O(total chars)', ->
+    expect(replaceWords ['cat', 'bat', 'rat'], 'the cattle was rattled by the battery').toBe 'the cat was rat by the bat'
+    expect(replaceWords ['a', 'aa'], 'aaa aab').toBe 'a a'
+    expect(replaceWords [], 'x y').toBe 'x y'
+
+  it "6. Add and search word with '.' wildcard: DFS; on '.', try every child; O(26^dots * L) worst", ->
+    wd = make WordDictionary
+    wd.addWord w forEvery w in ['bad', 'dad', 'mad']
+    expect(wd.search 'pad').toBe no
+    expect(wd.search '.ad').toBe yes
+    expect(wd.search 'b..').toBe yes
+    expect(wd.search 'b...').toBe no
+
+  it '7. Count words with given prefix: per-node counter incremented on insert (see Trie.countPrefix); O(L)', ->
+    t2 = make Trie
+    t2.insert w forEvery w in ['pay', 'attention', 'practice', 'attend']
+    expect(t2.countPrefix 'at').toBe 2
+    expect(t2.countPrefix 'p').toBe 2
+    expect(t2.countPrefix 'zz').toBe 0
+
+  it '8. Children representation note: Map / object / Array(26)', ->
+    atn = make ArrayTrieNode
+    atn.children['c'.charCodeAt(0) - 97] = make ArrayTrieNode
+    expect(atn.children[2] areYouA ArrayTrieNode).toBeTruthy()
+    expect(atn.children[0]).toBe nothing
+  return

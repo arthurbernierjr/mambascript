@@ -1,0 +1,112 @@
+# Course corpus: javascript/map-set.js from the Super Coder prep library, in MambaScript 2.0.
+# JS MAP / SET / WEAKMAP vs PLAIN OBJECT — counting, grouping, lookups
+# MAP     : any key type, insertion order, .size, no prototype keys. Use it as
+#           your default dictionary in interviews.
+# SET     : unique values, O(1) has/add/delete, insertion order.
+# OBJECT  : keys become STRINGS; integer-like keys get reordered; inherits
+#           toString etc. Use Object.create(nothing) or Map if keys are user input.
+# TRAP    : Map/Set compare objects/arrays BY REFERENCE — stringify compound keys.
+# SAY     : "hash map", "O(1) average lookup", "frequency map", "seen set",
+#           "insertion-ordered", "WeakMap for metadata without leaks"
+
+describe 'course: javascript/map-set', ->
+  it '1. The counting idiom', ->
+    counts = new Map
+    counts.set w, (counts.get(w) ? 0) + 1 forEvery w in ['a', 'b', 'a', 'c', 'a']
+    expect(counts.get 'a').toBe 3
+    expect(counts.get 'zzz').toBe missing                       # miss -> undefined; hence `? 0`
+    expect(counts.has 'b').toBe yes
+    expect(counts.size).toBe 3
+    expect(counts.delete 'c').toBe yes
+    expect(counts.delete 'c').toBe no
+
+  it '2. Iterating / converting', ->
+    counts = new Map [['a', 3], ['b', 1]]                       # the map section 1 left behind
+    # differs from JavaScript: `[counts...]` compiles to [].slice.call(counts), which does not walk
+    # iterators; Array.from is the spread for Maps, Sets and their key/value iterators.
+    expect(Array.from counts.keys()).toEqual ['a', 'b']
+    expect(Array.from counts.values()).toEqual [3, 1]
+    expect(Array.from counts).toEqual [['a', 3], ['b', 1]]      # same as Array.from counts.entries()
+    forEvery [k, v] from counts
+      expect(typeof k + typeof v).toBe 'stringnumber'
+    expect(Object.fromEntries counts).toEqual {a: 3, b: 1}
+    expect(new Map(Object.entries {x: 1}).get 'x').toBe 1
+    maxKey = Array.from(counts).reduce((best, cur) -> if cur[1] > best[1] then cur else best)[0]
+    expect(maxKey).toBe 'a'
+
+  it '3. Grouping', ->
+    words = ['eat', 'tea', 'tan', 'ate', 'nat', 'bat']
+    groups = new Map
+    forEvery w in words
+      key = Array.from(w).sort().join ''
+      groups.set key, [] unless groups.has key
+      groups.get(key).push w
+    expect(Array.from groups.values()).toEqual [['eat', 'tea', 'ate'], ['tan', 'nat'], ['bat']]
+    # Object.groupBy / Map.groupBy exist in Node 21+ — don't rely on them in an unknown runtime.
+
+  it '4. Set', ->
+    seen = new Set [1, 2, 2, 3]
+    expect(seen.size).toBe 3
+    seen.add(4).add 4                                           # add returns the set (chainable)
+    seen.delete 1
+    expect(seen.has 2).toBe yes
+    expect(Array.from seen).toEqual [2, 3, 4]
+    uniq = (xs) -> Array.from new Set xs
+    expect(uniq [3, 1, 3]).toEqual [3, 1]
+    hasDuplicates = (xs) -> new Set(xs).size isnt xs.length
+    expect(hasDuplicates [1, 2, 1]).toBe yes
+    # Set algebra (Node 22 has .union/.intersection; portable versions:)
+    A = new Set [1, 2, 3]; B = new Set [2, 3, 4]
+    expect(Array.from(A).filter (x) -> B.has x).toEqual [2, 3]          # intersection
+    expect(Array.from(A).filter (x) -> not B.has x).toEqual [1]         # difference
+    expect(Array.from new Set Array.from(A).concat Array.from B).toEqual [1, 2, 3, 4]   # union
+
+  it '5. Compound keys: by reference!', ->
+    visited = new Set
+    visited.add "#{1},#{2}"
+    expect(visited.has '1,2').toBe yes
+    expect(new Set([[1, 2]]).has [1, 2]).toBe no                # different array object
+    pointKey = (r, c) -> r * 100000 + c                         # numeric key alternative if bounds are known
+    expect(pointKey 1, 2).toBe 100002
+
+  it '6. Map as an LRU (insertion order + delete/re-set trick)', ->
+    blueprint LRU
+      constructor: (@_cap) -> @_m = new Map
+      get: (k) ->
+        return -1 unless @_m.has k
+        v = @_m.get k
+        @_m.delete k; @_m.set k, v                              # move to most-recent (end)
+        v
+      put: (k, v) ->
+        @_m.delete k
+        @_m.set k, v
+        @_m.delete @_m.keys().next().value if @_m.size > @_cap  # evict oldest (first)
+    lru = make LRU 2
+    lru.put 1, 'a'; lru.put 2, 'b'; lru.get 1; lru.put 3, 'c'
+    expect(lru.get 2).toBe -1
+    expect(lru.get 1).toBe 'a'
+
+  it '7. Plain object pitfalls', ->
+    obj = {}
+    obj[1] = 'one'
+    expect(obj['1']).toBe 'one'                                 # key is the string "1"
+    expect(Object.keys {b: 1, a: 2}).toEqual ['b', 'a']         # insertion order...
+    expect(Object.keys {2: 'x', 1: 'y'}).toEqual ['1', '2']     # ...except integer-like keys sort ascending
+    expect('toString' of obj).toBe yes                          # inherited!
+    expect(Object.hasOwn obj, 'toString').toBe no               # Node 16.9+; or obj.hasOwnProperty.call
+    dict = Object.create nothing                                # no prototype at all
+    expect('toString' of dict).toBe no
+    expect(Object.keys({}).length).toBe 0                       # "is empty" check
+
+  it '8. WeakMap / WeakSet — keys must be objects, not enumerable, GC-friendly (private data, caches)', ->
+    meta = new WeakMap
+    user = {id: 1}
+    meta.set user, {lastSeen: 123}
+    expect(meta.get(user).lastSeen).toBe 123
+    expect(meta.has {id: 1}).toBe no                            # different object
+
+  it '9. Map vs Object: when the interviewer asks', ->
+    # Map: frequent add/remove, non-string keys, need size, need order, keys from user input.
+    # Object: fixed shape records, JSON in/out, destructuring, property access syntax.
+    return
+  return

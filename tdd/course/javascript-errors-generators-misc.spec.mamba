@@ -1,0 +1,184 @@
+# Course corpus: javascript/errors-generators-misc.js from the Super Coder prep library, in MambaScript 2.0.
+# JS ERRORS, GENERATORS/ITERATORS, SYMBOLS, DATES, MODULES — the leftovers
+# ERRORS  : panic make Error msg, {cause}; custom blueprints inheritsFrom Error;
+#           attempt / onFail e / regardless; onFail name optional; areYouA checks
+#           Built-ins: Error TypeError RangeError SyntaxError ReferenceError AggregateError
+# ITER    : [Symbol.iterator]() returns { next() -> { value, done } }; generators
+#           (a function that yields) build them for you; Array.from / forEvery … from consume them
+# SAY     : "fail fast", "error boundary", "rethrow with cause", "lazy evaluation",
+#           "iterator protocol", "generator yields", "well-known symbols"
+
+blueprint ValidationError inheritsFrom Error
+  constructor: (@field, message, options) ->
+    super message, options
+    # differs from JavaScript: the compiled super call is Error.call(this, …), which sets nothing on
+    # the new object, so message, cause and stack are set by hand.
+    @message = message
+    @cause = options.cause if options?
+    Error.captureStackTrace this, ValidationError
+    @name = 'ValidationError'                                   # otherwise name is 'Error'
+
+blueprint NotFoundError inheritsFrom Error
+  name: 'NotFoundError'
+  status: 404
+
+describe 'course: javascript/errors-generators-misc', ->
+  it '1. Custom errors', ->
+    parseAge = (s) ->
+      n = Number s
+      panic make ValidationError 'age', "bad age: #{s}" if not Number.isInteger(n) or n < 0
+      n
+    expect(parseAge '42').toBe 42
+    expect(-> parseAge 'x').toThrow ValidationError
+    attempt
+      parseAge '-1'
+    onFail e
+      expect(e).toMatchObject {name: 'ValidationError', field: 'age'}   # match by properties
+    attempt
+      parseAge 'x'
+    onFail e
+      expect(e areYouA ValidationError and e areYouA Error).toBe yes
+      expect(e.message).toBe 'bad age: x'
+      expect(typeof e.stack).toBe 'string'
+    attempt
+      attempt
+        JSON.parse '{'
+      onFail e
+        panic make Error 'config load failed', {cause: e}
+    onFail e
+      expect(e.cause areYouA SyntaxError).toBe yes              # wrap and keep the original
+    expect((make NotFoundError 'nope').status).toBe 404
+
+  it '2. attempt / onFail / regardless semantics', ->
+    sideEffect = ''
+    f = ->
+      attempt
+        return 'try'
+      regardless
+        sideEffect = 'finally ran'                              # regardless runs even after return
+      return
+    expect(f()).toBe 'try'
+    expect(sideEffect).toBe 'finally ran'
+    g = ->
+      attempt
+        panic 'x'
+      onFail                                                    # onFail without a name
+        return 'caught'
+    expect(g()).toBe 'caught'
+    h = ->
+      attempt
+        return 1
+      regardless
+        return 2                                                # regardless's return WINS (don't do this)
+    expect(h()).toBe 2
+    expect(-> nothing.x).toThrow TypeError
+    expect(-> undefinedFn()).toThrow ReferenceError
+    expect(-> new Array -1).toThrow RangeError
+    expect(-> JSON.parse 'nope').toThrow SyntaxError
+    # differs from JavaScript: `panic 'string'` wraps the string in an Error (throw new Error('string')),
+    # so a bare string is never thrown; panic a non-string value to throw it as is.
+    expect(-> panic 'string').toThrow /string/
+    # Result-style alternative:  [err, val] = waitForIt to promise  —  or return {ok, value, error}
+
+  it '3. Iterator protocol by hand', ->
+    countdown = {
+      from: 3
+      [Symbol.iterator]: ->
+        n = @from
+        next: -> if n > 0 then {value: n--, done: no} else {value: missing, done: yes}
+    }
+    # differs from JavaScript: `[countdown...]`, `[a, b] = countdown` and `f countdown...` index the
+    # value like an array instead of walking its iterator; Array.from runs the protocol.
+    expect(Array.from countdown).toEqual [3, 2, 1]
+    [c1, c2] = Array.from countdown
+    expect([c1, c2]).toEqual [3, 2]
+    expect(Math.max Array.from(countdown)...).toBe 3
+
+  it '4. Generators', ->
+    idGen = (start = 1) ->
+      id = start
+      loop
+        yield id++
+    ids = idGen()
+    expect([ids.next().value, ids.next().value]).toEqual [1, 2]
+    range = (lo, hi, step = 1) ->
+      i = lo
+      while i < hi
+        yield i
+        i += step
+      return
+    expect(Array.from range 0, 10, 3).toEqual [0, 3, 6, 9]
+    take = (n, it) ->
+      forEvery x from it
+        return if n-- <= 0
+        yield x
+      return
+    expect(Array.from take 3, idGen 10).toEqual [10, 11, 12]  # lazy: infinite source, finite consumption
+    flatten = (xs) ->
+      forEvery x from xs
+        if Array.isArray x then yield from flatten x else yield x   # yield from delegates
+      return
+    expect(Array.from flatten [1, [2, [3, [4]]]]).toEqual [1, 2, 3, 4]
+    twoWay = ->
+      got = yield 'first'
+      yield "got #{got}"
+    tw = twoWay()
+    tw.next()
+    expect(tw.next('hello').value).toBe 'got hello'           # next(arg) sends a value INTO the generator
+    inorder = (node) ->
+      return unless node
+      yield from inorder node.l
+      yield node.v
+      yield from inorder node.r
+    expect(Array.from inorder {v: 2, l: {v: 1}, r: {v: 3}}).toEqual [1, 2, 3]
+    expect(typeof idGen().return).toBe 'function'             # .return() / .throw() for cleanup & injection
+
+  it '5. Symbols', ->
+    id = Symbol 'id'
+    o = {[id]: 1, visible: 2}
+    expect(Object.keys o).toEqual ['visible']                   # symbol keys are not enumerated
+    expect(o[id]).toBe 1
+    expect(Symbol('a') is Symbol 'a').toBe no
+    expect(Symbol.for('a') is Symbol.for 'a').toBe yes         # global registry
+    expect(JSON.stringify o).toBe '{"visible":2}'
+    blueprint Temp
+      constructor: (@c) ->
+      @::[Symbol.toPrimitive] = (hint) -> if hint is 'string' then "#{@c}°C" else @c
+    # differs from JavaScript: "#{x}" compiles to '' + x, which asks toPrimitive with hint 'default'
+    # (a template literal asks for 'string'); String(x) asks for 'string'.
+    expect("#{make Temp 21}").toBe '21'
+    expect(String make Temp 21).toBe '21°C'
+    expect((make Temp 21) + 1).toBe 22
+    expect(Object::toString.call {[Symbol.toStringTag]: 'Thing'}).toBe '[object Thing]'
+
+  it '6. Dates — enough for an ICA task that hands you timestamps', ->
+    d = new Date Date.UTC 2024, 0, 31, 12, 0, 0                  # months are 0-based!
+    expect(d.toISOString()).toBe '2024-01-31T12:00:00.000Z'
+    expect(d.getTime()).toBe 1706702400000                      # ms since epoch
+    expect(new Date('2024-01-31T12:00:00Z').getTime()).toBe d.getTime()
+    expect(new Date(0).toISOString()).toBe '1970-01-01T00:00:00.000Z'
+    expect(Math.floor((new Date('2024-03-01') - new Date('2024-02-01')) / 86_400_000)).toBe 29   # leap year
+    expect(d.getUTCDay()).toBe 3                                # Wednesday (0 = Sunday)
+    addDays = (date, n) -> new Date date.getTime() + n * 86_400_000
+    expect(addDays(d, 1).toISOString()[0...10]).toBe '2024-02-01'
+    expect(Number.isNaN new Date('garbage').getTime()).toBe yes   # "Invalid Date"
+    expect(typeof Date.now()).toBe 'number'
+    # In ICA-style tasks timestamps are usually plain ints passed in. Never call Date.now() inside the logic.
+
+  it '7. Modules — CommonJS vs ESM one-liners', ->
+    # CJS: x = require './x';  module.exports = {a};  exports.b = ...;  __dirname available
+    # ESM: import x from './x.js';  export const a = 1;  export default ...;  import.meta.url
+    # MambaScript: `grab x from './x'` / `share a = 1`; `mamba -c --esm` (or "type": "module") picks the ESM output.
+    # Node picks ESM if "type": "module" in package.json or .mjs extension. CodeSignal uses a plain script — no imports needed.
+    return
+
+  it '8. Numeric separators / optional onFail / labeled bail (rare but legal)', ->
+    expect(1_000_000).toBe 1000000
+    outer: forEvery i in [0...3]
+      forEvery j in [0...3]
+        keepGoing outer if j is 1
+        bail outer if i is 2
+    expect(typeof structuredClone).toBe 'function'              # Node 17+
+    expect(typeof globalThis.fetch).toBe 'function'             # Node 18+
+    expect(typeof queueMicrotask).toBe 'function'
+  return

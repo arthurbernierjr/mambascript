@@ -1,0 +1,140 @@
+# Course corpus: algorithms/sliding-window.js from the Super Coder prep library, in MambaScript 2.0.
+# WHAT   : maintain a contiguous [l, r] range and its running state; move r forward, l forward only.
+# TELL   : "contiguous subarray / substring", "longest / shortest / count ... with at most k",
+#          "window of size k", "anagram / permutation in string", "minimum window".
+# SAY    : fixed-size window, variable-size window, expand right / shrink left, window invariant,
+#          frequency map, "need / have" counters, monotonic deque (for window max/min).
+# BIG-O  : O(n) time (each index enters and leaves once); O(k) or O(alphabet) space.
+# NOTE   : requires non-negative / monotone state. Negatives in "subarray sum = k" -> use prefix-sum map.
+#
+# TEMPLATE A: fixed window of size k
+#   forEvery r in [0...n]
+#     add nums[r] to state
+#     if r >= k: remove nums[r-k] from state          # window is now exactly [r-k+1, r]
+#     if r >= k-1: best = f(best, state)
+#
+# TEMPLATE B: variable window (longest valid)
+#   l = 0
+#   forEvery r in [0...n]
+#     add s[r] to state
+#     while state is INVALID: remove s[l]; l++         # shrink until valid again
+#     best = max(best, r - l + 1)                      # window [l, r] is valid
+#
+# TEMPLATE C: variable window (shortest valid)
+#   forEvery r: add s[r]
+#     while state is VALID: best = min(best, r-l+1); remove s[l]; l++   # record BEFORE shrinking
+
+describe 'course: algorithms/sliding-window', ->
+  it '1. Max sum subarray of size k (fixed): add right, drop left; O(n) / O(1)', ->
+    maxSumK = (nums, k) ->
+      return 0 if nums.length < k
+      sum = 0
+      best = -Infinity
+      forEvery r in [0...nums.length]
+        sum += nums[r]
+        sum -= nums[r - k] if r >= k
+        best = Math.max best, sum if r >= k - 1
+      best
+    expect(maxSumK [2, 1, 5, 1, 3, 2], 3).toBe 9
+    expect(maxSumK [-1, -2, -3], 2).toBe -3
+    expect(maxSumK [1], 2).toBe 0
+
+  it '2. Longest substring without repeating chars (variable, longest): Set or last-index map; shrink while dup; O(n) / O(k)', ->
+    lengthOfLongestSubstring = (s) ->
+      seen = new Set
+      l = 0
+      best = 0
+      forEvery r in [0...s.length]
+        seen.delete s[l++] while seen.has s[r]
+        seen.add s[r]
+        best = Math.max best, r - l + 1
+      best
+    expect(lengthOfLongestSubstring 'abcabcbb').toBe 3
+    expect(lengthOfLongestSubstring 'bbbb').toBe 1
+    expect(lengthOfLongestSubstring '').toBe 0
+
+  it '3. Longest substring with at most k distinct: freq map; shrink while map.size > k; O(n) / O(k)', ->
+    longestKDistinct = (s, k) ->
+      f = new Map
+      l = 0
+      best = 0
+      forEvery r in [0...s.length]
+        f.set s[r], (f.get(s[r]) ? 0) + 1
+        while f.size > k
+          f.set s[l], f.get(s[l]) - 1
+          f.delete s[l] if f.get(s[l]) is 0
+          l++
+        best = Math.max best, r - l + 1
+      best
+    expect(longestKDistinct 'eceba', 2).toBe 3
+    expect(longestKDistinct 'aa', 1).toBe 2
+    expect(longestKDistinct 'abc', 0).toBe 0
+
+  it '4. Minimum window substring (variable, shortest): need map + "formed" count; shrink while formed is required; O(n+m) / O(k)', ->
+    minWindow = (s, t) ->
+      need = new Map
+      need.set c, (need.get(c) ? 0) + 1 forEvery c in t
+      have = 0
+      l = 0
+      best = [0, Infinity]
+      win = new Map
+      forEvery c, r in s
+        win.set c, (win.get(c) ? 0) + 1
+        have++ if need.has(c) and win.get(c) is need.get(c)
+        while have is need.size
+          best = [l, r] if r - l < best[1] - best[0]
+          d = s[l++]
+          win.set d, win.get(d) - 1
+          have-- if need.has(d) and win.get(d) < need.get(d)
+      if best[1] is Infinity then '' else s[best[0]..best[1]]
+    expect(minWindow 'ADOBECODEBANC', 'ABC').toBe 'BANC'
+    expect(minWindow 'a', 'a').toBe 'a'
+    expect(minWindow 'a', 'aa').toBe ''
+
+  it '5. Find all anagrams / permutation in string (fixed window = |p|): 26-count arrays; compare per step; O(n * 26) / O(1)', ->
+    findAnagrams = (s, p) ->
+      out = []
+      need = (new Array 26).fill 0
+      win = (new Array 26).fill 0
+      ix = (c) -> c.charCodeAt(0) - 97
+      need[ix c]++ forEvery c in p
+      forEvery r in [0...s.length]
+        win[ix s[r]]++
+        win[ix s[r - p.length]]-- if r >= p.length
+        out.push r - p.length + 1 if r >= p.length - 1 and win.every (v, i) -> v is need[i]
+      out
+    checkInclusion = (p, s) -> findAnagrams(s, p).length > 0 # "permutation in string"
+    expect(findAnagrams 'cbaebabacd', 'abc').toEqual [0, 6]
+    expect(findAnagrams 'abab', 'ab').toEqual [0, 1, 2]
+    expect(checkInclusion 'ab', 'eidboaoo').toBe no
+
+  it '6. Max consecutive ones III (flip at most k zeros): count zeros in window; shrink while zeros > k; O(n) / O(1)', ->
+    longestOnes = (nums, k) ->
+      l = 0
+      zeros = 0
+      best = 0
+      forEvery r in [0...nums.length]
+        zeros++ if nums[r] is 0
+        while zeros > k
+          zeros-- if nums[l++] is 0
+        best = Math.max best, r - l + 1
+      best
+    expect(longestOnes [1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 0], 2).toBe 6
+    expect(longestOnes [0, 0, 0], 0).toBe 0
+    expect(longestOnes [1, 1], 5).toBe 2
+
+  it '7. Sliding window maximum (monotonic deque): deque of indices, values decreasing; front = max; pop front when out of window; O(n) / O(k)', ->
+    maxSlidingWindow = (nums, k) ->
+      dq = [] # indices; nums[dq] strictly decreasing front->back
+      head = 0 # head index instead of shift() to keep O(1)
+      out = []
+      forEvery r in [0...nums.length]
+        dq.pop() while dq.length > head and nums[dq[dq.length - 1]] <= nums[r] # drop smaller tail
+        dq.push r
+        head++ if dq[head] <= r - k # front fell out of the window
+        out.push nums[dq[head]] if r >= k - 1
+      out
+    expect(maxSlidingWindow [1, 3, -1, -3, 5, 3, 6, 7], 3).toEqual [3, 3, 5, 5, 6, 7]
+    expect(maxSlidingWindow [1], 1).toEqual [1]
+    expect(maxSlidingWindow [4, 4, 4], 2).toEqual [4, 4]
+  return

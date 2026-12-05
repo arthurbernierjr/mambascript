@@ -1,0 +1,65 @@
+# Smooth MambaScript, the book, as a test suite: every chapter in book/src is
+# a program. Each one is run in a child process (cwd = repo root, colours
+# off, clock on UTC, nobody at the keyboard) and must exit 0 and print
+# exactly book/expected/<chapter>.txt, with the fast parser and again with
+# the fallback PEG parser.
+#
+# To refresh an expected file after a deliberate change to a chapter:
+#   TZ=UTC NODE_DISABLE_COLORS=1 node bin/mamba book/src/<chapter>.mamba </dev/null > book/expected/<chapter>.txt
+# and read the new output against what the chapter's prose says it prints.
+{spawnSync} = require 'child_process'
+fs = require 'fs'
+path = require 'path'
+
+root = path.resolve __dirname, '..', '..'
+srcDir = path.join root, 'book', 'src'
+expectedDir = path.join root, 'book', 'expected'
+mamba = path.join root, 'bin', 'mamba'
+
+chapters = (name.replace /\.mamba$/, '' for name in fs.readdirSync(srcDir).sort() when /\.mamba$/.test name)
+
+# Chapters whose output cannot be pinned down, with the reason. The prelude
+# seeds Math.random, answers prompts itself and keeps servers from starting,
+# so at present there are none.
+skip = []
+
+parsers = [
+  {name: 'fast', args: [], env: {}}
+  {name: 'peg', args: ['--parser', 'peg'], env: {MAMBA_PARSER: 'peg'}}
+]
+
+runChapter = (chapter, parser) ->
+  spawnSync process.execPath, [mamba, parser.args..., path.join('book', 'src', "#{chapter}.mamba")], {
+    cwd: root
+    encoding: 'utf8'
+    input: ''
+    env: {process.env..., NODE_DISABLE_COLORS: '1', TZ: 'UTC', parser.env...}
+    maxBuffer: 64 * 1024 * 1024
+  }
+
+expectedOutput = (chapter) ->
+  fs.readFileSync path.join(expectedDir, "#{chapter}.txt"), 'utf8'
+
+# A chapter compiles the prelude and may loop a few million times.
+jest.setTimeout 60000
+
+describe 'Smooth MambaScript', ->
+  it 'has an expected output file for every chapter', ->
+    absent = (chapter for chapter in chapters when not fs.existsSync path.join(expectedDir, "#{chapter}.txt"))
+    expect(absent).toEqual []
+
+  forEvery parser in parsers
+    do (parser) ->
+      describe "chapters, #{parser.name} parser", ->
+        forEvery chapter in chapters
+          do (chapter) ->
+            if chapter in skip
+              it.skip "#{chapter} prints book/expected/#{chapter}.txt", -> return
+              return
+            it "#{chapter} prints book/expected/#{chapter}.txt", ->
+              r = runChapter chapter, parser
+              expect(r.stderr).toBe ''
+              expect(r.status).toBe 0
+              expect(r.stdout).toBe expectedOutput chapter
+        return
+  return

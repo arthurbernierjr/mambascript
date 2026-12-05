@@ -1,0 +1,64 @@
+--- Attach function ---
+The rabbit says 'Well, now you're asking me.'
+--- Object programming ---
+The white rabbit says 'Oh my ears and whiskers, how late it's getting!'
+The fat rabbit says 'I could sure use a carrot right now.'
+The fat rabbit says 'Yum.'
+The fat rabbit says 'Burp.'
+--- Blueprint concept ---
+The white rabbit says 'Hurry!'
+The fat rabbit says 'Tasty!'
+--- Make constructor ---
+The killer rabbit says 'GRAAAAAAAAAH!'
+Rabbit { adjective: 'killer' }
+Rabbit
+Object
+--- inheritsFrom keyword ---
+The jumbo rabbit says 'Carry me, I weigh 1.2 stones'
+The tiny rabbit says 'He ain't heavy, he is my brother'
+--- Inheritance pitfalls ---
+Books balance: true.
+--- Violation of substitution property ---
+Books balance: false.
+--- Limited account blueprint ---
+Start balance 50
+You maxed out!
+After batch balance 5
+--- Fragile base blueprint ---
+Starting with 50
+After batch balance -5
+--- Prototypes ---
+Object
+[object Object]
+{ speak: [Function (anonymous)] }
+Rabbit
+The undefined rabbit says 'I am generic'
+The undefined rabbit says 'I am not initialized'
+true
+--- Shared properties ---
+small
+long, sharp, and bloody
+small
+The killer rabbit dances a jig.
+The hazel rabbit says 'Good Frith!'
+--- Exposed properties ---
+Yes, there is a cat called 'constructor'.
+[ 'x', 'y', 'allProperties' ]
+[ 'Fat Igor', 'Fireball' ]
+--- Function forEachOf ---
+The head of a lion.
+The body of a goat.
+The tail of a snake.
+--- Object methods ---
+Property name = Mordecai
+Property hasOwnProperty = Uh-oh
+Property name = Mordecai
+Property hasOwnProperty = Uh-oh
+true
+false
+false
+--- Dictionary ---
+true
+Grover is blue
+Elmo is orange
+Bert is yellow

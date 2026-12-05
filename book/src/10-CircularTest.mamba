@@ -1,0 +1,17 @@
+# Using the module
+# ================
+# `grab` fetches what 10-Circular shares, and nothing more.
+grab cp from './10-Circular'
+
+circ = make cp.CircularPosition 0.01
+forEvery i in [0...6]
+  present "#{i}: #{circ.nextPoint()}"
+
+attempt
+  present "Instantiating a new Point:"
+  p = make cp.Point 0, 0
+  present "Created a Point"
+onFail e then present e.message
+
+present "CircularPosition namespace:"
+present cp

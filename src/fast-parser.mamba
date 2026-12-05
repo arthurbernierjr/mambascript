@@ -314,7 +314,7 @@ class Parser
       # `/abc/gq`, `12abc`: letters glued to the token before them
       pk = @kindAt t - 1
       if pk is T.REGEX
-        @fail "'#{@text t}' is not a regular expression flag", t, {code: 'MS1017', why: 'The flags after a regular expression are chosen from g, i, m, s, u and y.', fix: "remove '#{@text t}', or put a space before it if it is code."}
+        @fail "'#{@text t}' is not a regular expression flag", t, {code: 'MS1017', why: 'The flags after a regular expression are chosen from g, i, m, s, u, y, d and v.', fix: "remove '#{@text t}', or put a space before it if it is code."}
       if pk is T.NUMBER_INT or pk is T.NUMBER_FLOAT or pk is T.NUMBER_BIGINT
         @fail "'#{@text t - 1}#{@text t}' is not a valid number", t - 1, {code: 'MS1002', endColumn: @cols[t] + (@ends[t] - @starts[t]), why: 'A number is digits with an optional decimal point or exponent (1.5e3), or 0x, 0b, 0o followed by digits of that base.', fix: 'fix the digits, or put a space between the number and the word after it.'}
     if k is T.COLON and t > 0 and @kindAt(t - 1) is T.RBRACKET
@@ -1561,6 +1561,15 @@ class Parser
       return m
     if @at T.ELLIPSIS
       @fail 'write the spread as name... (the dots go after the expression)', null, {code: 'MS1128', why: 'MambaScript spreads with trailing dots, like f args... and [first, rest...]; JavaScript puts them in front.', fix: 'move the dots after the expression: {options..., debug: yes}.'}
+    valueWord = @kindAt(@i) in [T.TRUE, T.FALSE, T.NULL, T.UNDEFINED, T.THIS] and @kindAt(@i + 1) is T.ELLIPSIS
+    if @at(T.LBRACE) or @at(T.LPAREN) or valueWord
+      # `{{a: 1}..., b: 2}`, `{(f x)..., b: 2}`, `{nothing..., b: 2}`: a spread of a value written in place
+      v = @parsePrimary no
+      v = @parseChain v, t, yes, no
+      unless @at(T.ELLIPSIS) and not @spaceBefore(@i)
+        @fail "expected ... after the object to spread it, found #{@describe @i}", null, {code: 'MS1113', why: 'Inside braces an object or a parenthesised expression can only appear as a spread (expr...); a key is a plain name, string or number.', fix: 'write {source..., key: value}, or give the value a key.'}
+      @next()
+      return @rp new CS.Spread(v), t
     if @isObjectKeyStart t
       return @parseImplicitObjectMember()
     if @at(T.AT) and isWordKind(@kindAt @i + 1) and not @spaceBefore(@i + 1)

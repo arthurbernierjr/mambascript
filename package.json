@@ -4,7 +4,7 @@
   "version": "2.0.0",
   "homepage": "https://github.com/arthurbernierjr/mambascript",
   "bugs": "https://github.com/arthurbernierjr/mambascript/issues",
-  "description": "MambaScript: typed, sentence-like JavaScript. Zero runtime dependencies.",
+  "description": "MambaScript: JavaScript that reads like a sentence. blueprint, forEvery, waitForIt, attempt/onFail, grab/share; a gradual type system that warns; zero runtime dependencies. Built from the CoffeeScript Redux lineage for people who struggle with syntax before they struggle with ideas.",
   "keywords": [
     "mambascript",
     "coffeescript",

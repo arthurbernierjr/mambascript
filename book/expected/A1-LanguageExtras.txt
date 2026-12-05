@@ -1,0 +1,46 @@
+--- consider statement ---
+When it is sunny
+Dress lightly.
+Go outside.
+When it is cloudy
+Go outside.
+When it is tornado
+Seek shelter
+When it is hailstorm
+Unknown weather type: hailstorm
+--- keepGoing statement ---
+21 is divisible by three.
+24 is divisible by three.
+27 is divisible by three.
+--- Pattern matching ---
+x is 3 and y is 4
+{ firstName: 'Alan', lastName: 'Turing' }
+Distinguished Alan of the Turing family.
+--- Unicode identifiers ---
+4 * π * r * r when r = 1
+12.566370614359172
+--- When filter ---
+[ 0, 2, 4, 6 ]
+[ 'For Madmen only', 'Price of Admittance: Your Mind.' ]
+Price of Admittance: Your Mind.
+--- Destructuring assignment ---
+because I say so the reason is 
+6, 1,3,4,5 and 2
+3 and 2
+--- Bound function ---
+I am a widget
+I am a container
+I am a widget
+--- Do statement ---
+Say: 'Yes!'
+Yes!
+Yes!
+Yes!
+NoNoNo
+120
+With do: 1
+With do: 2
+With do: 3
+Without: 3
+Without: 3
+Without: 3

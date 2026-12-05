@@ -1,0 +1,681 @@
+# Topics after "You Don't Know JS" by Kyle Simpson (https://github.com/getify/You-Dont-Know-JS), used under its CC BY-NC-ND 4.0 licence as a topic list only; all code and text here are original.
+# Book: Async & Performance (1st edition). The `it` bodies use waitForIt, so each compiles to an async
+# function that jest awaits.
+
+# a promise for `value` that settles after `ms` milliseconds (the "later" of every example)
+later = (value, ms = 1) -> make Promise (resolve) -> setTimeout (-> resolve value), ms
+
+# a promise that rejects with an Error after `ms` milliseconds
+failLater = (message, ms = 1) -> make Promise (_, reject) -> setTimeout (-> reject make Error message), ms
+
+# one full turn of the event loop: every microtask and every timer due now has run when this settles
+turn = -> make Promise (resolve) -> setTimeout resolve, 0
+
+describe 'ydkjs: Async & Performance', ->
+
+  # Chapter 1: Asynchrony: Now & Later — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/async%20%26%20performance/ch1.md
+  describe 'ch1 asynchrony now and later', ->
+    it 'now and later: the program does not wait for a timer; the lines after it run first', ->
+      log = []
+      setTimeout (-> log.push 'later'), 0
+      log.push 'now'
+      expect(log).toEqual ['now']
+      waitForIt turn()
+      expect(log).toEqual ['now', 'later']
+
+    it 'run to completion: a callback that is busy delays every other callback until it finishes', ->
+      log = []
+      setTimeout (->
+        log.push 'first starts'
+        i = 0
+        while i < 100000
+          i += 1
+        log.push 'first ends'
+      ), 0
+      setTimeout (-> log.push 'second'), 0
+      waitForIt later nothing, 10
+      expect(log).toEqual ['first starts', 'first ends', 'second']
+
+    it 'jobs before timers: promise callbacks (microtasks) run before any setTimeout callback', ->
+      log = []
+      setTimeout (-> log.push 'timer'), 0
+      Promise.resolve().then -> log.push 'microtask'
+      log.push 'sync'
+      waitForIt turn()
+      expect(log).toEqual ['sync', 'microtask', 'timer']
+
+    it 'a then on an already settled promise still runs later, never synchronously', ->
+      log = []
+      settled = Promise.resolve 'value'
+      settled.then (v) -> log.push v
+      log.push 'after then was attached'
+      expect(log).toEqual ['after then was attached']
+      waitForIt settled
+      expect(log).toEqual ['after then was attached', 'value']
+
+    it 'timers with the same delay keep their order; a shorter delay runs first', ->
+      log = []
+      setTimeout (-> log.push 'a'), 5
+      setTimeout (-> log.push 'b'), 5
+      setTimeout (-> log.push 'c'), 0
+      waitForIt later nothing, 20
+      expect(log).toEqual ['c', 'a', 'b']
+
+    it 'concurrency: two chains of steps interleave one step at a time', ->
+      log = []
+      step = (name, n) ->
+        return if n > 3
+        log.push "#{name}#{n}"
+        setTimeout (-> step name, n + 1), 0
+      step 'A', 1
+      step 'B', 1
+      waitForIt later nothing, 30
+      expect(log).toEqual ['A1', 'B1', 'A2', 'B2', 'A3', 'B3']
+
+    it 'a race on shared state: the last writer wins, whichever response was requested first', ->
+      state = {answer: nothing}
+      fast = later('fast', 1).then (v) -> state.answer = v
+      slow = later('slow', 8).then (v) -> state.answer = v
+      waitForAll [slow, fast]
+      expect(state.answer).toBe 'slow'
+
+    it 'a gate: combine two results only when both have arrived', ->
+      [left, right] = waitForAll [later('L', 6), later('R', 1)]
+      expect(left + right).toBe 'LR'
+      # the hand-made gate the promise helper replaces
+      parts = {}
+      combined = make Promise (resolve) ->
+        arrive = (key, v) ->
+          parts[key] = v
+          resolve parts.a + parts.b if parts.a? and parts.b?
+        setTimeout (-> arrive 'b', 2), 3
+        setTimeout (-> arrive 'a', 1), 1
+      expect(waitForIt combined).toBe 3
+
+    it 'program-wide ordering: synchronous code, then microtasks in order, then timers in order', ->
+      log = []
+      log.push 'start'
+      setTimeout (-> log.push 'timer 1'), 0
+      Promise.resolve().then(-> log.push 'micro 1').then(-> log.push 'micro 1b')
+      Promise.resolve().then -> log.push 'micro 2'
+      setTimeout (-> log.push 'timer 2'), 0
+      asyncPart = ->
+        log.push 'async body'
+        waitForIt nothing
+        log.push 'after await'
+      asyncPart()
+      log.push 'end of sync'
+      waitForIt later nothing, 5
+      expect(log).toEqual ['start', 'async body', 'end of sync', 'micro 1', 'micro 2', 'after await', 'micro 1b', 'timer 1', 'timer 2']
+    return
+
+  # Chapter 2: Callbacks — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/async%20%26%20performance/ch2.md
+  describe 'ch2 callbacks', ->
+    # the callback-style "later": hands the value to a continuation after a timer
+    laterCb = (value, cb) -> setTimeout (-> cb value), 1
+
+    it 'a continuation: the rest of the program is handed over as a function', ->
+      result = waitForIt make Promise (resolve) ->
+        laterCb 'done', (v) -> resolve v + '!'
+      expect(result).toBe 'done!'
+
+    it 'nested callbacks read out of order on the page but run in sequence', ->
+      log = []
+      waitForIt make Promise (resolve) ->
+        laterCb 1, (a) ->
+          log.push a
+          laterCb 2, (b) ->
+            log.push b
+            laterCb 3, (c) ->
+              log.push c
+              resolve()
+      expect(log).toEqual [1, 2, 3]
+
+    it 'inversion of control: the callee may call back too often, so a guard allows one call', ->
+      chattyApi = (cb) ->
+        setTimeout (-> cb 'first'), 1
+        setTimeout (-> cb 'again'), 2
+      calls = []
+      once = (fn) ->
+        used = no
+        (args...) ->
+          return if used
+          used = yes
+          fn args...
+      chattyApi once (v) -> calls.push v
+      waitForIt later nothing, 10
+      expect(calls).toEqual ['first']
+
+    it 'trust issue: an API that sometimes calls back synchronously (Zalgo) breaks assumptions; always defer', ->
+      cache = {}
+      unreliable = (key, cb) ->
+        if cache[key]? then cb cache[key] otherwise setTimeout (-> cache[key] = key.length; cb cache[key]), 1
+      reliable = (key, cb) ->
+        if cache[key]? then setTimeout (-> cb cache[key]), 0 otherwise unreliable key, cb
+      cache.warm = 4
+      log = []
+      unreliable 'warm', (v) -> log.push 'unreliable callback'
+      log.push 'after unreliable'
+      reliable 'warm', (v) -> log.push 'reliable callback'
+      log.push 'after reliable'
+      waitForIt turn()
+      expect(log).toEqual ['unreliable callback', 'after unreliable', 'after reliable', 'reliable callback']
+
+    it 'error-first callbacks: the first argument is the error or nothing', ->
+      divide = (a, b, cb) ->
+        setTimeout (->
+          if b is 0 then cb make Error 'division by zero' otherwise cb nothing, a / b
+        ), 1
+      good = waitForIt make Promise (resolve) -> divide 6, 3, (err, v) -> resolve [err, v]
+      bad = waitForIt make Promise (resolve) -> divide 6, 0, (err, v) -> resolve [err?.message, v]
+      expect(good).toEqual [nothing, 2]
+      expect(bad).toEqual ['division by zero', missing]
+
+    it 'split callbacks: one for success and one for failure', ->
+      fetchNumber = (n, onSuccess, onFailure) ->
+        setTimeout (-> if n < 0 then onFailure 'negative' otherwise onSuccess n * 2), 1
+      ok = waitForIt make Promise (resolve) -> fetchNumber 4, resolve, resolve
+      ko = waitForIt make Promise (resolve) -> fetchNumber -1, resolve, resolve
+      expect([ok, ko]).toEqual [8, 'negative']
+
+    it 'a callback that never comes: a timeout guard reports the silence', ->
+      neverCalls = (cb) -> return
+      withTimeout = (fn, ms, cb) ->
+        timer = setTimeout (-> cb 'timed out'), ms
+        fn (v) -> clearTimeout timer; cb v
+      outcome = waitForIt make Promise (resolve) -> withTimeout neverCalls, 5, resolve
+      expect(outcome).toBe 'timed out'
+
+    it 'series: a helper that runs callback-taking tasks one after another', ->
+      series = (tasks, done) ->
+        results = []
+        next = (i) ->
+          return done results if i is tasks.length
+          tasks[i] (v) -> results.push v; next i + 1
+        next 0
+      tasks = [((cb) -> laterCb 'a', cb), ((cb) -> laterCb 'b', cb), ((cb) -> laterCb 'c', cb)]
+      out = waitForIt make Promise (resolve) -> series tasks, resolve
+      expect(out).toEqual ['a', 'b', 'c']
+
+    it 'an exception inside a callback cannot be caught by the attempt around the call that scheduled it', ->
+      caughtOutside = no
+      caughtInside = nothing
+      attempt
+        setTimeout (->
+          attempt
+            panic 'inside the timer'
+          onFail e
+            caughtInside = e.message
+        ), 1
+      onFail
+        caughtOutside = yes
+      waitForIt later nothing, 5
+      expect(caughtOutside).toBe no
+      expect(caughtInside).toBe 'inside the timer'
+    return
+
+  # Chapter 3: Promises — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/async%20%26%20performance/ch3.md
+  describe 'ch3 promises', ->
+    it 'a promise is a future value: then receives it once it exists', ->
+      p = later 42, 2
+      expect(p areYouA Promise).toBe yes
+      expect(waitForIt p.then (v) -> v + 1).toBe 43
+
+    it 'thenables are recognised by duck typing: Promise.resolve adopts anything with a then method', ->
+      thenable = {then: (resolve) -> resolve 'from thenable'}
+      expect(waitForIt Promise.resolve thenable).toBe 'from thenable'
+      nested = {then: (resolve) -> resolve {then: (r) -> r 'unwrapped twice'}}
+      expect(waitForIt Promise.resolve nested).toBe 'unwrapped twice'
+      # a plain value is wrapped; a real promise is returned as is
+      real = Promise.resolve 1
+      expect(Promise.resolve real).toBe real
+
+    it 'trust: a promise settles once, extra resolutions are ignored, and a late throw is swallowed', ->
+      p = make Promise (resolve) ->
+        resolve 'first'
+        resolve 'second'
+        panic 'after resolve'
+      expect(waitForIt p).toBe 'first'
+      count = 0
+      p.then -> count += 1
+      p.then -> count += 1
+      waitForIt p
+      waitForIt turn()
+      expect(count).toBe 2
+
+    it 'trust: an exception thrown while creating or handling a promise becomes a rejection, never an uncaught throw', ->
+      broken = make Promise -> panic 'in the executor'
+      err = waitForIt broken.catch (e) -> e.message
+      expect(err).toBe 'in the executor'
+      fromHandler = Promise.resolve(1).then -> panic 'in a handler'
+      expect(waitForIt fromHandler.catch (e) -> e.message).toBe 'in a handler'
+
+    it 'chain flow: each then returns a new promise; returning a value passes it on, returning a promise waits for it', ->
+      steps = []
+      result = waitForIt Promise.resolve(1)
+        .then((v) -> steps.push v; v * 2)
+        .then((v) -> steps.push v; later v * 2, 2)
+        .then((v) -> steps.push v; "final #{v}")
+      expect(result).toBe 'final 4'
+      expect(steps).toEqual [1, 2, 4]
+
+    it 'error propagation: a rejection skips every then until a catch; a catch can recover with a value', ->
+      visited = []
+      recovered = waitForIt Promise.reject(make Error 'boom')
+        .then((v) -> visited.push 'skipped'; v)
+        .then((v) -> visited.push 'also skipped'; v)
+        .catch((e) -> visited.push 'caught'; "recovered from #{e.message}")
+        .then((v) -> visited.push 'continues'; v)
+      expect(recovered).toBe 'recovered from boom'
+      expect(visited).toEqual ['caught', 'continues']
+
+    it 'then takes a rejection handler as its second argument, but it does not cover the fulfilment handler beside it', ->
+      seen = []
+      handled = Promise.resolve('ok').then(((v) -> panic 'handler failed'), ((e) -> seen.push 'wrong place'))
+      waitForIt handled.catch (e) -> seen.push e.message
+      expect(seen).toEqual ['handler failed']
+
+    it 'finally runs either way and passes the settled value or rejection through', ->
+      trail = []
+      value = waitForIt later('v').finally -> trail.push 'cleanup after success'
+      expect(value).toBe 'v'
+      failure = waitForIt failLater('bad').finally(-> trail.push 'cleanup after failure').catch (e) -> e.message
+      expect(failure).toBe 'bad'
+      expect(trail).toEqual ['cleanup after success', 'cleanup after failure']
+
+    it 'Promise.all: results in input order, rejects as soon as one rejects', ->
+      ordered = waitForIt Promise.all [later('slow', 6), later('fast', 1), 'plain value']
+      expect(ordered).toEqual ['slow', 'fast', 'plain value']
+      start = Date.now()
+      failed = waitForIt Promise.all([later('x', 50), failLater('early', 1)]).catch (e) -> e.message
+      expect(failed).toBe 'early'
+      expect(Date.now() - start < 45).toBe yes
+
+    it 'Promise.race: the first to settle wins, which is how a timeout is written', ->
+      winner = waitForIt Promise.race [later('tortoise', 20), later('hare', 1)]
+      expect(winner).toBe 'hare'
+      timeout = (p, ms) -> Promise.race [p, failLater("timed out after #{ms}ms", ms)]
+      expect(waitForIt timeout later('in time', 1), 20).toBe 'in time'
+      expect(waitForIt timeout(later('too slow', 30), 2).catch (e) -> e.message).toBe 'timed out after 2ms'
+
+    it 'allSettled reports every outcome; any takes the first fulfilment and fails with an AggregateError', ->
+      report = waitForIt Promise.allSettled [later(1), failLater('nope'), later(3)]
+      expect(report.map (r) -> r.status).toEqual ['fulfilled', 'rejected', 'fulfilled']
+      expect(report[1].reason.message).toBe 'nope'
+      first = waitForIt Promise.any [failLater('a'), later('b', 3), later('c', 1)]
+      expect(first).toBe 'c'
+      allFailed = waitForIt Promise.any([failLater('x'), failLater('y')]).catch (e) -> e
+      expect(allFailed areYouA AggregateError).toBe yes
+      expect(allFailed.errors.map (e) -> e.message).toEqual ['x', 'y']
+
+    it 'waitForIt is sugar over then: sequential awaits run one after another, waitForAll runs them together', ->
+      pending = 0
+      peak = 0
+      tracked = (v, ms) ->
+        pending += 1
+        peak = Math.max peak, pending
+        later(v, ms).then (r) -> pending -= 1; r
+      a = waitForIt tracked 'a', 3
+      b = waitForIt tracked 'b', 3
+      expect([a, b]).toEqual ['a', 'b']
+      expect(peak).toBe 1
+      both = waitForAll [tracked('c', 3), tracked('d', 3)]
+      expect(both).toEqual ['c', 'd']
+      expect(peak).toBe 2
+
+    it 'a function with waitForIt returns a promise; its return value resolves it and a panic rejects it', ->
+      compute = (n) ->
+        base = waitForIt later n
+        base * 2
+      p = compute 4
+      expect(p areYouA Promise).toBe yes
+      expect(waitForIt p).toBe 8
+      explode = ->
+        waitForIt later nothing
+        panic 'exploded'
+      expect(waitForIt explode().catch (e) -> e.message).toBe 'exploded'
+
+    it 'attempt / onFail / regardless work across awaits, so promise errors read like synchronous ones', ->
+      trail = []
+      outcome = ->
+        attempt
+          v = waitForIt later 'got it'
+          trail.push v
+          waitForIt failLater 'then failed'
+          trail.push 'unreachable'
+        onFail e
+          trail.push "caught #{e.message}"
+        regardless
+          trail.push 'cleanup'
+        trail
+      expect(waitForIt outcome()).toEqual ['got it', 'caught then failed', 'cleanup']
+    return
+
+  # Chapter 4: Generators — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/async%20%26%20performance/ch4.md
+  describe 'ch4 generators', ->
+    it 'yield pauses a function; next resumes it, breaking run-to-completion on purpose', ->
+      log = []
+      gen = ->
+        log.push 'start'
+        yield
+        log.push 'middle'
+        yield
+        log.push 'end'
+        return
+      it_ = gen()
+      expect(log).toEqual []
+      it_.next()
+      log.push 'between'
+      it_.next()
+      it_.next()
+      expect(log).toEqual ['start', 'between', 'middle', 'end']
+
+    it 'two-way messaging: yield sends a value out and receives the argument of the next call', ->
+      doubler = ->
+        received = yield 'ready'
+        yield received * 2
+      g = doubler()
+      expect(g.next().value).toBe 'ready'
+      expect(g.next(21).value).toBe 42
+      expect(g.next().done).toBe yes
+
+    it 'generating values: forEvery x from and Array.from drive the iterator to completion', ->
+      squares = (limit) ->
+        n = 1
+        while n <= limit
+          yield n * n
+          n += 1
+        return
+      expect(Array.from squares 4).toEqual [1, 4, 9, 16]
+      seen = []
+      forEvery sq from squares 3
+        seen.push sq
+      expect(seen).toEqual [1, 4, 9]
+      expect((s for s from squares(2))).toEqual [1, 4]
+
+    it 'an infinite generator is consumed lazily; the loop decides when to stop', ->
+      naturals = ->
+        n = 0
+        loop
+          yield n += 1
+      firstFive = []
+      forEvery n from naturals()
+        bail if n > 5
+        firstFive.push n
+      expect(firstFive).toEqual [1, 2, 3, 4, 5]
+
+    it 'a generator object is its own iterator and iterable, and is spent after one pass', ->
+      g = (-> yield 1; yield 2; return)()
+      expect(g[Symbol.iterator]()).toBe g
+      expect(Array.from g).toEqual [1, 2]
+      expect(Array.from g).toEqual []
+
+    it 'early termination: leaving a forEvery … from loop early calls return, so regardless blocks run', ->
+      cleaned = no
+      resource = ->
+        attempt
+          yield 'a'
+          yield 'b'
+          yield 'c'
+        regardless
+          cleaned = yes
+      taken = []
+      forEvery x from resource()
+        taken.push x
+        bail if x is 'b'
+      expect(taken).toEqual ['a', 'b']
+      expect(cleaned).toBe yes
+
+    it 'yield from delegates to another iterable and evaluates to its return value', ->
+      inner = ->
+        yield 'i1'
+        yield 'i2'
+        'inner result'
+      outer = ->
+        yield 'o1'
+        got = yield from inner()
+        yield "got #{got}"
+        yield from ['x', 'y']
+        return
+      expect(Array.from outer()).toEqual ['o1', 'i1', 'i2', 'got inner result', 'x', 'y']
+
+    it 'throwing into a generator: it.throw raises at the paused yield, where attempt / onFail can handle it', ->
+      guarded = ->
+        attempt
+          yield 'waiting'
+        onFail e
+          yield "handled #{e.message}"
+        'finished'
+      g = guarded()
+      expect(g.next().value).toBe 'waiting'
+      expect(g.throw(make Error 'injected').value).toBe 'handled injected'
+      expect(g.next()).toEqual {value: 'finished', done: yes}
+
+    it 'generators + promises: a small runner yields promises and resumes with their values', ->
+      run = (gen) ->
+        it_ = gen()
+        step = (input) ->
+          {value, done} = it_.next input
+          if done then Promise.resolve value otherwise Promise.resolve(value).then step
+        step()
+      flow = ->
+        a = yield later 2
+        b = yield later a * 3
+        a + b
+      expect(waitForIt run flow).toBe 8
+
+    it 'the runner routes a rejection back into the generator as an exception', ->
+      run = (gen) ->
+        it_ = gen()
+        step = (method, input) ->
+          {value, done} = it_[method] input
+          if done then Promise.resolve value otherwise Promise.resolve(value).then ((v) -> step 'next', v), ((e) -> step 'throw', e)
+        step 'next'
+      flow = ->
+        attempt
+          yield failLater 'network down'
+          'unreachable'
+        onFail e
+          "recovered: #{e.message}"
+      expect(waitForIt run flow).toBe 'recovered: network down'
+
+    it 'concurrency with generators: two generators advanced by a round-robin scheduler interleave their steps', ->
+      log = []
+      worker = (name) ->
+        log.push "#{name}1"
+        yield
+        log.push "#{name}2"
+        yield
+        log.push "#{name}3"
+        return
+      roundRobin = (gens...) ->
+        active = gens.map (g) -> g()
+        until active.length is 0
+          active = (g for g in active when not g.next().done)
+        return
+      roundRobin (-> worker 'A'), (-> worker 'B')
+      expect(log).toEqual ['A1', 'B1', 'A2', 'B2', 'A3', 'B3']
+
+    it 'thunks: a function with its arguments already applied, waiting only for the continuation', ->
+      thunkify = (fn, args...) -> (cb) -> fn args..., cb
+      addLater = (a, b, cb) -> setTimeout (-> cb a + b), 1
+      thunk = thunkify addLater, 2, 3
+      expect(waitForIt make Promise (resolve) -> thunk resolve).toBe 5
+
+    it 'async generators: a function with both yield and waitForIt, consumed with forEvery waitForIt x from', ->
+      pages = ->
+        page = 1
+        while page <= 3
+          yield waitForIt later "page #{page}"
+          page += 1
+        return
+      seen = []
+      forEvery waitForIt p from pages()
+        seen.push p
+      expect(seen).toEqual ['page 1', 'page 2', 'page 3']
+
+    it 'an async generator is driven by next() returning promises of result objects', ->
+      ticks = ->
+        yield waitForIt later 'tick'
+        yield waitForIt later 'tock'
+        return
+      g = ticks()
+      expect(typeof g[Symbol.asyncIterator]).toBe 'function'
+      first = waitForIt g.next()
+      expect(first).toEqual {value: 'tick', done: no}
+      expect((waitForIt g.next()).value).toBe 'tock'
+      expect((waitForIt g.next()).done).toBe yes
+    return
+
+  # Chapter 5: Program Performance — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/async%20%26%20performance/ch5.md
+  describe 'ch5 program performance', ->
+    {Worker} = require 'worker_threads'
+
+    it 'a worker thread runs on another thread and talks through messages', ->
+      source = "const {parentPort} = require('worker_threads'); parentPort.on('message', (n) => parentPort.postMessage(n * 2));"
+      worker = make Worker source, {eval: yes}
+      reply = waitForIt make Promise (resolve, reject) ->
+        worker.once 'message', resolve
+        worker.once 'error', reject
+        worker.postMessage 21
+      waitForIt worker.terminate()
+      expect(reply).toBe 42
+
+    it 'messages are structured clones: the worker gets a copy, not the sender\'s object', ->
+      source = "const {parentPort} = require('worker_threads'); parentPort.on('message', (o) => { o.touched = true; parentPort.postMessage(o); });"
+      worker = make Worker source, {eval: yes}
+      original = {payload: [1, 2]}
+      copy = waitForIt make Promise (resolve, reject) ->
+        worker.once 'message', resolve
+        worker.once 'error', reject
+        worker.postMessage original
+      waitForIt worker.terminate()
+      expect(copy).toEqual {payload: [1, 2], touched: yes}
+      expect(original.touched).toBe missing
+      expect(copy.payload).not.toBe original.payload
+
+    it 'shared memory: a SharedArrayBuffer is seen by both sides and Atomics updates it safely', ->
+      shared = make SharedArrayBuffer 4
+      counter = make Int32Array shared
+      source = "const {parentPort} = require('worker_threads'); parentPort.on('message', (buf) => { const view = new Int32Array(buf); for (let i = 0; i < 1000; i++) Atomics.add(view, 0, 1); parentPort.postMessage('done'); });"
+      worker = make Worker source, {eval: yes}
+      waitForIt make Promise (resolve, reject) ->
+        worker.once 'message', resolve
+        worker.once 'error', reject
+        worker.postMessage shared
+      waitForIt worker.terminate()
+      forEvery _ in [0...1000]
+        Atomics.add counter, 0, 1
+      expect(Atomics.load counter, 0).toBe 2000
+
+    it 'typed arrays hold raw numbers of one fixed type', ->
+      bytes = make Uint8Array [250, 5]
+      bytes[0] += 10
+      expect(bytes[0]).toBe 4
+      floats = Float64Array.from [0.5, 1.5]
+      expect(floats.reduce (a, b) -> a + b).toBe 2
+      expect(bytes.byteLength).toBe 2
+      expect(floats.byteLength).toBe 16
+
+    it 'chunking long work across turns keeps the loop responsive to other callbacks', ->
+      log = []
+      total = 0
+      processChunked = (items, size) ->
+        make Promise (resolve) ->
+          work = (start) ->
+            forEvery n in items[start...start + size]
+              total += n
+            log.push "chunk #{start}"
+            if start + size < items.length then setTimeout (-> work start + size), 0 otherwise resolve total
+          work 0
+      done = processChunked [1..10], 4
+      setTimeout (-> log.push 'other work'), 0
+      expect(waitForIt done).toBe 55
+      # the first chunk ran synchronously and queued the second before the other timer was queued
+      expect(log).toEqual ['chunk 0', 'chunk 4', 'other work', 'chunk 8']
+
+    it 'waitForAll finishes in about the time of the slowest task, not the sum', ->
+      start = performance.now()
+      waitForAll [later(1, 15), later(2, 15), later(3, 15)]
+      concurrent = performance.now() - start
+      start = performance.now()
+      waitForIt later 1, 15
+      waitForIt later 2, 15
+      waitForIt later 3, 15
+      sequential = performance.now() - start
+      expect(sequential > concurrent).toBe yes
+      expect(concurrent < 40).toBe yes
+    return
+
+  # Chapter 6: Benchmarking & Tuning — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/async%20%26%20performance/ch6.md
+  describe 'ch6 benchmarking and tuning', ->
+    it 'a single timing is noise: take several samples and compare the best of each', ->
+      time = (fn) ->
+        start = performance.now()
+        fn()
+        performance.now() - start
+      bestOf = (fn, samples) -> Math.min (time fn for _ in [1..samples])...
+      light = -> [1..100].reduce (a, b) -> a + b
+      heavy = -> [1..100000].reduce (a, b) -> a + b
+      expect(bestOf(heavy, 3) >= bestOf(light, 3)).toBe yes
+      expect(typeof bestOf(light, 3)).toBe 'number'
+
+    it 'performance.now is monotonic and finer than Date.now', ->
+      a = performance.now()
+      b = performance.now()
+      expect(b >= a).toBe yes
+      expect(Number.isInteger Date.now()).toBe yes
+      expect(performance.timeOrigin > 0).toBe yes
+      expect(Math.abs(performance.timeOrigin + performance.now() - Date.now()) < 1000).toBe yes
+
+    it 'correctness first: two implementations must agree before one is called faster', ->
+      sumLoop = (xs) ->
+        total = 0
+        forEvery x in xs
+          total += x
+        total
+      sumReduce = (xs) -> xs.reduce ((a, b) -> a + b), 0
+      inputs = [[], [1], [1, 2, 3], [-5, 5, 10]]
+      expect((sumLoop xs for xs in inputs)).toEqual (sumReduce xs for xs in inputs)
+
+    it 'memoisation trades memory for repeated work: the second call costs nothing', ->
+      computed = 0
+      slowSquare = (n) -> computed += 1; n * n
+      memo = make Map
+      fast = (n) ->
+        return memo.get n if memo.has n
+        v = slowSquare n
+        memo.set n, v
+        v
+      results = (fast n for n in [3, 3, 3, 4])
+      expect(results).toEqual [9, 9, 9, 16]
+      expect(computed).toBe 2
+
+    it 'deep recursion overflows the stack; there is no tail-call optimisation to rely on', ->
+      countDown = (n) -> if n is 0 then 'bottom' otherwise countDown n - 1
+      expect(countDown 100).toBe 'bottom'
+      expect(-> countDown 1000000).toThrow RangeError
+
+    it 'a trampoline turns tail recursion into a loop that runs at any depth', ->
+      trampoline = (fn) ->
+        (args...) ->
+          result = fn args...
+          while typeof result is 'function'
+            result = result()
+          result
+      step = (n, acc = 0) -> if n is 0 then acc otherwise (-> step n - 1, acc + n)
+      sumTo = trampoline step
+      expect(sumTo 10).toBe 55
+      expect(sumTo 200000).toBe 200000 * 200001 / 2
+
+    it 'measure the real thing: a micro-benchmark of an expression the engine can fold proves nothing', ->
+      folded = -> 2 * 3 * 7
+      computed = (a, b, c) -> a * b * c
+      expect(folded()).toBe computed 2, 3, 7
+      # the only honest check is on the result; timing a constant expression measures the harness
+      iterations = 0
+      forEvery _ in [1..1000]
+        iterations += 1 if folded() is 42
+      expect(iterations).toBe 1000
+    return
+  return

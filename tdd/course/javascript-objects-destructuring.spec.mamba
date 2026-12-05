@@ -1,0 +1,127 @@
+# Course corpus: javascript/objects-destructuring.js from the Super Coder prep library, in MambaScript 2.0.
+# JS OBJECTS, DESTRUCTURING, SPREAD, OPTIONAL CHAINING
+# COPY    : {o...} shallow; structuredClone(o) deep (plain data; no functions)
+# READ    : o?.a?.b (optional chaining), o.a ? 'default' (nullish — not or)
+# ITERATE : Object.keys / values / entries / fromEntries; forEvery … of walks inherited
+# TRAP    : {} is {} is false; JSON.stringify drops undefined/functions, turns
+#           NaN/Infinity into null, loses Map/Set/Date type; key order rules
+# SAY     : "shallow vs deep copy", "immutable update", "reference equality",
+#           "property descriptor", "computed key", "shorthand property"
+
+user = {id: 7, name: 'Ada', tags: ['x'], address: {city: 'NYC'}}
+
+describe 'course: javascript/objects-destructuring', ->
+  it '1. Destructuring: defaults, rename, nesting, rest, skipping, swap, in params', ->
+    {name, role = 'guest', address: {city}, id: userId} = user
+    expect([name, role, city, userId]).toEqual ['Ada', 'guest', 'NYC', 7]
+    {tags, withoutTags...} = user
+    expect(tags).toEqual ['x']
+    expect('tags' of withoutTags).toBe no
+    # differs from JavaScript: a hole `[a, , b]` is a syntax error; name the skipped slot `_` instead.
+    [first, _, third = 'dflt', rest...] = [1, 2, missing, 4, 5]
+    expect([first, third, rest]).toEqual [1, 'dflt', [4, 5]]
+    p = 1; q = 2
+    [p, q] = [q, p]
+    expect([p, q]).toEqual [2, 1]
+    area = ({w, h = w}) -> w * h                                 # destructure in the parameter list
+    expect(area {w: 3}).toBe 9
+    [[r, c]] = [[1, 2]]                                         # nested array destructure
+    expect(r + c).toBe 3
+    forEvery [k, v] in Object.entries {a: 1}
+      expect("#{k}#{v}").toBe 'a1'
+    return
+
+  it '2. ?. and ?  (? treats only nothing/missing as absent; or also 0, "", no)', ->
+    expect(user.address?.zip?.code).toBe missing
+    expect(user.getName?()).toBe missing                        # optional call
+    expect(user.tags?[0]).toBe 'x'                              # optional index
+    expect(user.nickname ? 'd').toBe 'd'
+    expect(0 ? 5).toBe 0
+    expect(0 or 5).toBe 5
+    expect('' ? 'x').toBe ''
+    cfg = {retries: 0}
+    cfg.retries ?= 3                                            # only assigns if nothing/missing
+    cfg.timeout or= 1000
+    expect(cfg).toEqual {retries: 0, timeout: 1000}
+
+  it '3. Spread / merge / immutable update', ->
+    updated = {user..., name: 'Grace', address: {user.address..., city: 'LA'}}
+    expect(updated.name).toBe 'Grace'
+    expect(user.name).toBe 'Ada'                                # original untouched
+    expect(user.address.city).toBe 'NYC'
+    base = {a: 1, b: 2}; patch = {b: 3}
+    expect({base..., patch...}).toEqual {a: 1, b: 3}            # later wins
+    deep = structuredClone user
+    deep.tags.push 'y'
+    expect(user.tags).toEqual ['x']
+    expect(Object.assign({}, {a: 1}).a).toBe 1                  # older spelling of spread-merge
+
+  it '4. Keys / computed keys / shorthand / methods', ->
+    key = 'dyn'
+    {name} = user
+    o = {[key]: 1, ["#{key}2"]: 2, name, greet: -> "hi #{@name}"}
+    expect(Object.keys o).toEqual ['dyn', 'dyn2', 'name', 'greet']
+    expect(o.greet()).toBe 'hi Ada'
+    expect(Object.values {a: 1, b: 2}).toEqual [1, 2]
+    expect(Object.entries({a: 1}).map ([k, v]) -> "#{k}=#{v}").toEqual ['a=1']
+    expect(Object.fromEntries [['a', 1], ['b', 2]]).toEqual {a: 1, b: 2}
+    mapValues = (obj, f) -> Object.fromEntries Object.entries(obj).map ([k, v]) -> [k, f v]
+    expect(mapValues {a: 1, b: 2}, (v) -> v * 10).toEqual {a: 10, b: 20}
+    pick = (obj, ks...) -> Object.fromEntries ks.filter((k) -> k of obj).map (k) -> [k, obj[k]]
+    expect(pick user, 'id', 'nope').toEqual {id: 7}
+    invertObj = (obj) -> Object.fromEntries Object.entries(obj).map ([k, v]) -> [v, k]
+    expect(invertObj {a: 'x'}).toEqual {x: 'a'}
+
+  it '5. Existence checks', ->
+    expect('name' of user).toBe yes
+    expect(Object.hasOwn user, 'name').toBe yes
+    expect(user.nope is missing).toBe yes                       # but a key can hold undefined explicitly
+    expect(Object.keys({a: missing}).length).toBe 1
+    isEmpty = (obj) -> Object.keys(obj).length is 0
+    expect(isEmpty {}).toBe yes
+    o = {dyn: 1, dyn2: 2}                                       # the object section 4 built
+    thanos o.dyn2
+    expect('dyn2' of o).toBe no
+
+  it '6. Equality is by reference; compare by value via JSON (ordered) or toEqual', ->
+    expect({a: 1} is {a: 1}).toBe no
+    expect(JSON.stringify({a: 1, b: 2}) is JSON.stringify {b: 2, a: 1}).toBe no   # order matters
+    expect({a: 1, b: 2}).toEqual {b: 2, a: 1}                                     # toEqual doesn't care
+    sameShallow = (x, y) -> Object.keys(x).length is Object.keys(y).length and Object.keys(x).every (k) -> x[k] is y[k]
+    expect(sameShallow {a: 1, b: 2}, {b: 2, a: 1}).toBe yes
+
+  it '7. JSON edge cases', ->
+    expect(JSON.stringify {a: missing, f: (->), n: NaN, d: new Date 0}).toBe '{"n":null,"d":"1970-01-01T00:00:00.000Z"}'
+    expect(JSON.stringify [missing]).toBe '[null]'
+    expect(JSON.stringify new Map [[1, 2]]).toBe '{}'           # Map/Set serialize to {}
+    expect(JSON.stringify {b: 1, a: 2}, nothing, 0).toBe '{"b":1,"a":2}'
+    expect(JSON.stringify {b: 1, a: 2}, ['a']).toBe '{"a":2}'   # replacer allowlist
+    expect(JSON.parse '{"x":"1"}', (k, v) -> if k is 'x' then Number v else v).toEqual {x: 1}   # reviver
+    expect(-> JSON.parse '{bad').toThrow SyntaxError
+    expect(JSON.stringify 'he said "hi"').toBe '"he said \\"hi\\""'
+
+  it '8. Freezing / sealing (shallow)', ->
+    frozen = Object.freeze {a: 1, inner: {b: 2}}
+    # differs from JavaScript: compiled code is not strict, so writing to a frozen property is a silent
+    # no-op; the TypeError only appears in strict code, shown here as embedded JavaScript.
+    frozen.a = 2
+    expect(frozen.a).toBe 1
+    expect(-> `(function () { 'use strict'; frozen.a = 2; })()`).toThrow TypeError   # throws only in strict mode
+    frozen.inner.b = 3                                          # shallow: nested still mutable
+    expect(frozen.inner.b).toBe 3
+    expect(Object.isFrozen frozen).toBe yes
+
+  it '9. Getters / setters / defineProperty', ->
+    # differs from JavaScript: object literals have no get/set accessors (use methods); the accessor
+    # lesson runs as an embedded JavaScript literal.
+    temp = `({
+      _c: 0,
+      get f() { return this._c * 9 / 5 + 32; },
+      set f(v) { this._c = (v - 32) * 5 / 9; },
+    })`
+    temp.f = 212
+    expect(temp._c).toBe 100
+    Object.defineProperty temp, 'hidden', {value: 42, enumerable: no}
+    expect(temp.hidden).toBe 42
+    expect(Object.keys(temp).includes 'hidden').toBe no
+  return

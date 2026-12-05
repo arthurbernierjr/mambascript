@@ -1,0 +1,151 @@
+# Course corpus: algorithms/bit-manipulation.js from the Super Coder prep library, in MambaScript 2.0.
+# WHAT   : operate on the binary representation directly; O(1) tricks and compact state.
+# TELL   : "without using + / *", "appears once / twice / three times", "number of 1 bits", "power of two",
+#          "subsets of a small set", "XOR", "O(1) space" where counting would be natural.
+# SAY    : bitmask, set / clear / toggle / test a bit, lowest set bit, popcount (Hamming weight),
+#          Brian Kernighan's algorithm, XOR cancellation, two's complement, arithmetic vs logical shift.
+# BIG-O  : O(1) per op on 32-bit ints; O(number of set bits) for Kernighan; O(2^n * n) for subset enumeration.
+# NOTE   : bitwise ops coerce to 32-BIT SIGNED ints (same as JavaScript). 1 << 31 is -2147483648; 2**31 | 0 is negative.
+#          For > 2^31 use BigInt (1n << 40n) or Math (Math.floor(x / 2**k)). >>> 0 reinterprets as unsigned 32.
+
+describe 'course: algorithms/bit-manipulation', ->
+  it '0. Operators & idioms: test / set / clear / toggle a bit, lowest set bit, power of two, shifts, the 32-bit trap', ->
+    #   a & b   AND          a | b   OR           a ^ b   XOR          ~a   NOT (= -a - 1)
+    #   a << k  shift left (x 2^k)    a >> k  arithmetic shift right (keeps sign)    a >>> k  logical shift right (zero-fill)
+    #   test bit i    : (n >> i) & 1          set bit i   : n | (1 << i)
+    #   clear bit i   : n & ~(1 << i)         toggle bit i: n ^ (1 << i)
+    #   n & (n - 1)   : clears the LOWEST set bit          n & -n     : isolates the LOWEST set bit
+    #   power of two  : n > 0 and (n & (n - 1)) is 0       x ^ x = 0, x ^ 0 = x  => XOR cancels pairs
+    #   swap          : a ^= b; b ^= a; a ^= b (don't; use destructuring)   parity: popcount & 1
+    getBit = (n, i) -> (n >> i) & 1
+    setBit = (n, i) -> n | (1 << i)
+    clearBit = (n, i) -> n & ~(1 << i)
+    toggleBit = (n, i) -> n ^ (1 << i)
+    expect(getBit 0b1010, 1).toBe 1
+    expect(getBit 0b1010, 0).toBe 0
+    expect(setBit 0b1010, 0).toBe 0b1011
+    expect(clearBit 0b1010, 3).toBe 0b0010
+    expect(toggleBit 0b1010, 1).toBe 0b1000
+    expect(0b1100 & (0b1100 - 1)).toBe 0b1000 # clears lowest set bit
+    expect(0b1100 & -0b1100).toBe 0b0100 # isolates lowest set bit
+    isPowerOfTwo = (n) -> n > 0 and (n & (n - 1)) is 0
+    expect(isPowerOfTwo 64).toBe yes
+    expect(isPowerOfTwo 0).toBe no
+    expect(isPowerOfTwo 96).toBe no
+    expect(~5).toBe -6
+    expect(-8 >> 1).toBe -4 # arithmetic
+    expect(-8 >>> 28).toBe 15 # logical: 0xFFFFFFF8 >>> 28
+    expect(1 << 31).toBe -2147483648 # the 32-bit trap
+    expect((1 << 31) >>> 0).toBe 2147483648 # unsigned view
+    expect(1n << 40n).toBe 1099511627776n # BigInt for wide shifts
+
+  it '1. Single number (every other appears twice): XOR everything; pairs cancel; O(n) / O(1)', ->
+    singleNumber = (nums) -> nums.reduce ((a, x) -> a ^ x), 0
+    expect(singleNumber [4, 1, 2, 1, 2]).toBe 4
+    expect(singleNumber [1]).toBe 1
+    expect(singleNumber [-3, 7, 7]).toBe -3
+
+  it '2. Single number II (others appear three times) sketch: per bit, count set bits mod 3; rebuild answer. Handles negatives via | 0; O(32n) / O(1)', ->
+    singleNumberII = (nums) ->
+      out = 0
+      forEvery i in [0...32]
+        cnt = 0
+        cnt += (x >> i) & 1 forEvery x in nums
+        out |= 1 << i if cnt % 3
+      out | 0 # force signed 32-bit interpretation
+    expect(singleNumberII [2, 2, 3, 2]).toBe 3
+    expect(singleNumberII [0, 1, 0, 1, 0, 1, 99]).toBe 99
+    expect(singleNumberII [-2, -2, -2, 5]).toBe 5
+
+  it '3. Number of 1 bits (Hamming weight), Brian Kernighan: loop n &= n - 1 once per set bit; O(set bits)', ->
+    hammingWeight = (n) ->
+      count = 0
+      while n isnt 0
+        n &= n - 1
+        count++
+      count
+    expect(hammingWeight 0b1011).toBe 3
+    expect(hammingWeight 0).toBe 0
+    expect(hammingWeight -1).toBe 32 # all 32 bits set in two's complement
+
+  it '4. Counting bits 0..n (DP): bits[i] = bits[i >> 1] + (i & 1); or bits[i & (i-1)] + 1; O(n) / O(n)', ->
+    countBits = (n) ->
+      bits = (new Array n + 1).fill 0
+      # `forEvery i in [1..n]` would count down for n = 0 ([1..0] visits 1 and 0 without a written step);
+      # walk the indices of bits instead.
+      bits[i] = bits[i >> 1] + (i & 1) forEvery _, i in bits when i > 0
+      bits
+    expect(countBits 5).toEqual [0, 1, 1, 2, 1, 2]
+    expect(countBits 0).toEqual [0]
+
+  it '5. Reverse bits (32-bit unsigned): shift result left, OR in lowest bit of n, shift n right (logical); O(32)', ->
+    reverseBits = (n) ->
+      out = 0
+      forEvery i in [0...32]
+        out = (out << 1) | (n & 1)
+        n >>>= 1
+      out >>> 0 # unsigned result
+    expect(reverseBits 0b00000010100101000001111010011100).toBe 964176192
+    expect(reverseBits 0).toBe 0
+    expect(reverseBits 1).toBe 2147483648
+
+  it '6. Missing number via XOR: XOR all indices 0..n and all values; the unmatched one survives; O(n) / O(1)', ->
+    missingNumber = (nums) ->
+      x = nums.length
+      x ^= i ^ v forEvery v, i in nums
+      x
+    expect(missingNumber [3, 0, 1]).toBe 2
+    expect(missingNumber [0]).toBe 1
+    expect(missingNumber [9, 6, 4, 2, 3, 5, 7, 0, 1]).toBe 8
+
+  it '7. Sum of two integers without +: sum = a ^ b (no carry); carry = (a & b) << 1; repeat until carry 0; O(32)', ->
+    getSum = (a, b) ->
+      while b isnt 0
+        carry = (a & b) << 1
+        a ^= b
+        b = carry
+      a
+    expect(getSum 1, 2).toBe 3
+    expect(getSum -2, 3).toBe 1
+    expect(getSum 0, 0).toBe 0
+
+  it '8. Subsets via bitmask enumeration: mask 0..2^n-1; bit i set => include nums[i]; O(2^n * n)', ->
+    subsets = (nums) ->
+      n = nums.length
+      out = []
+      forEvery mask in [0...1 << n]
+        sub = (nums[i] for i in [0...n] when mask & (1 << i))
+        out.push sub
+      out
+    expect(subsets [1, 2, 3]).toEqual [[], [1], [2], [1, 2], [3], [1, 3], [2, 3], [1, 2, 3]]
+    expect(subsets []).toEqual [[]]
+    # Iterate submasks of a mask: s = mask; while s > 0 ... s = (s - 1) & mask  (O(3^n) over all masks)
+
+  it '9. Bitmask as visited-set for small n (n <= ~20): visited | (1 << i); full when visited is (1 << n) - 1', ->
+    # Example: count Hamiltonian paths from node 0 in a tiny graph via DFS over (node, mask). Memo key = node * 2^n + mask.
+    countHamiltonianPaths = (adj) ->
+      n = adj.length
+      full = (1 << n) - 1
+      memo = new Map
+      dfs = (u, mask) ->
+        return 1 if mask is full
+        key = u * (1 << n) + mask
+        return memo.get key if memo.has key
+        total = 0
+        forEvery v in adj[u]
+          total += dfs v, mask | (1 << v) unless mask & (1 << v)
+        memo.set key, total
+        total
+      dfs 0, 1 # start at node 0, visited = {0}
+    triangle = [[1, 2], [0, 2], [0, 1]]
+    expect(countHamiltonianPaths triangle).toBe 2 # 0-1-2, 0-2-1
+    path3 = [[1], [0, 2], [1]]
+    expect(countHamiltonianPaths path3).toBe 1 # 0-1-2 only
+    expect(countHamiltonianPaths [[]]).toBe 1 # single node: already full
+
+  it '10. > 2^31 guard: bitwise truncates; use Math.floor / BigInt for big values', ->
+    expect((2 ** 32 + 5) | 0).toBe 5 # truncated silently
+    expect(Math.floor (2 ** 40 + 7) / 2 ** 40).toBe 1 # "shift" with Math for big numbers
+    expect(BigInt(2 ** 40) >> 38n).toBe 4n
+    expect(Number.MAX_SAFE_INTEGER).toBe 2 ** 53 - 1 # beyond this, integers lose precision anyway
+  return
