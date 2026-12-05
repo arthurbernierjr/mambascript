@@ -1,0 +1,10 @@
+js-import.mamba:1:1  SyntaxError  import is JavaScript; MambaScript spells it differently
+
+> 1 | import express from 'express'
+    | ^^^^^^
+
+  import is how JavaScript loads a module; MambaScript spells it grab.
+
+  Fix: grab express from 'express' for a default export, grab {join} from 'path' for named exports, grab * as fs from 'fs' for a namespace.
+
+  See https://mambascript.org/docs/reference/errors#ms1124

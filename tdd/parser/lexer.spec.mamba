@@ -38,7 +38,7 @@ describe 'lexer: indentation', ->
     catch e
       err = e
     expect(err.name).toBe 'SyntaxError'
-    expect(err.message).toMatch /ambiguous/
+    expect(err.message).toMatch /indented more than the block it ends/
     expect(err.line).toBe 3
     return
 

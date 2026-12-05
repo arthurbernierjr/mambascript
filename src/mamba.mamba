@@ -27,6 +27,7 @@ SWITCHES = [
   [      '--typecheck',      'type check (default: on, warnings only; --no-typecheck to disable)']
   [      '--parser [NAME]',  'parser to use: fast (hand-written) or peg (the previous PEG.js parser)']
   [      '--csast',          'print the MambaScript AST and stop']
+  [      '--json',           'print compile errors as JSON (one array on stderr), for editors']
   [      '--mscodegen',      'print the mscodegen rendering of the AST and stop']
 ]
 
@@ -45,6 +46,18 @@ parser = new OptionParser SWITCHES, BANNER
 fail = (message) ->
   console.error message
   process.exit 1
+
+# A compile error for the terminal, or as JSON for editors (--json).
+reportCompileError = (fpath, e) ->
+  if argv.json
+    diagnostics =
+      if e.diagnostic? then [MambaScript.Diagnostics.toJSON e.diagnostic]
+      else if e.errors? then MambaScript.reporter.toJSON {file: e.file ? fpath}
+      else [{kind: e.name ? 'Error', file: fpath, headline: e.message}]
+    console.error JSON.stringify diagnostics
+    process.exit 1
+  console.error "Error in #{fpath}"
+  fail (if argv.debug then (e.stack or e.message) else e.message)
 
 try
   argv = parser.parse process.argv[2..]
@@ -105,8 +118,7 @@ compileFiles = (files, esm) ->
     try
       {code} = compileSource fpath, source, {esm, bare: true}
     catch e
-      console.error "Error in #{fpath}"
-      fail (if argv.debug then (e.stack or e.message) else e.message)
+      reportCompileError fpath, e
     outputs.push {from: fpath, to: outputPathFor(fpath), code}
   if argv.print
     process.stdout.write o.code + '\n' for o in outputs
@@ -123,8 +135,7 @@ execute = (fpath, scriptArgs) ->
   try
     {code, jsAst} = compileSource fpath, source, {bare: true, stdlibPath: MambaScript.stdlibPath}
   catch e
-    console.error "Error in #{fpath}"
-    fail (if argv.debug then (e.stack or e.message) else e.message)
+    reportCompileError fpath, e
   console.error code if argv.debug
   process.argv = [process.argv[0], path.resolve(fpath)].concat scriptArgs
   runMain source, code, jsAst, path.resolve fpath

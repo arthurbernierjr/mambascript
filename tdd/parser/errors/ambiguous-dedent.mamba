@@ -1,4 +1,4 @@
-# expect: 4:5
+# expect: 4:3
 obj =
      foo: 5
   bar: 6

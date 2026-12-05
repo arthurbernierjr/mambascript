@@ -1,0 +1,12 @@
+ambiguous-indent.mamba:3:3  SyntaxError  this line is indented more than the block it ends and less than the block above it
+
+  1 | if a
+  2 |     b
+> 3 |   c
+    |   ^
+
+  A line that is indented less than the previous line must line up with one of the open blocks; this one lines up with none of them.
+
+  Fix: indent it to match one of the surrounding lines, using the same number of spaces throughout a block.
+
+  See https://mambascript.org/docs/reference/errors#ms1021

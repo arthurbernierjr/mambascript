@@ -1,0 +1,3 @@
+# typecheck
+x :: Int = 1
+x :: String = "a"

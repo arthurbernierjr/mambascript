@@ -1,0 +1,11 @@
+unclosed-call-inner.mamba:1:5  SyntaxError  unclosed (: the ( on line 1, column 5 is never closed
+
+> 1 | x = (a, b
+    |     ^
+  2 |   a
+
+  Brackets must be balanced; this ( is still open when its block or the file ends.
+
+  Fix: add the matching ) where the expression ends, or remove this (.
+
+  See https://mambascript.org/docs/reference/errors#ms1108

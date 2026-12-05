@@ -1,0 +1,11 @@
+unclosed-brace.mamba:1:7  SyntaxError  unclosed {: the { on line 1, column 7 is never closed
+
+> 1 | obj = {a: 1
+    |       ^
+  2 | x = 3
+
+  Brackets must be balanced; this { is still open when its block or the file ends.
+
+  Fix: add the matching } where the expression ends, or remove this {.
+
+  See https://mambascript.org/docs/reference/errors#ms1110

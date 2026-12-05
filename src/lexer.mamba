@@ -62,7 +62,8 @@ CTX_INDENT = 5
 # pattern as TypeError in type-helpers.mamba (works under the committed
 # compiler, where `class X extends Error` does not).
 # ---------------------------------------------------------------------------
-MambaSyntaxError = (message, line, column, offset, found) ->
+# `extra` carries the diagnostic fields (see src/diagnostics.mamba): code, why, fix, endColumn, related.
+MambaSyntaxError = (message, line, column, offset, found, extra) ->
   err = new Error message
   err.name = 'SyntaxError'
   err.line = line
@@ -70,8 +71,17 @@ MambaSyntaxError = (message, line, column, offset, found) ->
   err.offset = offset
   err.found = if found? then found else null
   err.expected = []
+  if extra?
+    err.code = extra.code if extra.code?
+    err.why = extra.why if extra.why?
+    err.fix = extra.fix if extra.fix?
+    err.endColumn = extra.endColumn if extra.endColumn?
+    err.related = extra.related if extra.related?
   Object.setPrototypeOf err, MambaSyntaxError.prototype
   err
+CLOSER_OF = {'(': ')', '[': ']', '{': '}', '#{': '}'}
+OPENER_OF = {')': '(', ']': '[', '}': '{'}
+
 MambaSyntaxError.prototype = Object.create Error.prototype,
   constructor: value: MambaSyntaxError, writable: yes, configurable: yes
   name: value: 'SyntaxError', writable: yes, configurable: yes
@@ -110,6 +120,7 @@ for vk in [T.IDENT, T.NUMBER_INT, T.NUMBER_FLOAT, T.STRING_END, T.REGEX, T.HEREG
 KW = Object.create null
 for own kwWord, kwKind of KEYWORD_KIND
   KW[kwWord] = kwKind
+DUNDER = /^__[A-Z][A-Z0-9_]*__$/
 MACROS = Object.create null
 for macroName in MACRO_NAMES
   MACROS[macroName] = 1
@@ -180,9 +191,20 @@ class Lexer
       i++
     {line, column: offset - ls + 1}
 
-  fail: (message, offset, found) ->
+  # `extra`: {code, why, fix, endColumn, opener} — `opener` is a source offset shown as a second
+  # frame ("opened here"); endColumn defaults to the end of `found` on the same line.
+  fail: (message, offset, found, extra = {}) ->
     p = @positionOf offset
-    throw new MambaSyntaxError message, p.line, p.column, offset, found
+    unless extra.endColumn?
+      len = if found? and found.indexOf('\n') < 0 then found.length else 1
+      extra.endColumn = p.column + Math.max 1, len
+    if extra.opener?
+      o = @positionOf extra.opener
+      extra.related = [{line: o.line, column: o.column, endColumn: o.column + (extra.openerLength ? 1), label: extra.openerLabel ? 'opened here'}]
+      delete extra.opener
+      delete extra.openerLabel
+      delete extra.openerLength
+    throw new MambaSyntaxError message, p.line, p.column, offset, found, extra
 
   # ---- token buffer -------------------------------------------------------
 
@@ -249,10 +271,10 @@ class Lexer
           @push DEDENT, pos, pos, @line, col
           @push NEWLINE, pos, pos, @line, col
         when CTX_INTERP
-          @fail "unclosed interpolation: missing } for the #{'#{'} on line #{@lines[opener]}", @starts[opener], null
+          @fail "unclosed interpolation: the #{'#{'} on line #{@lines[opener]} is never closed", @starts[opener], null, {code: 'MS1011', why: 'Every #{ inside a string must be closed with } before the string ends.', fix: 'add the missing }, or write \\#{ if the text was not meant to be interpolated.'}
         else
           text = @src.slice @starts[opener], @ends[opener]
-          @fail "unclosed \"#{text}\": the #{text} on line #{@lines[opener]}, column #{@cols[opener]} is never closed", @starts[opener], null
+          @fail "unclosed #{text}: the #{text} on line #{@lines[opener]}, column #{@cols[opener]} is never closed", @starts[opener], text, {code: (if text is '(' then 'MS1108' else if text is '[' then 'MS1109' else 'MS1110'), why: "Brackets must be balanced; this #{text} is still open when its block or the file ends.", fix: "add the matching #{CLOSER_OF[text]} where the expression ends, or remove this #{text}."}
     @push EOF, pos, pos, @line, col
 
   # ---- main loop ----------------------------------------------------------
@@ -298,7 +320,7 @@ class Lexer
             @lexWord()
     if inInterp
       opener = @ctxTok[@ctxTok.length - 1]
-      @fail "unclosed interpolation: missing } for the #{'#{'} on line #{@lines[opener]}", @starts[opener], null
+      @fail "unclosed interpolation: the #{'#{'} on line #{@lines[opener]} is never closed", @starts[opener], null, {code: 'MS1011', why: 'Every #{ inside a string must be closed with } before the string ends.', fix: 'add the missing }, or write \\#{ if the text was not meant to be interpolated.'}
     return
 
   # ---- layout -------------------------------------------------------------
@@ -357,7 +379,7 @@ class Lexer
       @pos = p
     else
       unless @matchesAt @baseStart, @baseEnd, @pos
-        @fail 'inconsistent base indentation: every line must start with the same indentation as the first line (white space matters, think Harvard outline)', @pos, null
+        @fail 'this line does not start at the indentation of the first line of the file', @pos, null, {code: 'MS1020', why: 'Indentation is how MambaScript groups code, so every top-level line must start where the first line of the file starts.', fix: 'remove the leading spaces on this line, or indent the whole file the same way.'}
       @pos += @baseEnd - @baseStart
     # 3. existing indentation levels
     level = 0
@@ -375,7 +397,7 @@ class Lexer
           @indentStart.pop()
           @indentEnd.pop()
           unless @ctx.length > 0 and @ctx[@ctx.length - 1] is CTX_INDENT
-            @fail 'unexpected dedent: this line is indented less than the block it is in, but a bracket opened inside that block is still open', @pos, null
+            @fail 'this line ends a block while a bracket opened inside that block is still open', @pos, null, {code: 'MS1022', why: 'A line indented less than its block ends the block, but a bracket opened inside it has not been closed, so the two structures overlap.', fix: 'close the bracket before this line, or keep this line indented inside the block.'}
           @ctx.pop()
           @ctxTok.pop()
           @push DEDENT, @pos, @pos, @line, col
@@ -387,7 +409,10 @@ class Lexer
         while j < depth
           total += @indentEnd[j] - @indentStart[j]
           j++
-        throw new MambaSyntaxError 'indentation is ambiguous: this line is indented differently from the lines around it; use the same indentation for every line of a block', @line, total, @pos, null
+        first = @pos
+        first++ while first < len and isWs src.charCodeAt first
+        col = first - @lineStart + 1
+        throw new MambaSyntaxError 'this line is indented more than the block it ends and less than the block above it', @line, col, first, null, {code: 'MS1021', endColumn: col + 1, why: 'A line that is indented less than the previous line must line up with one of the open blocks; this one lines up with none of them.', fix: 'indent it to match one of the surrounding lines, using the same number of spaces throughout a block.'}
     # 4. a new indentation level
     if @pos < len and isWs src.charCodeAt @pos
       p = @pos
@@ -429,8 +454,8 @@ class Lexer
       if @ctx.length > 0 and @ctx[@ctx.length - 1] isnt CTX_INTERP
         open = @ctxTok[@ctxTok.length - 1]
         otext = @src.slice @starts[open], @ends[open]
-        @fail "unexpected #{text}: the #{otext} opened on line #{@lines[open]}, column #{@cols[open]} must be closed first", @pos, text
-      @fail "unexpected #{text}: nothing is open that it could close", @pos, text
+        @fail "#{text} does not match the #{otext} opened on line #{@lines[open]}, column #{@cols[open]}", @pos, text, {code: 'MS1023', opener: @starts[open], openerLabel: "the #{otext} was opened here", why: 'Brackets close in the reverse order they were opened.', fix: "close the #{otext} with #{CLOSER_OF[otext]} first, or change this #{text} to #{CLOSER_OF[otext]}."}
+      @fail "#{text} closes nothing: no bracket is open here", @pos, text, {code: 'MS1023', why: 'Every closing bracket needs an opening one before it.', fix: "remove this #{text}, or add the matching #{OPENER_OF[text]} earlier."}
     @ctx.pop()
     open = @ctxTok.pop()
     idx = @pushHere kind, @pos, @pos + 1
@@ -446,7 +471,7 @@ class Lexer
     if src.charCodeAt(p + 1) is 35 and src.charCodeAt(p + 2) is 35 and p + 3 < @len and src.charCodeAt(p + 3) isnt 35
       # block comment `### ... ###`
       close = src.indexOf '###', p + 4
-      @fail 'unclosed block comment: this ### is never closed', p, null if close is -1
+      @fail 'unclosed block comment: this ### is never closed', p, '###', {code: 'MS1014', why: 'A ### block comment runs until the next ###.', fix: 'add ### where the comment should end.'} if close is -1
       i = p
       while i < close
         if src.charCodeAt(i) is 10
@@ -470,7 +495,7 @@ class Lexer
       # the preprocessor still processes indentation after a continued line
       @lineStartIndent()
     else
-      @fail 'unexpected \\: a backslash is only allowed at the end of a line, to continue it', @pos, '\\'
+      @fail 'a backslash is only allowed at the end of a line, to continue it', @pos, '\\', {code: 'MS1024', why: 'Outside strings and regular expressions, a backslash has one job: as the last character of a line it joins the next line to this one.', fix: 'move the backslash to the end of the line, or remove it.'}
 
   # ---- words --------------------------------------------------------------
 
@@ -497,11 +522,12 @@ class Lexer
     else
       p = @matchIdentRe start
     if p is -1
-      @fail "unexpected character '#{src.charAt start}'", start, src.charAt start
+      @fail "unexpected character '#{src.charAt start}'", start, src.charAt(start), {code: 'MS1001', why: 'This character cannot start any MambaScript token.', fix: 'remove it; if the code was pasted, check for smart quotes or non-breaking spaces.'}
     text = src.slice start, p
     kind = KW[text]
     unless kind?
-      kind = if MACROS[text]? then MACRO else IDENT
+      # __NAME__ is reserved for macros; an unknown one is reported by the parser (MS1115)
+      kind = if MACROS[text]? or DUNDER.test(text) then MACRO else IDENT
     @pos = p
     # `and=`, `or=`, `also=`
     if (kind is T.AND or kind is T.OR or kind is T.ALSO) and src.charCodeAt(p) is 61 and src.charCodeAt(p + 1) isnt 61
@@ -533,7 +559,7 @@ class Lexer
       else
         q++ while q < len and (src.charCodeAt(q) is 48 or src.charCodeAt(q) is 49)
       if q is p
-        @fail "malformed number literal '#{src.slice start, p}'", start, src.slice(start, p)
+        @fail "'#{src.slice start, p}' is not a valid number", start, src.slice(start, p), {code: 'MS1002', why: 'A number is digits with an optional decimal point or exponent (1.5e3), or 0x, 0b, 0o followed by digits of that base.', fix: 'fix the digits, or put a space between the number and the word after it.'}
       p = q
     else
       if c is 48
@@ -576,7 +602,7 @@ class Lexer
     pieceLineStart = @lineStart
     loop
       if @pos >= len
-        @fail "unclosed string: the #{src.slice start, start + quoteLen} on line #{@lines[startTok]}, column #{@cols[startTok]} is never closed", start, null
+        @fail "unclosed string: the #{src.slice start, start + quoteLen} on line #{@lines[startTok]}, column #{@cols[startTok]} is never closed", start, src.slice(start, start + quoteLen), {code: 'MS1010', why: (if quoteLen is 3 then 'A block string ends with the same triple quote it started with.' else 'A string ends with the same quote it started with, on the same line; a string that spans lines needs triple quotes.'), fix: (if quoteLen is 3 then "add the closing #{src.slice start, start + quoteLen}." else "add the closing #{src.charAt start}, or use \"\"\" for a string that spans lines.")}
       c = src.charCodeAt @pos
       if c is q and (not heredoc or (src.charCodeAt(@pos + 1) is q and src.charCodeAt(@pos + 2) is q))
         val += src.slice chunk, @pos
@@ -651,7 +677,7 @@ class Lexer
       when 48    # \0
         nxt = src.charCodeAt p + 2
         if nxt < 128 and DIGIT[nxt] is 1
-          @fail 'octal escape sequences are not allowed in strings; use \\x00-style hex escapes', p, src.slice(p, p + 3)
+          @fail 'octal escape sequences are not allowed in strings', p, src.slice(p, p + 3), {code: 'MS1012', why: 'Octal escapes like \\012 are a legacy JavaScript feature that strict mode forbids.', fix: 'write the character as a hex escape (\\x0A) or a unicode escape (\\u000A).'}
         set val + '\0'
         return p + 2
       when 98 then set val + '\b'
@@ -662,7 +688,7 @@ class Lexer
       when 114 then set val + '\r'
       else
         if p + 1 >= src.length
-          @fail 'a string cannot end with a lone backslash', p, '\\'
+          @fail 'a string cannot end with a lone backslash', p, '\\', {code: 'MS1013', why: 'A backslash escapes the character after it, so a backslash right before the closing quote escapes the quote and the string never ends.', fix: 'write \\\\ for a literal backslash, or remove it.'}
         if c1 is 10
           @line++
           @lineStart = p + 2
@@ -673,7 +699,7 @@ class Lexer
     src = @src
     start = @pos
     close = src.indexOf '`', start + 1
-    @fail 'unclosed JavaScript literal: the ` is never closed', start, null if close is -1
+    @fail 'unclosed JavaScript literal: the ` is never closed', start, '`', {code: 'MS1015', why: 'Backticks hold raw JavaScript and run to the next backtick.', fix: 'add the closing `, or escape a backtick inside the JavaScript as \\`.'} if close is -1
     line = @line
     col = start - @lineStart + 1
     i = start
@@ -721,7 +747,7 @@ class Lexer
         @pos = q
         return
       unless @prevValue
-        @fail 'unterminated regular expression: the closing / must be on the same line', p, '/'
+        @fail 'unterminated regular expression: the closing / must be on the same line', p, '/', {code: 'MS1016', why: 'A /regex/ ends on the line it starts.', fix: 'add the closing /, or use a heregex (///…///) for a long or multi-line pattern.'}
     # division
     if src.charCodeAt(p + 1) is 61 and src.charCodeAt(p + 2) isnt 61
       idx = @pushHere COMPOUND_ASSIGN, p, p + 2
@@ -736,11 +762,11 @@ class Lexer
 
   checkFlags: (flags, at) ->
     if flags.length > 4
-      @fail "invalid regular expression flags '#{flags}'", at, flags
+      @fail "'#{flags}' is not a valid set of regular expression flags", at, flags, {code: 'MS1017', why: 'The flags after a regular expression are chosen from g, i, m, s, u and y.', fix: 'remove the flag that is not one of those, or add a space if the letters were meant as code.'}
     i = 0
     while i < flags.length
       if flags.indexOf(flags.charAt(i), i + 1) isnt -1
-        @fail "duplicate regular expression flag '#{flags.charAt i}'", at, flags
+        @fail "the regular expression flag '#{flags.charAt i}' is repeated", at, flags, {code: 'MS1017', why: 'Each flag may appear once.', fix: "write it once: /…/#{flags.charAt i}."}
       i++
     return
 
@@ -778,7 +804,7 @@ class Lexer
     @pos = start + 3
     loop
       if @pos >= len
-        @fail "unclosed heregex: the /// on line #{@lines[startTok]} is never closed", start, null
+        @fail "unclosed heregex: the /// on line #{@lines[startTok]} is never closed", start, '///', {code: 'MS1018', why: 'A heregex runs from /// to the next ///; whitespace and # comments inside are ignored.', fix: 'add the closing ///.'}
       c = src.charCodeAt @pos
       if c is 47 and src.charCodeAt(@pos + 1) is 47 and src.charCodeAt(@pos + 2) is 47
         p = @pos + 3
@@ -860,7 +886,7 @@ class Lexer
     @pos++
     loop
       if @pos >= len
-        @fail 'unclosed character class in heregex', @pos, null
+        @fail 'unclosed character class in a heregex', @pos, '[', {code: 'MS1019', why: 'A [ inside a regular expression starts a character class that must be closed with ].', fix: 'add the closing ], or escape the [ as \\[.'}
       c = src.charCodeAt @pos
       if c is 93
         @heregexPiece @pos, @pos + 1, HEREGEX_CLASS_CLOSE
@@ -971,7 +997,7 @@ class Lexer
       when 33   # !
         if c1 is 61 then (kind = T.NEQ; n = 2) else kind = T.BANG
       else
-        @fail "unexpected character '#{src.charAt p}'", p, src.charAt p
+        @fail "unexpected character '#{src.charAt p}'", p, src.charAt(p), {code: 'MS1001', why: 'This character cannot start any MambaScript token.', fix: 'remove it; if the code was pasted, check for smart quotes or non-breaking spaces.'}
     if compound?
       idx = @pushHere COMPOUND_ASSIGN, p, p + n
       @vals[idx] = compound

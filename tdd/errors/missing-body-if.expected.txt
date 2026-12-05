@@ -1,0 +1,11 @@
+missing-body-if.mamba:1:9  SyntaxError  expected an indented block or then, found newline
+
+> 1 | if ready
+    |         ^
+  2 | present 1
+
+  if, unless, while, until, forEvery and consider need a body: an indented block on the next line, or then followed by one statement on the same line.
+
+  Fix: indent the body on the next line, or write then and the statement on this line.
+
+  See https://mambascript.org/docs/reference/errors#ms1119

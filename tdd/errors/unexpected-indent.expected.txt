@@ -1,0 +1,11 @@
+unexpected-indent.mamba:2:3  SyntaxError  this line is indented but nothing opened a block
+
+  1 | x = 1
+> 2 |   y = 2
+    |   ^
+
+  Only a line that opens a block (a function body, if, forEvery, blueprint, an object literal, …) may be followed by a deeper indentation. The line above this one does not.
+
+  Fix: outdent this line to match the line above, or end the line above with something that opens a block (->, then, :).
+
+  See https://mambascript.org/docs/reference/errors#ms1101

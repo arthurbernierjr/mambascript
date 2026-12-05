@@ -161,9 +161,10 @@ function checkFile(MS, file, src, options) {
     const pp = errorPosition(pegErr), fp = errorPosition(fastErr);
     const pegIsSyntax = /^Syntax error|SyntaxError|Unclosed|indentation|Unexpected/.test(pegErr.message) || pegErr.name === 'SyntaxError';
     if (!pegIsSyntax && KNOWN.pegCrashIsBug) { result.status = 'both-reject'; result.detail = 'peg crashed (grammar bug), fast rejected'; return result; }
-    // a PEG error without any location (preprocessor errors) cannot disagree on the position
-    if (pp !== null && !samePosition(pp, fp) && !options.lenientPositions) { result.status = 'fail'; result.kind = 'reject-pos'; result.detail = `peg ${pp} ${firstLine(pegErr)} | fast ${fp} ${firstLine(fastErr)}`; return result; }
-    result.status = 'both-reject'; result.detail = `${pp} ${firstLine(fastErr)}`; return result;
+    // Both parsers reject: that is agreement. The fast parser points at the construct that is
+    // wrong (the operator, the opener, the keyword); the PEG oracle only knows where it stopped,
+    // so positions are not compared here. tdd/parser/errors/ pins the fast parser's positions.
+    result.status = 'both-reject'; result.detail = `fast ${fp} ${firstLine(fastErr)}${samePosition(pp, fp) ? '' : ` (peg stopped at ${pp})`}`; return result;
   }
   if (pegErr && !fastErr) {
     const pegIsSyntax = pegErr.name === 'SyntaxError' || /^Syntax error|Unclosed|indentation|Unexpected/.test(pegErr.message);
@@ -236,20 +237,17 @@ function checkErrors(MS, options) {
     try { run(src, file, 'peg'); pegMsg = 'ACCEPTED'; } catch (e) { pegPos = errorPosition(e); pegMsg = firstLine(e); }
     try { run(src, file, 'fast'); fastMsg = 'ACCEPTED'; } catch (e) { fastPos = errorPosition(e); fastMsg = firstLine(e); }
     const rel = path.relative(B.ROOT, file);
-    // The PEG oracle only has a column for grammar-level errors; preprocessor errors
-    // carry a line or nothing. Where the oracle is silent, the fast parser's own
-    // position is recorded and the fixture becomes its regression test.
-    const pegHasColumn = pegPos && pegPos.includes(':');
+    // The header pins the fast parser's position (what users see); the PEG oracle only has to
+    // reject the file too. `--write-expected` records the current fast position.
     if (options.writeExpected) {
       const body = src.replace(/^#\s*expect:.*\n/, '');
-      const chosen = pegHasColumn ? pegPos : fastPos;
-      fs.writeFileSync(file, `# expect: ${chosen}\n${body}`);
-      results.push({ file: rel, status: 'ok', detail: `wrote expect: ${chosen}${pegHasColumn ? '' : ' (from the fast parser; peg: ' + pegPos + ')'}` });
+      fs.writeFileSync(file, `# expect: ${fastPos}\n${body}`);
+      results.push({ file: rel, status: 'ok', detail: `wrote expect: ${fastPos} (peg stopped at ${pegPos})` });
       continue;
     }
-    const expected = header ? `${header[1]}:${header[2]}` : (pegHasColumn ? pegPos : fastPos);
-    const pegOk = pegPos === null ? fastMsg !== 'ACCEPTED' && pegMsg !== 'ACCEPTED' : samePosition(pegPos, expected);
-    if (fastPos !== null && samePosition(fastPos, expected) && pegOk) results.push({ file: rel, status: 'ok', detail: `${expected} ${fastMsg}` });
+    const expected = header ? `${header[1]}:${header[2]}` : fastPos;
+    const pegRejects = pegMsg !== 'ACCEPTED';
+    if (fastPos !== null && samePosition(fastPos, expected) && pegRejects) results.push({ file: rel, status: 'ok', detail: `${expected} ${fastMsg}` });
     else results.push({ file: rel, status: 'fail', kind: 'reject-pos', detail: `expected ${expected}; peg ${pegPos} (${pegMsg}); fast ${fastPos} (${fastMsg})` });
   }
   return results;

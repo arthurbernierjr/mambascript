@@ -1,0 +1,10 @@
+unclosed-heregex.mamba:1:5  SyntaxError  unclosed heregex: the /// on line 1 is never closed
+
+> 1 | r = ///abc
+    |     ^^^
+
+  A heregex runs from /// to the next ///; whitespace and # comments inside are ignored.
+
+  Fix: add the closing ///.
+
+  See https://mambascript.org/docs/reference/errors#ms1018

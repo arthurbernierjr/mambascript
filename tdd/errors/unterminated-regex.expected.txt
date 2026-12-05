@@ -1,0 +1,10 @@
+unterminated-regex.mamba:1:5  SyntaxError  unterminated regular expression: the closing / must be on the same line
+
+> 1 | r = /abc
+    |     ^
+
+  A /regex/ ends on the line it starts.
+
+  Fix: add the closing /, or use a heregex (///…///) for a long or multi-line pattern.
+
+  See https://mambascript.org/docs/reference/errors#ms1016

@@ -1,0 +1,163 @@
+# Diagnostics: one shape and one renderer for every error and warning the compiler reports
+# (syntax errors from the lexer and both parsers, type errors and warnings from the type walker).
+#
+# A diagnostic is a plain object:
+#   kind       'SyntaxError' | 'TypeError' | 'TypeWarning'
+#   code       stable id, e.g. 'MS1101'; the docs page lists every code (see CATALOGUE below)
+#   file       path shown in the header ('<input>' when compiling a string)
+#   line, column, endColumn   1-based; endColumn is exclusive and marks the span under the carets
+#   headline   one sentence naming the construct in MambaScript terms; never just "unexpected"
+#   why        a short paragraph: what the rule is and why this input breaks it
+#   fix        one concrete fix; may contain newlines (code lines) after the first sentence
+#   source     the source text used for the code frame
+#   related    optional [{line, column, endColumn, label}]: a second frame, e.g. "the ( was opened here"
+#
+# Rendering:
+#
+#   app.mamba:5:1  SyntaxError  yield outside a function
+#
+#     3 | squares = (x * x for x in nums when x > 1)
+#   > 5 | yield total
+#       | ^^^^^
+#     6 | present total
+#
+#     yield pauses a generator, so it can only appear inside a function (-> or =>).
+#
+#     Fix: put it in a function, which becomes a generator:
+#           totals = ->
+#             yield total
+#
+#     See https://mambascript.org/docs/reference/errors#ms4001
+{colourise, cleanMarkers} = require './helpers'
+
+SITE = 'https://mambascript.org/docs/reference/errors'
+
+spaces = (n) -> if n > 0 then (Array n + 1).join ' ' else ''
+carets = (n) -> if n > 0 then (Array n + 1).join '^' else '^'
+indent = (text, n) -> (spaces(n) + l for l in text.split '\n').join '\n'
+
+# The code frame: `before` lines of context above, `after` below, the offending line marked
+# with `>` and the span [column, endColumn) underlined.
+@frame = frame = (source, line, column = 1, endColumn, before = 3, after = 1) ->
+  return '' unless source? and line?
+  lines = source.split '\n'
+  lines.pop() if lines.length > 1 and lines[lines.length - 1] is ''
+  return '' unless lines.length
+  line = Math.min line, lines.length
+  first = Math.max 1, line - before
+  last = Math.min lines.length, line + after
+  width = String(last).length
+  out = []
+  n = first
+  while n <= last
+    text = cleanMarkers lines[n - 1] ? ''
+    num = String n
+    mark = if n is line then '>' else ' '
+    out.push "#{mark} #{spaces width - num.length}#{num} | #{text}"
+    if n is line
+      col = Math.max 1, column
+      span = if endColumn? and endColumn > col then endColumn - col else 1
+      out.push "  #{spaces width} | #{spaces col - 1}#{colourise 'red', carets span}"
+    n++
+  out.join '\n'
+
+@render = render = (d) ->
+  where = "#{d.file ? '<input>'}:#{d.line ? '?'}:#{d.column ? '?'}"
+  colour = if d.kind is 'TypeWarning' then 'yellow' else 'red'
+  parts = ["#{colourise 'bold', where}  #{colourise colour, d.kind ? 'Error'}  #{d.headline}"]
+  f = frame d.source, d.line, d.column, d.endColumn
+  if f
+    parts.push ''
+    parts.push f
+  for r in d.related ? []
+    rf = frame (r.source ? d.source), r.line, r.column, r.endColumn, 0, 0
+    if rf
+      parts.push ''
+      parts.push "  #{r.label}"
+      parts.push rf
+  if d.why
+    parts.push ''
+    parts.push indent d.why, 2
+  if d.fix
+    parts.push ''
+    fixLines = d.fix.split '\n'
+    parts.push "  Fix: #{fixLines[0]}"
+    parts.push indent(fixLines[1..].join('\n'), 7) if fixLines.length > 1
+  if d.code
+    parts.push ''
+    parts.push "  See #{SITE}##{d.code.toLowerCase()}"
+  parts.join '\n'
+
+@toJSON = (d) ->
+  out = {}
+  for key in ['kind', 'code', 'file', 'line', 'column', 'endColumn', 'headline', 'why', 'fix']
+    out[key] = d[key] if d[key]?
+  out.see = "#{SITE}##{d.code.toLowerCase()}" if d.code
+  out.related = ({line: r.line, column: r.column, endColumn: r.endColumn, label: r.label} for r in d.related) if d.related?.length
+  out
+
+# Attach a diagnostic to an Error: the rendering becomes its message, the fields stay reachable.
+@attach = (err, d) ->
+  err.diagnostic = d
+  err.code = d.code if d.code?
+  err.headline = d.headline
+  err.line = d.line if d.line?
+  err.column = d.column if d.column?
+  err.endColumn = d.endColumn if d.endColumn?
+  err.message = render d
+  err
+
+# Every code the compiler can emit, with the title the docs page uses. tdd/lang/error-messages.spec.mamba
+# checks that each `code:` used in src/ is listed here and that every entry is exercised by a test.
+@CATALOGUE =
+  # lexer (MS10xx)
+  MS1001: 'unexpected character'
+  MS1002: 'malformed number'
+  MS1010: 'unclosed string'
+  MS1011: 'unclosed interpolation'
+  MS1012: 'octal escape in a string'
+  MS1013: 'a string cannot end with a lone backslash'
+  MS1014: 'unclosed block comment'
+  MS1015: 'unclosed JavaScript literal'
+  MS1016: 'unterminated regular expression'
+  MS1017: 'invalid regular expression flags'
+  MS1018: 'unclosed heregex'
+  MS1019: 'unclosed character class in a heregex'
+  MS1020: 'inconsistent base indentation'
+  MS1021: 'ambiguous indentation'
+  MS1022: 'dedent inside an open bracket'
+  MS1023: 'unmatched closing bracket'
+  MS1024: 'a backslash is only allowed at the end of a line'
+  # parser (MS11xx)
+  MS1101: 'this line is indented but nothing opened a block'
+  MS1102: 'the file ended inside an open construct'
+  MS1103: 'expected one thing, found another'
+  MS1104: 'statement not allowed at the top level'
+  MS1105: 'the left side of an assignment is not assignable'
+  MS1106: 'a keyword or literal cannot be assigned to'
+  MS1107: 'the right side of an operator is missing'
+  MS1108: 'unclosed parenthesis'
+  MS1109: 'unclosed bracket'
+  MS1110: 'unclosed brace'
+  MS1111: 'unclosed call'
+  MS1112: 'expected a property name'
+  MS1113: 'expected an object key'
+  MS1114: 'an object key cannot be an interpolated string'
+  MS1115: 'unknown macro'
+  MS1116: 'expected a function literal'
+  MS1117: 'super followed by a property access'
+  MS1118: 'expected a class after new'
+  MS1119: 'expected an indented block or then'
+  MS1120: 'expected when or else inside consider'
+  MS1121: 'loop header'
+  MS1122: 'grab statement'
+  MS1123: 'type annotation'
+  MS1124: 'a keyword cannot be used as a value here'
+  MS1125: 'unexpected token'
+  MS1127: 'range or slice'
+  # the PEG fallback (MS19xx)
+  MS1900: 'the fallback parser could not continue here'
+  # types (MS20xx)
+  MS2001: 'value does not match the declared type'
+  MS2002: 'double bind: a name was declared twice with different types'
+  MS2004: 'unknown type'

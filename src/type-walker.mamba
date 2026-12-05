@@ -110,7 +110,7 @@ walkVardef = (node, scope) ->
         # redeclaring an (inherited) field with a compatible type is fine
         val.typeAnnotation = node.expr
       else
-        reporter.add_error node, 'double bind: '+ symbol
+        reporter.add_error node, "#{symbol} is declared again with a different type", {code: 'MS2002', why: "A name keeps the type of its first declaration; #{symbol} already has one, and this declaration gives it a type the first one does not accept.", fix: "keep one annotation for #{symbol}, or use a different name for the second value."}
   else
     unless val = scope.getVar symbol
       scope.addVar
@@ -123,7 +123,7 @@ walkVardef = (node, scope) ->
       if val.typeAnnotation.implicit and val.typeAnnotation.identifier.typeRef is 'Any'
         val.typeAnnotation = node.expr
       else
-        reporter.add_error node, 'double bind: '+ symbol
+        reporter.add_error node, "#{symbol} is declared again with a different type", {code: 'MS2002', why: "A name keeps the type of its first declaration; #{symbol} already has one, and this declaration gives it a type the first one does not accept.", fix: "keep one annotation for #{symbol}, or use a different name for the second value."}
 
 walkProgram = (node, scope) ->
   walk node.body.statements, scope
@@ -464,7 +464,7 @@ walkAssignOp = (node, scope) ->
   # Identifier
   else if left.instanceof MS.Identifier
     if scope.getVarInScope(symbol) and preAnnotation
-      return reporter.add_error node, 'double bind: '+ symbol
+      return reporter.add_error node, "#{symbol} is declared again with a different type", {code: 'MS2002', why: "A name keeps the type of its first declaration; #{symbol} already has one, and this declaration gives it a type the first one does not accept.", fix: "keep one annotation for #{symbol}, or use a different name for the second value."}
 
     if left.typeAnnotation? and right.typeAnnotation?
       if left.typeAnnotation?.properties?

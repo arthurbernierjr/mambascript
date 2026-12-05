@@ -1,0 +1,33 @@
+# Snapshot tests for the rendered diagnostics. Every tdd/errors/*.mamba is compiled with the fast
+# parser; its rendering (ANSI stripped, path replaced) must equal tdd/errors/<name>.expected.txt.
+# A missing expected file is written on first run (like a jest snapshot); set
+# MAMBA_WRITE_EXPECTED=1 to rewrite all of them after an intentional wording change, then review
+# the diff.
+fs = require 'fs'
+path = require 'path'
+libDir = process.env.MAMBA_LIB ? path.join(__dirname, '..', '..', 'lib')
+MambaScript = require path.resolve(libDir, 'module')
+
+dir = __dirname
+strip = (s) -> s.replace /\x1B\[[0-9;]*m/g, ''
+cases = (f for f in fs.readdirSync(dir) when /\.mamba$/.test(f) and not /\.spec\.mamba$/.test f).sort()
+
+render = (file) ->
+  src = fs.readFileSync path.join(dir, file), 'utf8'
+  mode = if /^#\s*typecheck/m.test src then 'error' else 'off'
+  try
+    MambaScript.parse src, {filename: file, typeCheck: mode, parser: 'fast'}
+    return "(accepted)\n"
+  catch e
+    strip(e.message) + '\n'
+
+describe 'rendered diagnostics', ->
+  expect(cases.length).toBeGreaterThan 10
+  for file in cases then do (file) ->
+    it file, ->
+      actual = render file
+      expectedFile = path.join dir, file.replace(/\.mamba$/, '.expected.txt')
+      if process.env.MAMBA_WRITE_EXPECTED or not fs.existsSync expectedFile
+        fs.writeFileSync expectedFile, actual
+      expect(actual).toBe fs.readFileSync(expectedFile, 'utf8')
+  return

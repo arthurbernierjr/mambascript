@@ -1,0 +1,10 @@
+js-function.mamba:1:1  SyntaxError  function is JavaScript; MambaScript spells it differently
+
+> 1 | function hi() {}
+    | ^^^^^^^^
+
+  MambaScript has no function keyword; a function is an arrow.
+
+  Fix: write (a, b) -> a + b, or name it with greet = (name) -> "Hi #{name}".
+
+  See https://mambascript.org/docs/reference/errors#ms1124

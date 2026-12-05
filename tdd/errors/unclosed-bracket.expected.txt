@@ -1,0 +1,11 @@
+unclosed-bracket.mamba:1:8  SyntaxError  unclosed [: the [ on line 1, column 8 is never closed
+
+> 1 | list = [1, 2
+    |        ^
+  2 | x = 3
+
+  Brackets must be balanced; this [ is still open when its block or the file ends.
+
+  Fix: add the matching ] where the expression ends, or remove this [.
+
+  See https://mambascript.org/docs/reference/errors#ms1109

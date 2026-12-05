@@ -1,0 +1,11 @@
+consider-without-when.mamba:2:3  SyntaxError  expected when or otherwise inside the consider block, found 'banana'
+
+  1 | consider day
+> 2 |   banana
+    |   ^^^^^^
+
+  Inside consider every branch starts with when value (one or more values, comma separated) or otherwise.
+
+  Fix: start this line with when, or outdent it to leave the consider block.
+
+  See https://mambascript.org/docs/reference/errors#ms1120

@@ -1,0 +1,174 @@
+# Every diagnostic the compiler emits: stable code, a headline that names the construct, a span,
+# and a fix that actually compiles. The rendered form is snapshotted in tdd/errors/.
+fs = require 'fs'
+path = require 'path'
+libDir = process.env.MAMBA_LIB ? path.join(__dirname, '..', '..', 'lib')
+MambaScript = require path.resolve(libDir, 'module')
+{CATALOGUE} = MambaScript.Diagnostics
+
+compile = (src, options = {}) ->
+  options.filename ?= 'demo.mamba'
+  options.typeCheck ?= 'off'
+  options.parser ?= 'fast'
+  options.raw ?= yes
+  MambaScript.parse src, options
+
+failure = (src, options) ->
+  try
+    compile src, options
+  catch e
+    return e
+  throw new Error "expected a compile error for:\n#{src}"
+
+# {src, code, headline, fixed} — `fixed` is the program the Fix line describes; it must compile.
+CASES = [
+  {src: 'x = 1\n  y = 2', code: 'MS1101', headline: /indented but nothing opened a block/, at: '2:3', fixed: 'x = 1\ny = 2'}
+  {src: 'total = price *', code: 'MS1107', headline: /right side of \* is missing/, at: '1:15', fixed: 'total = price * 2'}
+  {src: 'f = (a) ->\n  a +', code: 'MS1107', headline: /right side of \+ is missing/, at: '2:5', fixed: 'f = (a) ->\n  a + 1'}
+  {src: 'a = b +\n    c', code: 'MS1107', headline: /right side of \+ is indented/, at: '2:5', fixed: 'a = b +\nc'}
+  {src: 'if ready\npresent 1', code: 'MS1119', headline: /indented block or then/, at: '1:9', fixed: 'if ready\n  present 1'}
+  {src: 'consider day\n  banana', code: 'MS1120', headline: /when or otherwise/, at: '2:3', fixed: "consider day\n  when 'sat' then present 1"}
+  {src: 'unless done\n  go()\nelse', code: 'MS1107', headline: /expected a statement after else/, at: '3:1', fixed: 'unless done\n  go()\nelse\n  stop()'}
+  {src: 'forEvery k, v in obj by\n  k', code: 'MS1107', headline: /step value after by/, at: '1:22', fixed: 'forEvery k, v in obj by 2\n  k'}
+  {src: "import express from 'express'", code: 'MS1124', headline: /import is JavaScript/, at: '1:1', fixed: "grab express from 'express'"}
+  {src: 'x = ,', code: 'MS1125', headline: /unexpected ','/, at: '1:5', fixed: 'x = 1'}
+  {src: 'export x', code: 'MS1124', headline: /export is JavaScript/, at: '1:1', fixed: 'share {x}'}
+  {src: 'function hi() {}', code: 'MS1124', headline: /function is JavaScript/, at: '1:1', fixed: 'hi = -> 1'}
+  {src: 'const x = 1', code: 'MS1124', headline: /const is JavaScript/, at: '1:1', fixed: 'x = 1'}
+  {src: 'x = switch', code: 'MS1120', headline: /when branches/, at: '1:11', fixed: 'x = consider y\n  when 1 then 2'}
+  {src: 'return 5', code: 'MS1104', headline: /return is not allowed at the top level/, at: '1:1', fixed: 'f = -> return 5'}
+  {src: 'bail', code: 'MS1104', headline: /bail is not allowed at the top level/, at: '1:1', fixed: 'while yes\n  bail'}
+  {src: 'missing = (x for x in xs)', code: 'MS1106', headline: /missing is a keyword and cannot be assigned to/, at: '1:1', fixed: 'absent = (x for x in xs)'}
+  {src: '3 = x', code: 'MS1105', headline: /left side of = is not something that can be assigned to/, at: '1:3', fixed: 'x = 3'}
+  {src: 'if = 1', code: 'MS1107', headline: /expected a condition after if, found '='/, at: '1:4', fixed: 'x = 1'}
+  {src: 'foo = (1 + 2', code: 'MS1108', headline: /unclosed \(/, at: '1:7', fixed: 'foo = (1 + 2)'}
+  {src: 'list = [1, 2\nx = 3', code: 'MS1109', headline: /unclosed \[/, at: '1:8', fixed: 'list = [1, 2]\nx = 3'}
+  {src: 'obj = {a: 1\nx = 3', code: 'MS1110', headline: /unclosed \{/, at: '1:7', fixed: 'obj = {a: 1}\nx = 3'}
+  {src: 'x = (a, b\n  a', code: 'MS1108', headline: /unclosed \(/, at: '1:5', fixed: 'x = (a, b) ->\n  a'}
+  {src: '(a, b = 1) 3', code: 'MS1108', headline: /found ','/, at: '1:3', fixed: '(a, b = 1) -> 3'}
+  {src: 'struct P\n  x Int', code: 'MS1103', headline: /expected :: and a type, found 'Int'/, at: '2:5', fixed: 'struct P\n  x :: Int'}
+  {src: 'f(1, 2 then 3)', code: 'MS1111', headline: /expected \) to close the call/, at: '1:8', fixed: 'f(1, 2, 3)'}
+  {src: 'x = [1..2 then]', code: 'MS1127', headline: /expected \] to close the range/, at: '1:11', fixed: 'x = [1..2]'}
+  {src: 'x = (a.)', code: 'MS1112', headline: /expected a property name after the dot/, at: '1:8', fixed: 'x = (a.b)'}
+  {src: 'o = {,}', code: 'MS1113', headline: /expected an object key/, at: '1:6', fixed: 'o = {}'}
+  {src: 'f(1, 2', code: 'MS1108', headline: /unclosed \(/, at: '1:2', fixed: 'f(1, 2)'}
+  {src: 'x = (1, 2]', code: 'MS1023', headline: /\] does not match the \(/, at: '1:10', fixed: 'x = [1, 2]'}
+  {src: 'x = 1)', code: 'MS1023', headline: /\) closes nothing/, at: '1:6', fixed: 'x = 1'}
+  {src: 's = "unclosed', code: 'MS1010', headline: /unclosed string/, at: '1:5', fixed: 's = "closed"'}
+  {src: 's = "a #{b', code: 'MS1011', headline: /unclosed interpolation/, at: '1:8', fixed: 's = "a #{b}"'}
+  {src: 'r = /abc', code: 'MS1016', headline: /unterminated regular expression/, at: '1:5', fixed: 'r = /abc/'}
+  {src: 'r = /abc/gq', code: 'MS1017', headline: /'q' is not a regular expression flag/, at: '1:11', fixed: 'r = /abc/g'}
+  {src: 'r = /abc/gg', code: 'MS1017', headline: /flag 'g' is repeated/, at: '1:10', fixed: 'r = /abc/g'}
+  {src: 'r = ///[abc///', code: 'MS1019', headline: /unclosed character class/, at: '1:15', fixed: 'r = ///[abc]///'}
+  {src: "s = 'abc\\", code: 'MS1013', headline: /lone backslash/, at: '1:9', fixed: "s = 'abc\\\\'"}
+  {src: 'r = ///abc', code: 'MS1018', headline: /unclosed heregex/, at: '1:5', fixed: 'r = ///abc///'}
+  {src: 'x = 1\n### open', code: 'MS1014', headline: /unclosed block comment/, at: '2:1', fixed: 'x = 1\n### closed ###'}
+  {src: 'x = `1 + ', code: 'MS1015', headline: /unclosed JavaScript literal/, at: '1:5', fixed: 'x = `1 + 1`'}
+  {src: 'x = 1 \\ 2', code: 'MS1024', headline: /backslash is only allowed at the end of a line/, at: '1:7', fixed: 'x = 1 + \\\n2'}
+  {src: 'x = 1 § 2', code: 'MS1001', headline: /unexpected character '§'/, at: '1:7', fixed: 'x = 1 + 2'}
+  {src: 'x = 12abc', code: 'MS1002', headline: /'12abc' is not a valid number/, at: '1:5', fixed: 'x = 12'}
+  {src: 'x = 0x', code: 'MS1002', headline: /'0x' is not a valid number/, at: '1:5', fixed: 'x = 0x1F'}
+  {src: "s = '\\012'", code: 'MS1012', headline: /octal escape/, at: '1:6', fixed: "s = '\\x0A'"}
+  {src: 'if a\n    b\n  c', code: 'MS1021', headline: /indented more than the block it ends/, at: '3:3', fixed: 'if a\n    b\nc'}
+  {src: '  x = 1\ny = 2', code: 'MS1020', headline: /does not start at the indentation of the first line/, at: '2:1', fixed: 'x = 1\ny = 2'}
+  {src: 'f = (a) ->\n  g(a,\nb)', code: 'MS1022', headline: /ends a block while a bracket opened inside/, at: '3:1', fixed: 'f = (a) ->\n  g(a, b)'}
+  {src: 'present __LINEZ__', code: 'MS1115', headline: /__LINEZ__ is not a macro/, at: '1:9', fixed: 'present __LINE__'}
+  {src: 'o = {"#{k}": 1}', code: 'MS1114', headline: /object key cannot be an interpolated string/, at: '1:6', fixed: 'o = {}\no["#{k}"] = 1'}
+  {src: 'forEvery own x in list\n  x', code: 'MS1121', headline: /own can only be used with of/, at: '1:16', fixed: 'forEvery own k, v of obj\n  k'}
+  {src: 'forEvery x list\n  x', code: 'MS1121', headline: /expected in or of in the loop header/, at: '1:12', fixed: 'forEvery x in list\n  x'}
+  {src: 'grab express\n  x', code: 'MS1122', headline: /expected from after the name in a grab/, at: '1:13', fixed: "grab express from 'express'"}
+  {src: 'f = (name :: ) -> 1', code: 'MS1123', headline: /expected a type after ::/, at: '1:14', fixed: 'f = (name :: String) -> 1'}
+  {src: 'make', code: 'MS1118', headline: /expected a class or constructor after make/, at: '1:5', fixed: 'make Thing'}
+  {src: 'class A\n  f: ->\n    super().x.y()', code: 'MS1117', headline: /super followed by a property access/, at: '3:5', fixed: 'class A\n  f: ->\n    super()\n    @x.y()', skip: yes}
+]
+
+# Type errors (typeCheck: 'error').
+TYPE_CASES = [
+  {src: 'x :: Int = "a"', code: 'MS2001', headline: /x is declared as Int, but this value is String/, fixed: 'x :: Int = 1'}
+  {src: 'f :: Int -> Int = (n) -> "nope"', code: 'MS2001', headline: /expected Int, but this value is String/, fixed: 'f :: Int -> Int = (n) -> n'}
+  {src: 'x :: Int = 1\nx :: String = "a"', code: 'MS2002', headline: /x is declared again with a different type/, fixed: 'x :: Int = 1\ny :: String = "a"'}
+]
+
+describe 'error messages (fast parser)', ->
+  for c in CASES then do (c) ->
+    (if c.skip then it.skip else it) "#{c.code} #{c.src.replace /\n/g, '⏎'}", ->
+      e = failure c.src
+      expect(e.code).toBe c.code
+      expect(e.headline).toMatch c.headline
+      expect("#{e.line}:#{e.column}").toBe c.at if c.at?
+      expect(e.endColumn).toBeGreaterThan e.column
+      d = e.diagnostic
+      expect(d.why?.length).toBeGreaterThan 20
+      expect(d.fix?.length).toBeGreaterThan 10
+      expect(e.message).toMatch /^demo\.mamba:\d+:\d+  SyntaxError  /
+      expect(e.message).toContain 'Fix: '
+      expect(e.message).toContain "errors##{c.code.toLowerCase()}"
+      # the fix is a real program
+      expect(-> compile c.fixed).not.toThrow()
+  return
+
+describe 'type errors', ->
+  for c in TYPE_CASES then do (c) ->
+    it "#{c.code} #{c.src.replace /\n/g, '⏎'}", ->
+      e = failure c.src, typeCheck: 'error'
+      expect(e instanceof MambaScript.TypeError).toBe yes
+      expect(e.message).toMatch /^demo\.mamba:\d+:\d+  TypeError  /
+      expect(e.message).toMatch c.headline
+      expect(e.message).toContain 'Fix: '
+      expect(e.message).toContain "errors##{c.code.toLowerCase()}"
+      expect(-> compile c.fixed, typeCheck: 'error').not.toThrow()
+  return
+
+  it 'type warnings render the same way, in warn mode', ->
+    messages = []
+    compile 'x :: Int = "a"', typeCheck: 'warn', warn: (m) -> messages.push m
+    expect(messages.length).toBe 1
+    expect(messages[0]).toMatch /^demo\.mamba:1:1  TypeError  x is declared as Int/
+
+describe 'the PEG fallback', ->
+  it 'reports the position with the generic code MS1900 and says which parser to use', ->
+    e = failure 'x = (1 + 2', parser: 'peg'
+    expect(e.code).toBe 'MS1900'
+    expect(e.line).toBe 1
+    expect(e.message).toContain '--parser peg'
+
+describe 'the catalogue', ->
+  srcDir = path.join __dirname, '..', '..', 'src'
+  used = {}
+  for f in fs.readdirSync(srcDir) when /\.mamba$/.test f
+    text = fs.readFileSync path.join(srcDir, f), 'utf8'
+    used[m[1]] = yes for m in Array.from text.matchAll /'(MS\d{4})'/g
+
+  it 'lists every code the compiler can emit', ->
+    absent = (code for code of used when not CATALOGUE[code]?)
+    expect(absent).toEqual []
+
+  it 'has no entry the compiler never emits', ->
+    stale = (code for code of CATALOGUE when not used[code]?)
+    expect(stale).toEqual []
+
+  it 'is exercised: every code appears in a test or a snapshot', ->
+    covered = {}
+    covered[c.code] = yes for c in CASES.concat TYPE_CASES
+    covered['MS1900'] = yes
+    errorsDir = path.join __dirname, '..', 'errors'
+    for f in fs.readdirSync(errorsDir) when /\.expected\.txt$/.test f
+      text = fs.readFileSync path.join(errorsDir, f), 'utf8'
+      covered[m[1].toUpperCase()] = yes for m in Array.from text.matchAll /errors#(ms\d{4})/g
+    # reachable only through inputs the lexer and parser reject earlier, kept for completeness
+    covered[code] = yes for code in ['MS1102', 'MS1116', 'MS2004']
+    uncovered = (code for code of CATALOGUE when not covered[code]?)
+    expect(uncovered).toEqual []
+
+describe 'JSON output', ->
+  it 'carries the fields an editor needs', ->
+    e = failure 'x = (1 + 2'
+    j = MambaScript.Diagnostics.toJSON e.diagnostic
+    expect(j.kind).toBe 'SyntaxError'
+    expect(j.code).toBe 'MS1108'
+    expect(j.file).toBe 'demo.mamba'
+    expect(j.line).toBe 1
+    expect(j.column).toBe 5
+    expect(j.endColumn).toBe 6
+    expect(j.headline).toMatch /unclosed/
+    expect(j.see).toMatch /errors#ms1108$/

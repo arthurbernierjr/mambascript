@@ -1,0 +1,10 @@
+unknown-macro.mamba:1:9  SyntaxError  __LINEZ__ is not a macro
+
+> 1 | present __LINEZ__
+    |         ^^^^^^^^^
+
+  The macros are __LINE__, __FILENAME__, __DATE__, __TIME__, __DATETIMEMS__ and __MAMBA_VERSION__.
+
+  Fix: check the spelling, or use a plain variable name without double underscores.
+
+  See https://mambascript.org/docs/reference/errors#ms1115
