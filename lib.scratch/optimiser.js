@@ -90,6 +90,12 @@ isTruthy = makeDispatcher(false, [
     }
   ],
   [
+    MS.BigInt,
+    function () {
+      return !/^(0[xob])?0+$/.test(this.data);
+    }
+  ],
+  [
     MS.Conditional,
     function () {
       return isTruthy(this.condition) && isTruthy(this.consequent) || isFalsey(this.condition) && isTruthy(this.alternate);
@@ -177,6 +183,12 @@ isFalsey = makeDispatcher(false, [
     MS.String,
     function () {
       return !this.data;
+    }
+  ],
+  [
+    MS.BigInt,
+    function () {
+      return /^(0[xob])?0+$/.test(this.data);
     }
   ],
   [
@@ -367,6 +379,7 @@ mayHaveSideEffects = makeDispatcher(false, [
     MS.Float,
     MS.Identifier,
     MS.Int,
+    MS.BigInt,
     MS.String,
     function () {
       return false;

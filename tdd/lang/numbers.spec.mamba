@@ -1,0 +1,81 @@
+# Numbers: separators (1_000_000), BigInt literals (10n, 0xFFn), the forms both parsers must agree on.
+vm = require 'vm'
+path = require 'path'
+libDir = process.env.MAMBA_LIB ? path.join(__dirname, '..', '..', 'lib')
+MambaScript = require path.resolve(libDir, 'module')
+
+js = (src, parser, typeCheck = 'off') ->
+  ast = MambaScript.parse src, {parser, typeCheck, raw: yes, optimise: yes}
+  MambaScript.js MambaScript.compile ast, bare: yes
+
+run = (src, parser) ->
+  ctx = {out: [], JSON, BigInt, Number}
+  ctx.console = {log: (x) -> ctx.out.push x}
+  vm.runInNewContext js(src, parser), ctx
+  ctx
+
+describe.each([['fast'], ['peg']]) 'numbers (%s)', (parser) ->
+  it 'digit separators are dropped', ->
+    {out} = run "present [1_000_000, 0b1010_1010, 0xFF_FF, 0o7_7, 1_000.000_1, 1e1_0]", parser
+    expect(out[0]).toEqual [1000000, 170, 65535, 63, 1000.0001, 1e10]
+
+  it 'BigInt literals keep every digit and print with the n suffix', ->
+    code = js "big = 9_007_199_254_740_993n\nhex = 0xFFn", parser
+    expect(code).toMatch /big = 9007199254740993n;/
+    expect(code).toMatch /hex = 0xFFn;/
+
+  it 'BigInt arithmetic is BigInt arithmetic', ->
+    # `**` compiles to Math.pow, which does not take BigInt: multiply instead
+    {out} = run "present [typeof 10n, 7n / 2n, 2n * 64n > 0n, (1n + 2n).toString()]", parser
+    expect(out[0]).toEqual ['bigint', BigInt(3), true, '3']
+
+  it 'a BigInt is truthy unless it is zero', ->
+    {out} = run "present [(if 0n then 'yes' else 'no'), (if 1n then 'yes' else 'no'), (if 0x0n then 'yes' else 'no')]", parser
+    expect(out[0]).toEqual ['no', 'yes', 'no']
+
+  it 'a digit separator needs digits on both sides', ->
+    expect(-> js "x = 1__0", parser).toThrow()
+    expect(-> js "x = 1_", parser).toThrow()
+    expect(-> js "x = 0x_FF", parser).toThrow()
+
+  it '_1 is a plain identifier', ->
+    {out} = run "_1 = 5\npresent _1", parser
+    expect(out[0]).toBe 5
+
+  it 'a BigInt cannot have a decimal point or an exponent', ->
+    expect(-> js "x = 1.5n", parser).toThrow()
+    expect(-> js "x = 1e3n", parser).toThrow()
+
+  it 'both parsers agree on the tree', ->
+    src = "a = 1_000\nb = 0xF_Fn\nc = 12n\nd = 3.5e1_0"
+    expect(js(src, 'fast')).toBe js(src, 'peg')
+  return
+
+describe 'numbers (fast parser diagnostics and types)', ->
+  fail = (src, options = {}) ->
+    try
+      js src, 'fast', options.typeCheck
+    catch e
+      return e
+    throw new Error 'expected an error'
+
+  it 'MS1003 for a misplaced separator', ->
+    e = fail 'x = 1__0'
+    expect(e.code).toBe 'MS1003'
+    expect(e.headline).toMatch /digit separator/
+
+  it 'MS1002 for a fractional BigInt', ->
+    e = fail 'x = 1.5n'
+    expect(e.code).toBe 'MS1002'
+    expect(e.headline).toMatch /not a valid BigInt/
+
+  it 'MS2007 when a BigInt meets an Int in arithmetic (strict types)', ->
+    e = fail 'x = 1n + 1', typeCheck: 'error'
+    expect(e instanceof MambaScript.TypeError).toBe yes
+    expect(e.message).toMatch /BigInt and Int cannot be mixed/
+    expect(-> js 'x = 1n + 1n\ny = Number(x) + 1', 'fast', 'error').not.toThrow()
+
+  it 'a BigInt literal has the BigInt type', ->
+    expect(-> js 'x :: BigInt = 10n', 'fast', 'error').not.toThrow()
+    expect(-> js 'x :: Int = 10n', 'fast', 'error').toThrow /declared as Int, but this value is BigInt/
+  return

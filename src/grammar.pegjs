@@ -1088,25 +1088,29 @@ bool
 
 
 Numbers
-  = "0b" bs:$(bit+) { return rp(new CS.Int(parseInt(bs, 2))); }
-  / "0o" os:$(octalDigit+) { return rp(new CS.Int(parseInt(os, 8))); }
-  / "0x" hs:$(hexDigit+) { return rp(new CS.Int(parseInt(hs, 16))); }
+  = "0b" bs:$(bit (bit / "_" &bit)*) "n" !identifierPart { return rp(new CS.BigInt('0b' + bs.replace(/_/g, ''))); }
+  / "0o" os:$(octalDigit (octalDigit / "_" &octalDigit)*) "n" !identifierPart { return rp(new CS.BigInt('0o' + os.replace(/_/g, ''))); }
+  / "0x" hs:$(hexDigit (hexDigit / "_" &hexDigit)*) "n" !identifierPart { return rp(new CS.BigInt('0x' + hs.replace(/_/g, ''))); }
+  / i:integer "n" !identifierPart { return rp(new CS.BigInt(i.replace(/_/g, ''))); }
+  / "0b" bs:$(bit (bit / "_" &bit)*) { return rp(new CS.Int(parseInt(bs.replace(/_/g, ''), 2))); }
+  / "0o" os:$(octalDigit (octalDigit / "_" &octalDigit)*) { return rp(new CS.Int(parseInt(os.replace(/_/g, ''), 8))); }
+  / "0x" hs:$(hexDigit (hexDigit / "_" &hexDigit)*) { return rp(new CS.Int(parseInt(hs.replace(/_/g, ''), 16))); }
   / base:decimal e:[eE] sign:[+-]? exponent:decimal {
       return rp(new CS.Float(parseFloat('' + base.data + e + sign + exponent.data, 10)));
     }
   / decimal
 
 decimal
-  // trailing and leading radix points are discouraged anyway
-  = integral:integer fractional:$("." decimalDigit+)? {
+  // trailing and leading radix points are discouraged anyway; `_` separates digits
+  = integral:integer fractional:$("." decimalDigit (decimalDigit / "_" &decimalDigit)*)? {
       return fractional
-        ? rp(new CS.Float(parseFloat(integral + fractional, 10)))
-        : rp(new CS.Int(+integral));
+        ? rp(new CS.Float(parseFloat((integral + fractional).replace(/_/g, ''), 10)))
+        : rp(new CS.Int(+integral.replace(/_/g, '')));
     }
 
 integer
   = "0"
-  / $([1-9] decimalDigit*)
+  / $([1-9] (decimalDigit / "_" &decimalDigit)*)
 
 decimalDigit = [0-9]
 hexDigit = [0-9a-fA-F]

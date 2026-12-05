@@ -1,0 +1,11 @@
+bigint-mix.mamba:2:5  TypeError  BigInt and Int cannot be mixed
+
+  1 | # typecheck
+> 2 | x = 1n + 1
+    |     ^^^^^^
+
+  JavaScript throws a TypeError when a BigInt meets a Number in arithmetic; the two kinds of number never convert on their own.
+
+  Fix: write both operands as BigInt (1n + 1n), or convert explicitly: Number(big) + 1.
+
+  See https://mambascript.org/docs/reference/errors#ms2007

@@ -11,7 +11,7 @@
 # ---------------------------------------------------------------------------
 KIND_NAMES = [
   'EOF', 'NEWLINE', 'INDENT', 'DEDENT'
-  'IDENT', 'NUMBER_INT', 'NUMBER_FLOAT'
+  'IDENT', 'NUMBER_INT', 'NUMBER_FLOAT', 'NUMBER_BIGINT'
   'STRING_START', 'STRING_PIECE', 'STRING_END', 'INTERP_START', 'INTERP_END'
   'REGEX', 'HEREGEX_START', 'HEREGEX_PIECE', 'HEREGEX_END', 'JSLITERAL', 'MACRO'
   # keywords

@@ -45,3 +45,15 @@ Still open:
 - a method whose declared member type is `Number -> Number` may return a `String`;
 - a `constructor :: String -> ()` annotation is not compared with the constructor's parameter list.
 The tenth case (`f :: Int -> Int = (@n) -> n`, an untyped `Any` body) is accepted on purpose: 2.0 types are gradual.
+
+## Output target (2026-12-05)
+- `**` compiles to `Math.pow`, so it cannot be used with BigInt operands (`2n ** 64n` throws at run time). A native `**` in the output needs an escodegen precedence entry; do it with the ES2020 output-target option (native `?.`, `??`, `let`/`const`).
+
+## Easter egg candidate (user, 2026-12-05): `the` for constants
+`the PI = 3.14159` reads as a sentence. The user's worry: the output declares every variable with a
+hoisted `var`, so a real `const` would change scoping rules. Design that avoids it: `the` is a
+compile-time constant, not a `const` in the output. The compiler emits the usual `var`, remembers
+the name as constant in scope, and reports any later assignment (`PI = 3`, `PI += 1`, `PI++`,
+destructuring into PI) as a diagnostic (MS12xx, "PI was declared with `the` and cannot change"),
+including inside nested functions. Block scoping stays as it is. For 2.1, with the style guide
+marking it Basics.

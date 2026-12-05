@@ -33,6 +33,12 @@
   `scripts/perf-gate.js` enforces the speed-up in CI; a nightly workflow fuzzes.
 - Known deviations are listed in `tdd/parser/parity-exceptions.txt`;
   pre-existing compiler bugs found along the way are in `todos.md`.
+- **Numeric separators and BigInt** (2026-12-05): `1_000_000`, `0b1010_1010`, `1_000.000_1`; `10n`,
+  `0xFFn`, `9_007_199_254_740_993n` printed verbatim so no digit is rounded. BigInt literals have the
+  `BigInt` type; mixing a BigInt with an Int in arithmetic is a type error (MS2007). A misplaced
+  separator (`1__0`, `1_`) and a fractional BigInt (`1.5n`) are diagnostics. Both parsers;
+  `examples/numbers.mamba`; `tdd/lang/numbers.spec.mamba`. `**` still compiles to `Math.pow`, which
+  does not take BigInt (noted in todos.md).
 - **Object rest and spread** (2026-12-05): `{id, password, safe...} = user` collects the keys the
   pattern did not name (own enumerable keys, shallow); `{defaults..., options..., version: 2}`
   copies objects into a literal in source order with later keys winning; `nothing`/`missing`

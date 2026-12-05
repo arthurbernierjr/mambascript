@@ -182,6 +182,7 @@ createNodes
         null
         Int: null # :: float -> Int
         Float: null # :: float -> Float
+        BigInt: null # :: string -> BigInt (the digits as written, without separators or the n)
       ]
       String: null # :: string -> String
     ]

@@ -32,6 +32,11 @@ primitives = {
     isPrimitive: true,
     identifier: { typeRef: 'Int' }
   },
+  BigIntType: {
+    nodeType: 'primitiveIdentifier',
+    isPrimitive: true,
+    identifier: { typeRef: 'BigInt' }
+  },
   FloatType: {
     nodeType: 'primitiveIdentifier',
     isPrimitive: true,
@@ -74,6 +79,7 @@ initializeGlobalTypes = function (node) {
   node.addPrimitiveType(primitives.AnyType);
   node.addPrimitiveType(primitives.StringType);
   node.addPrimitiveType(primitives.IntType);
+  node.addPrimitiveType(primitives.BigIntType);
   node.addPrimitiveType(primitives.FloatType);
   node.addPrimitiveType(primitives.NumberType);
   node.addPrimitiveType(primitives.BooleanType);

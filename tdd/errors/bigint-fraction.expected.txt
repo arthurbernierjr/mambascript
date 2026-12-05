@@ -1,0 +1,10 @@
+bigint-fraction.mamba:1:5  SyntaxError  '1.5n' is not a valid BigInt
+
+> 1 | x = 1.5n
+    |     ^^^^
+
+  A BigInt is a whole number: digits (or 0x, 0b, 0o digits) followed by n; it cannot have a decimal point or an exponent.
+
+  Fix: drop the n to keep a Float, or drop the decimal point / exponent to make it a BigInt.
+
+  See https://mambascript.org/docs/reference/errors#ms1002
