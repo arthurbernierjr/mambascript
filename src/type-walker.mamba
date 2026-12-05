@@ -553,13 +553,13 @@ walkNumbers = (node, scope) ->
 
 
 moduleToProperties = (mod) ->
-  properties = _.cloneDeep mod._this
+  properties = mod._this.slice()
   mod._modules.forEach ({scope, identifier}) =>
     properties.push
       nodeType: 'moduleRef'
       identifier: _.cloneDeep identifier
       moduleId: scope.id
-  _.cloneDeep properties
+  properties
 
 walkIdentifier = (node, scope) ->
   if val = scope.getVarInScope(node.data)
@@ -574,12 +574,15 @@ walkIdentifier = (node, scope) ->
   else
     node.typeAnnotation ?= ImplicitAny
 
+# Every `@` gets its own member list (so later pushes do not reach the scope)
+# sharing the member entries; deep-copying them for each `this` was a quarter
+# of a compile on class-heavy code.
 walkThis = (node, scope) ->
   node.typeAnnotation =
     nodeType: 'members'
     implicit: true
     identifier: createIdentifier('[this]')
-    properties: _.cloneDeep scope._this
+    properties: scope._this.slice()
 
 walkDynamicMemberAccessOp = (node, scope) ->
   node.typeAnnotation ?= ImplicitAny
@@ -691,13 +694,16 @@ walkClass = (node, scope) ->
         identifier:
           typeRef: arg.identifier.typeRef
 
+  # Inherited members get their own entry per class (a shallow copy) and share
+  # the annotation trees: annotations are cloned before they are mutated
+  # everywhere else, and deep-copying them here was a quarter of a compile.
   # has parent class?
   if node.implementArguments?.length
     for implArg in node.implementArguments
       parentAnnotation = scope.getTypeByIdentifier(implArg.identifier) # TODO: member access
       if parentAnnotation?.properties?.length
         parentAnnotation?.properties?.map (prop) ->
-          classScope.addThis _.cloneDeep(prop)
+          classScope.addThis _.clone(prop)
 
   # has parent class?
   if node.parent?
@@ -707,12 +713,12 @@ walkClass = (node, scope) ->
       # should be clone?
       if parentStaticAnnotation?.typeAnnotation?.properties?.length
         for prop in parentStaticAnnotation.typeAnnotation.properties
-          staticAnn.properties.push _.cloneDeep(prop)
+          staticAnn.properties.push _.clone(prop)
 
     parentAnnotation = scope.getTypeByIdentifier(createIdentifier node.parent)
     if parentAnnotation
       parentAnnotation.properties.map (prop) ->
-        classScope.addThis _.cloneDeep(prop)
+        classScope.addThis _.clone(prop)
 
   # collect @values first for recursive
   if node.body?.statements?

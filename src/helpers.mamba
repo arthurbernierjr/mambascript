@@ -115,41 +115,54 @@ usedAsExpression_ = (ancestors) ->
 # environment enrichments that occur when this node is evaluated
 # Note: these are enrichments of the *surrounding* environment; while function
 # parameters do enrich *an* environment, that environment is newly created
-envEnrichments_ = (inScope = []) ->
-  possibilities = nub switch
-    when @instanceof CS.AssignOp
+# The names a subtree may bring into scope depend only on the subtree, so they
+# are computed once per node (a WeakMap: nodes are never mutated structurally
+# once built, replacement nodes are fresh objects). Before this cache every
+# level of the optimiser and compiler walks rescanned the whole subtree below
+# it, which was close to half of a compile.
+envPossibilities = new WeakMap
+possibilitiesOf = (node) ->
+  return [] unless node?
+  cached = envPossibilities.get node
+  return cached if cached?
+  result = nub switch
+    when node.instanceof CS.AssignOp
       concat [
-        beingDeclared @assignee
-        envEnrichments @expression
+        beingDeclared node.assignee
+        possibilitiesOf node.expression
       ]
-    when @instanceof CS.Class
+    when node.instanceof CS.Class
       concat [
-        beingDeclared @nameAssignee
-        envEnrichments @parent
+        beingDeclared node.nameAssignee
+        possibilitiesOf node.parent
       ]
-    when @instanceof CS.ForIn, CS.ForOf
+    when node.instanceof CS.ForIn, CS.ForOf
       concat [
-        beingDeclared @keyAssignee
-        beingDeclared @valAssignee
-        envEnrichments @target
-        envEnrichments @step
-        envEnrichments @filter
-        envEnrichments @body
+        beingDeclared node.keyAssignee
+        beingDeclared node.valAssignee
+        possibilitiesOf node.target
+        possibilitiesOf node.step
+        possibilitiesOf node.filter
+        possibilitiesOf node.body
       ]
-    when @instanceof CS.Try
+    when node.instanceof CS.Try
       concat [
-        beingDeclared @catchAssignee
-        envEnrichments @body
-        envEnrichments @catchBody
-        envEnrichments @finallyBody
+        beingDeclared node.catchAssignee
+        possibilitiesOf node.body
+        possibilitiesOf node.catchBody
+        possibilitiesOf node.finallyBody
       ]
-    when @instanceof CS.Functions then []
+    when node.instanceof CS.Functions then []
     else
-      concatMap @childNodes, (child) =>
-        if child in @listMembers
-        then concatMap this[child], (m) -> envEnrichments m, inScope
-        else envEnrichments this[child], inScope
-  difference possibilities, inScope
+      concatMap node.childNodes, (child) ->
+        if child in node.listMembers
+        then concatMap node[child], possibilitiesOf
+        else possibilitiesOf node[child]
+  envPossibilities.set node, result
+  result
+
+envEnrichments_ = (inScope = []) ->
+  difference (possibilitiesOf this), inScope
 
 @envEnrichments = envEnrichments = (node, args...) ->
   if node? then envEnrichments_.apply node, args else []

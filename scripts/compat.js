@@ -47,9 +47,13 @@ const baseline = baselineDir && baselineDir !== compilerDir ? B.loadCompiler(bas
 const golden = goldenDir && goldenDir !== compilerDir ? B.loadCompiler(goldenDir) : null;
 let total = 0, warnings = 0, preexisting = 0, goldenChecked = 0, goldenAllowed = 0;
 const failures = [];
+// generated JavaScript plus the type warnings (ANSI stripped): the type checker leaves no trace in
+// the output, so its diagnostics are compared as well
 function goldenJs(compiler, src, file) {
   delete global._root_;
-  return compiler.js(compiler.compile(compiler.parse(src, { raw: true, optimise: true, filename: file, inputSource: file, typeCheck: 'off', parser }), { bare: true }));
+  const warnings = [];
+  const js = compiler.js(compiler.compile(compiler.parse(src, { raw: true, optimise: true, filename: file, inputSource: file, typeCheck: 'warn', warn: (m) => warnings.push(String(m).replace(/\x1b\[[0-9;]*m/g, '')), parser }), { bare: true }));
+  return js + '\n/* warnings */\n' + warnings.join('\n');
 }
 function baselineAccepts(src, file) {
   if (!baseline) return true;
