@@ -47,6 +47,14 @@
   value word (`{nothing..., a: 1}`) as the value, not as a bare name; `arguments` inside a collected
   loop (`(arg * 2 for arg in arguments)`) means the enclosing function's arguments, not the
   collecting helper's (the Smooth MambaScript book's `print` helper).
+- **Fixes from the goat-cafe rebuild and the docs pages** (2026-12-05): a `blueprint` declared
+  inside a function gets its `var` (it was an implicit global: the class wrapper's inner function
+  declaration was counted as the outer declaration); `{@state..., c: 3}` and `{@props.style...}`
+  spread members of `this`; `a === b` and `a !== b` report "=== is JavaScript; MambaScript spells it
+  is" instead of "unexpected '='"; `x or= v` on an unassigned name names `or=` (not `?=`) and says
+  what to do; Decision's tag table no longer carries newlines in `button`, `em`, `hgroup`, `object`,
+  `section`, `tfoot`, `param` (the element lists span lines); the type walker no longer crashes on a
+  typed function assigned to a member of an imported constructor's instance.
 - **REPL** (2026-12-05): Ctrl-V multiline mode works again (it threw `initialPrompt is not defined`;
   the prompt text is read with `getPrompt()` as today's Node exposes it) and `.history` is a real REPL
   command (it was registered under a key Node no longer reads). The legacy REPL tests only passed

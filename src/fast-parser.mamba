@@ -351,6 +351,10 @@ class Parser
       else
         text = @text t
         hint = JS_HINTS[text]
+        if text is '=' and t > 0 and not @spaceBefore(t) and @text(t - 1) in ['==', '!=']
+          # `===` / `!==`: two tokens, the second one stray
+          word = if @text(t - 1) is '==' then 'is' else 'isnt'
+          @fail "#{@text t - 1}= is JavaScript; MambaScript spells it #{word}", t - 1, {code: 'MS1124', endColumn: @cols[t] + 1, why: "Every comparison in MambaScript is strict, so there is no separate === spelling: #{word} (and the two-character #{@text t - 1}) compile to #{@text t - 1}=.", fix: "write a #{word} b."}
         if hint?
           @fail "#{text} is JavaScript; MambaScript spells it differently", t, {code: 'MS1124', why: hint.why, fix: hint.fix}
         else if k isnt IDENT and isWordKind(k)
@@ -1574,6 +1578,13 @@ class Parser
       return @parseImplicitObjectMember()
     if @at(T.AT) and isWordKind(@kindAt @i + 1) and not @spaceBefore(@i + 1)
       v = @parsePrimary no
+      if @at(T.DOT) or @at(T.LBRACKET) or (@at(T.ELLIPSIS) and not @spaceBefore(@i))
+        # `{@state...}`, `{@props.style...}`: a spread of a member of this
+        v = @parseChain v, t, yes, no
+        unless @at(T.ELLIPSIS) and not @spaceBefore(@i)
+          @fail "expected ... after #{@text(t)}#{@text(t + 1)} to spread it into the object, found #{@describe @i}", null, {code: 'MS1128', why: 'Inside braces a member expression can only appear as a spread (expr...); a key is a plain name, string or number.', fix: "write {@name...} to spread it, or give it a key: name: @name."}
+        @next()
+        return @rp new CS.Spread(v), t
       key = @p (new CS.String v.memberName).g(), t
       return @rp new CS.ObjectInitialiserMember(key, v), t
     v = @parseObjectKey()

@@ -21,6 +21,9 @@ describe 'Decision', ->
     expect(require('../../lib/module').Decision).toBe Decision
     expect(tags.div).toBeDefined()
     expect(tags.br).toBeDefined()
+    # the element lists in the source span lines: every name must come out trimmed
+    for name in ['button', 'em', 'hgroup', 'object', 'section', 'tfoot', 'param']
+      expect(typeof tags[name]).toBe 'function'
     return
 
   it 'builds elements through the pragma', ->

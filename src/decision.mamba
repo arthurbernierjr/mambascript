@@ -23,7 +23,8 @@ elements =
 merge_elements = (args...) ->
   result = []
   for a in args
-    for element in elements[a].split ' '
+    # the element lists span several lines, so split on any whitespace
+    for element in elements[a].split /\s+/ when element
       result.push element unless element in result
   result
 
