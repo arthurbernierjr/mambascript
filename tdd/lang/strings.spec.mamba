@@ -1,0 +1,53 @@
+# Strings: interpolation, heredocs, escapes, regexes and heregexes.
+# The programs under test are written in single-quoted strings so that their #{ } is not interpolated
+# by this file; a \\ in them is one backslash in the program.
+{parsers, run, first, evaluate, code, agree, failure} = require './_support'
+
+describe.each(parsers) 'strings (%s)', (parser) ->
+  describe 'interpolation', ->
+    it 'double quotes interpolate, single quotes do not', ->
+      expect(first 'x = 2\npresent ["a #{x} b", \'a #{x} b\']', parser).toEqual ['a 2 b', 'a #{x} b']
+
+    it 'any expression goes inside, including nested strings and conditionals', ->
+      expect(first 'present "#{if yes then "in" else \'out\'}-#{[1, 2].length}"', parser).toBe 'in-2'
+
+    it 'a backslash before #{ keeps it literal', ->
+      expect(first 'present "\\#{x}"', parser).toBe '#{x}'
+
+    it 'interpolation compiles to string concatenation', ->
+      expect(code 'x = "a #{b} c"', parser).toMatch /'a ' \+ b \+ ' c'/
+
+  describe 'heredocs', ->
+    it 'strip the common indentation and the surrounding newlines', ->
+      src = 'present """\n    one\n      two\n    three\n  """'
+      expect(first src, parser).toBe 'one\n  two\nthree'
+
+    it 'double-quoted heredocs interpolate, single-quoted ones do not', ->
+      expect(first 'n = 1\npresent ["""\n  a #{n}\n  """, \'\'\'\n  a #{n}\n  \'\'\']', parser).toEqual ['a 1', 'a #{n}']
+
+    it 'quotes inside heredocs need no escaping', ->
+      expect(first 'present """say "hi" and \'bye\'"""', parser).toBe 'say "hi" and \'bye\''
+
+  describe 'escapes', ->
+    it 'the usual escapes work', ->
+      expect(evaluate '[\'a\\nb\'.length, \'\\t\'.charCodeAt(0), \'\\u0041\', \'\\x41\', \'back\\\\slash\']', parser).toEqual [3, 9, 'A', 'A', 'back\\slash']
+
+    it 'a string may span lines and keeps the line break as written', ->
+      expect(first 'present "one\ntwo"', parser).toBe 'one\ntwo'
+      expect(first 'present """one\ntwo"""', parser).toBe 'one\ntwo'
+
+  describe 'regular expressions', ->
+    it 'regex literals with flags; division is told apart by context', ->
+      expect(evaluate '[/a+/gi.flags, 10 / 2 / 5, \'aaa\'.replace(/a/g, \'b\')]', parser).toEqual ['gi', 1, 'bbb']
+
+    it 'heregexes ignore whitespace and comments and allow interpolation', ->
+      src = 'word = \'cat\'\nr = ///\n  ^ #{word}  # the word\n  \\s* s? $    # optional plural\n///i\npresent [r.test(\'Cats\'), r.test(\'dog\')]'
+      expect(first src, parser).toEqual [yes, no]
+
+    it 'a regex followed by .test is a value, a slash after a value is division', ->
+      expect(evaluate '[/x/.test(\'x\'), (4) / 2]', parser).toEqual [yes, 2]
+
+  describe 'parity', ->
+    it 'both parsers agree', ->
+      agree 'a = "x #{y} #{"n #{z}"}"\nb = \'\'\'\n  q\n  \'\'\'\nc = ///a #{b} c///g\nd = /e/.test f\ne = "\\#{k}"'
+  return

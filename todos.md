@@ -6,6 +6,7 @@ self-hosted fixpoint build, and (2026-12-05) destructuring defaults, object rest
 numeric separators and BigInt, computed keys, labeled loops, generators, tagged templates
 and ES-module output with a Node loader. What comes next, roughly in order:
 
+1. Leading-dot chaining past a trailing callback (`list\n  .map (x) -> x\n  .filter ...`): the fast parser attaches `.filter` to the callback body, the PEG rejects it; CoffeeScript closes the callback and chains on the call. Today the recipe is to parenthesise the callback. Make both parsers chain like CoffeeScript.
 1. `??` and native `?.` output (ES2020) behind an output-target option; `let`/`const` emission; native `**` (so BigInt exponents work).
 1. `mamba --watch` for compile-on-save.
 1. Fold the `mambascript` low-level CLI into `mamba` (one command, sub-commands).

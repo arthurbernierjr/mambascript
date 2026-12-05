@@ -1,0 +1,81 @@
+# Assignment: declarations, destructuring (arrays, objects, nested, splats, swaps, @ targets, defaults, rest),
+# compound forms, what assignment evaluates to, and what cannot be assigned.
+{parsers, run, first, evaluate, code, agree, rejects} = require './_support'
+
+describe.each(parsers) 'assignment (%s)', (parser) ->
+  describe 'variables', ->
+    it 'a variable is declared once, at the top of its scope, however often it is assigned', ->
+      expect(code "x = 1\nf = -> y = 2\nx = 3", parser).toMatch /^var f, x;/
+      expect(code "f = ->\n  a = 1\n  a = 2", parser).toMatch /var a;\n/
+
+    it 'assignment is an expression that evaluates to the value', ->
+      expect(first "present (a = 5) + 1", parser).toBe 6
+      expect(first "a = b = c = 2\npresent [a, b, c]", parser).toEqual [2, 2, 2]
+
+    it 'an inner function assigning an outer name reuses it; a new name is local to the function', ->
+      src = "count = 0\nbump = ->\n  count += 1\n  local = count\nbump()\nbump()\npresent [count, typeof local]"
+      expect(first src, parser).toEqual [2, 'undefined']
+
+  describe 'array destructuring', ->
+    it 'positional, nested, with holes and splats', ->
+      src = "[a, [b, c]] = [1, [2, 3]]\n[d, _, e] = [4, 5, 6]\n[f, rest...] = [7, 8, 9]\n[init..., last] = [1, 2, 3]\npresent [a, b, c, d, e, f, rest, init, last]"
+      expect(first src, parser).toEqual [1, 2, 3, 4, 6, 7, [8, 9], [1, 2], 3]
+
+    it 'a splat in the middle', ->
+      expect(first "[a, mid..., z] = [1, 2, 3, 4]\npresent [a, mid, z]", parser).toEqual [1, [2, 3], 4]
+
+    it 'swapping two variables', ->
+      expect(first "a = 1\nb = 2\n[a, b] = [b, a]\npresent [a, b]", parser).toEqual [2, 1]
+
+    it 'destructuring a string or a function result', ->
+      expect(first "[h, t...] = 'hey'\n[x, y] = (-> [1, 2])()\npresent [h, t, x, y]", parser).toEqual ['h', ['e', 'y'], 1, 2]
+
+    it 'the whole right side is the value of the expression', ->
+      expect(first "r = ([a, b] = [1, 2])\npresent r", parser).toEqual [1, 2]
+
+  describe 'object destructuring', ->
+    it 'shorthand, renamed, nested, string keys', ->
+      src = "{a, b: c, d: {e}, 'f-g': fg} = {a: 1, b: 2, d: {e: 3}, 'f-g': 4}\npresent [a, c, e, fg]"
+      expect(first src, parser).toEqual [1, 2, 3, 4]
+
+    it 'into @ properties', ->
+      src = "blueprint P\n  constructor: (o) -> {@x, y: @y} = o\np = make P {x: 1, y: 2}\npresent [p.x, p.y]"
+      expect(first src, parser).toEqual [1, 2]
+
+    it 'mixed arrays inside objects inside arrays', ->
+      expect(first "[{a: [b, {c}]}] = [{a: [1, {c: 2}]}]\npresent [b, c]", parser).toEqual [1, 2]
+
+    it 'with defaults and rest together', ->
+      expect(first "{a = 1, b, others...} = {b: 2, c: 3, d: 4}\npresent [a, b, others]", parser).toEqual [1, 2, {c: 3, d: 4}]
+
+    it 'the source is evaluated once', ->
+      expect(first "n = 0\nsrc = -> n += 1; {a: 1, b: 2}\n{a, b} = src()\npresent [a, b, n]", parser).toEqual [1, 2, 1]
+
+    it 'in function parameters, loop variables and onFail', ->
+      src = "f = ({a}, [b]) -> [a, b]\nout = (k for {k} in [{k: 1}, {k: 2}])\nmsg = attempt\n  panic make Error 'boom'\nonFail {message}\n  message\npresent [f({a: 1}, [2]), out, msg]"
+      expect(first src, parser).toEqual [[1, 2], [1, 2], 'boom']
+
+  describe 'compound assignment', ->
+    it 'every arithmetic and bitwise operator', ->
+      src = "a = 10\na += 1\na -= 2\na *= 3\na /= 9\na %= 2\nb = 6\nb &= 3\nb |= 8\nb ^= 1\nb <<= 1\nb >>= 2\nc = -8\nc >>>= 28\nd = 2\nd **= 3\npresent [a, b, c, d]"
+      expect(first src, parser).toEqual [1, 5, 15, 8]
+
+    it 'or=, and=, ?= with properties, evaluating the target once', ->
+      src = "n = 0\no = {}\nkey = -> n += 1; 'k'\no[key()] or= 1\no[key()] and= 2\no[key()] ?= 3\npresent [o, n]"
+      expect(first src, parser).toEqual [{k: 2}, 3]
+
+  describe 'rejected', ->
+    it 'keywords, literals and the value words cannot be assigned to', ->
+      rejects "yes = 1", parser, /cannot be assigned to|left side of =/
+      rejects "3 = x", parser, /cannot be assigned to|left side of =/
+      rejects "nothing = 1", parser, /cannot be assigned to|left side of =/
+      rejects "'s' = 1", parser, /cannot be assigned to|left side of =/
+
+    it 'a call or an operator result cannot be assigned to', ->
+      rejects "f() = 1", parser, /left side of =/
+      rejects "a + b = 1", parser, /left side of =|cannot be assigned/
+
+  describe 'parity', ->
+    it 'both parsers agree', ->
+      agree "[a, b..., c] = l\n{d, e: f, g: {h = 1}, i...} = o\n@j = k\nm = 1\nm or= n\np = 2\np ?= q\n[r, s] = [s, r]\n{@t, u: @u} = v\no[key()] or= w"
+  return

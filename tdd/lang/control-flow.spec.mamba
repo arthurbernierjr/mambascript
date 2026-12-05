@@ -1,0 +1,135 @@
+# Control flow: if/unless/otherwise, postfix forms, consider, while/until/loop, keepGoing/bail,
+# everything-is-an-expression. MambaScript's own rules; the CoffeeScript 2 edge cases that still
+# apply are kept, the ones that conflict with MambaScript's indentation rules are not.
+{parsers, run, first, evaluate, code, agree, failure} = require './_support'
+
+describe.each(parsers) 'control flow (%s)', (parser) ->
+  describe 'if, unless, otherwise', ->
+    it 'if/otherwise chains pick the first true branch', ->
+      src = """
+        pick = (n) ->
+          if n < 0 then 'negative'
+          else if n is 0 then 'zero'
+          otherwise 'positive'
+        present [pick(-1), pick(0), pick(5)]
+      """
+      expect(first src, parser).toEqual ['negative', 'zero', 'positive']
+
+    it 'unless is if not; it takes otherwise too', ->
+      src = "f = (ok) ->\n  unless ok\n    'stop'\n  otherwise\n    'go'\npresent [f(yes), f(no)]"
+      expect(first src, parser).toEqual ['go', 'stop']
+
+    it 'a single-line body uses then', ->
+      expect(first "x = 3\npresent if x > 2 then 'big' else 'small'", parser).toBe 'big'
+
+    it 'an if without an else used as a value is undefined when false', ->
+      expect(first "present (if no then 1)", parser).toBe undefined
+      expect(first "present (if yes then 1)", parser).toBe 1
+
+    it 'the condition may be an assignment', ->
+      expect(first "if (m = 'abc'.match /b/)\n  present m[0]", parser).toBe 'b'
+
+    it 'else if versus a nested if: the else binds to the nearest if', ->
+      src = "f = (a, b) ->\n  if a\n    if b then 'ab' else 'a'\n  else\n    'none'\npresent [f(yes, yes), f(yes, no), f(no, no)]"
+      expect(first src, parser).toEqual ['ab', 'a', 'none']
+
+  describe 'postfix conditionals', ->
+    it 'statement if / unless', ->
+      src = "out = []\nout.push 1 if yes\nout.push 2 unless yes\nout.push 3 unless no\npresent out"
+      expect(first src, parser).toEqual [1, 3]
+
+    it 'stacked postfix conditions apply inside out', ->
+      src = "out = []\nout.push 'a' if yes if yes\nout.push 'b' if yes unless yes\npresent out"
+      expect(first src, parser).toEqual ['a']
+
+    it 'a postfix if after an implicit object binds to the last value: braces make it a statement guard', ->
+      # the documented MambaScript rule (see the reference): `f a: 1 if c` is f({a: c ? 1 : undefined})
+      expect(code("f a: 1 if c", parser)).toMatch /f\(\{\s*a: c \? 1 : void 0\s*\}\)/
+      expect(code("f {a: 1} if c", parser)).toMatch /if \(c\)\s*\n?\s*f\(\{\s*a: 1\s*\}\);/
+
+    it 'return/break/continue take a postfix condition', ->
+      src = "f = (n) ->\n  return 'small' if n < 10\n  'big'\npresent [f(1), f(100)]"
+      expect(first src, parser).toEqual ['small', 'big']
+
+  describe 'consider', ->
+    it 'matches with when, several values per when, and otherwise; no fallthrough', ->
+      src = """
+        kind = (x) ->
+          consider x
+            when 1, 2 then 'small'
+            when 3
+              'three'
+            otherwise 'other'
+        present [kind(1), kind(2), kind(3), kind(9)]
+      """
+      expect(first src, parser).toEqual ['small', 'small', 'three', 'other']
+
+    it 'consider without a subject tests conditions in order', ->
+      src = "n = 15\npresent consider\n  when n % 15 is 0 then 'fizzbuzz'\n  when n % 3 is 0 then 'fizz'\n  otherwise n"
+      expect(first src, parser).toBe 'fizzbuzz'
+
+    it 'bail inside a consider leaves the consider, not the loop around it', ->
+      # consider compiles to a JavaScript switch, and break leaves the switch
+      src = "seen = []\nforEvery n in [1, 2, 3, 4]\n  consider n\n    when 3 then bail\n    otherwise seen.push n\npresent seen"
+      expect(first src, parser).toEqual [1, 2, 4]
+
+    it 'to leave the loop from inside a consider, label the loop', ->
+      src = "seen = []\nouter: forEvery n in [1, 2, 3, 4]\n  consider n\n    when 3 then bail outer\n    otherwise seen.push n\npresent seen"
+      expect(first src, parser).toEqual [1, 2]
+
+    it 'consider with no matching when and no otherwise is undefined', ->
+      expect(first "present (consider 5\n  when 1 then 'one')", parser).toBe undefined
+
+    it 'switch is accepted as an alias of consider', ->
+      expect(first "present switch 2\n  when 2 then 'two'", parser).toBe 'two'
+
+  describe 'while, until, loop', ->
+    it 'while and until as statements', ->
+      src = "i = 0\nwhile i < 3\n  i += 1\nj = 5\nuntil j <= 2\n  j -= 1\npresent [i, j]"
+      expect(first src, parser).toEqual [3, 2]
+
+    it 'a while loop used as a value collects its body values', ->
+      expect(first "i = 0\npresent (while i < 3 then i += 1)", parser).toEqual [1, 2, 3]
+
+    it 'loop runs until bail', ->
+      src = "n = 0\nloop\n  n += 1\n  bail if n is 4\npresent n"
+      expect(first src, parser).toBe 4
+
+    it 'bail and keepGoing inside while', ->
+      src = "i = 0\nout = []\nwhile i < 10\n  i += 1\n  keepGoing if i % 2\n  bail if i > 6\n  out.push i\npresent out"
+      expect(first src, parser).toEqual [2, 4, 6]
+
+    it 'postfix while and until', ->
+      src = "i = 0\ni += 1 while i < 5\nj = 10\nj -= 1 until j is 7\npresent [i, j]"
+      expect(first src, parser).toEqual [5, 7]
+
+  describe 'everything is an expression', ->
+    it 'the last expression of a function is returned through if, consider and attempt', ->
+      src = """
+        f = (x) ->
+          if x is 1
+            consider x
+              when 1 then 'one'
+          else
+            attempt
+              panic 'no'
+            onFail e
+              e.message
+        present [f(1), f(2)]
+      """
+      expect(first src, parser).toEqual ['one', 'no']
+
+    it 'a loop as the last expression returns the collected list', ->
+      expect(first "f = -> x * 2 for x in [1, 2]\npresent f()", parser).toEqual [2, 4]
+
+    it 'an explicit return turns the collecting off', ->
+      expect(first "f = ->\n  for x in [1, 2]\n    return x if x is 2\n  'none'\npresent f()", parser).toBe 2
+
+    it 'panic is an expression too', ->
+      src = "f = (ok) -> if ok then 'fine' else panic 'boom'\ncaught = attempt\n  f no\nonFail e\n  e.message\npresent [f(yes), caught]"
+      expect(first src, parser).toEqual ['fine', 'boom']
+
+  describe 'parity', ->
+    it 'both parsers agree', ->
+      agree "a = if x then 1 else 2\nb = unless y then 3\nc = consider z\n  when 1, 2 then 'a'\n  otherwise 'b'\nd = (i for i in [1..3] when i isnt 2)\ni = 0\ni += 1 while i < 3\nloop\n  bail"
+  return

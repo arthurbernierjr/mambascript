@@ -1321,11 +1321,11 @@ null = NULL { return rp(new CS.Null); }
 
 unassignable = ("arguments" / "eval") !identifierPart
 CompoundAssignable
-  = memberAccess
+  = m:memberAccess !{ return m instanceof CS.Slice; } { return m; }
   / !unassignable i:identifier { return i; }
 ExistsAssignable = CompoundAssignable
 Assignable
-  = memberAccess
+  = m:memberAccess !{ return m instanceof CS.Slice; } { return m; }
   / !unassignable i:identifier _ typeAnnotation:typeAnnotation? { i.typeAnnotation = typeAnnotation || null; return rp(i); }
   / positionalDestructuring
   / namedDestructuring

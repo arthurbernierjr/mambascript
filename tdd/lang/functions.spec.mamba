@@ -1,0 +1,78 @@
+# Functions: literals, implicit calls, parameters (defaults, splats, @params, patterns), bound functions,
+# implicit return, chaining.
+{parsers, run, first, evaluate, code, agree, failure} = require './_support'
+
+describe.each(parsers) 'functions (%s)', (parser) ->
+  describe 'literals and calls', ->
+    it 'the last expression is returned; an empty function returns undefined', ->
+      expect(first "f = (a) -> a * 2\ng = ->\npresent [f(2), g()]", parser).toEqual [4, undefined]
+
+    it 'implicit calls take the rest of the line, trailing implicit objects included', ->
+      src = "f = (a, b) -> [a, b]\npresent f 1, name: 'x', size: 2"
+      expect(first src, parser).toEqual [1, {name: 'x', size: 2}]
+
+    it 'implicit call arguments may continue on indented lines', ->
+      src = "f = (opts) -> opts.n\npresent f\n  n: 5"
+      expect(first src, parser).toBe 5
+
+    it 'a function as the last argument', ->
+      expect(first "present [3, 1, 2].sort (a, b) -> a - b", parser).toEqual [1, 2, 3]
+
+    it 'calls chain across lines with a leading dot', ->
+      src = "present [1, 2, 3]\n  .map((x) -> x * 2)\n  .filter((x) -> x > 2)"
+      expect(first src, parser).toEqual [4, 6]
+
+    it 'do calls a function immediately, capturing loop variables', ->
+      src = "fs = []\nforEvery i in [1, 2]\n  do (i) -> fs.push -> i\npresent (f() for f in fs)"
+      expect(first src, parser).toEqual [1, 2]
+
+  describe 'parameters', ->
+    it 'defaults apply when the argument is nothing or missing', ->
+      src = "f = (a, b = 2) -> [a, b]\npresent [f(1), f(1, nothing), f(1, 0)]"
+      expect(first src, parser).toEqual [[1, 2], [1, 2], [1, 0]]
+
+    it 'a default may refer to an earlier parameter', ->
+      expect(first "f = (a, b = a * 2) -> b\npresent f 4", parser).toBe 8
+
+    it 'splats at the end, in the middle and at the start', ->
+      src = "e = (a, rest...) -> rest\nm = (a, mid..., z) -> [mid, z]\ns = (init..., last) -> [init, last]\npresent [e(1, 2, 3), m(1, 2, 3, 4), s(1, 2), s(1)]"
+      expect(first src, parser).toEqual [[2, 3], [[2, 3], 4], [[1], 2], [[], 1]]
+
+    it 'spreading arguments into a call', ->
+      expect(first "f = (a, b, c) -> [a, b, c]\nargs = [2, 3]\npresent f 1, args...", parser).toEqual [1, 2, 3]
+
+    it '@param assigns the property', ->
+      src = "blueprint P\n  constructor: (@name, @size = 1) ->\np = make P 'x'\npresent [p.name, p.size]"
+      expect(first src, parser).toEqual ['x', 1]
+
+    it 'destructured parameters with defaults and rest', ->
+      src = "f = ({a, b = 2, rest...}, [x, y...]) -> [a, b, rest, x, y]\npresent f {a: 1, c: 3}, [9, 8, 7]"
+      expect(first src, parser).toEqual [1, 2, {c: 3}, 9, [8, 7]]
+
+    it 'arguments inside => is the bound function\'s own (=> compiles to a function with this captured, not to an arrow)', ->
+      src = "f = -> (=> arguments.length)()\npresent f 1, 2"
+      expect(first src, parser).toBe 0
+
+  describe 'bound functions', ->
+    it '=> keeps this', ->
+      src = "blueprint C\n  constructor: -> @v = 7\n  get: => @v\nc = make C\ng = c.get\npresent g()"
+      expect(first src, parser).toBe 7
+
+    it '=> nested in -> still binds the outer this', ->
+      src = "o = {v: 1, f: -> (=> @v)()}\npresent o.f()"
+      expect(first src, parser).toBe 1
+
+  describe 'return', ->
+    it 'the trailing return is dropped from the output', ->
+      expect(code "f = -> 1", parser).not.toMatch /return;/
+
+    it 'a function whose last statement is a loop collects', ->
+      expect(first "f = -> i * 2 for i in [1, 2]\npresent f()", parser).toEqual [2, 4]
+
+    it 'a function whose last statement is an assignment returns the value', ->
+      expect(first "f = -> x = 5\npresent f()", parser).toBe 5
+
+  describe 'parity', ->
+    it 'both parsers agree', ->
+      agree "f = (a, b = 1, rest...) => a\ng = ({x}, [y]) -> x + y\nh = -> (=> 1)()\nk = do (q = 2) -> q\nm = a.b 1, c: 2\n  .d()"
+  return

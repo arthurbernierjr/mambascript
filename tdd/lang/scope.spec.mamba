@@ -1,0 +1,53 @@
+# Scope: how MambaScript declares variables, closures, loop variables, shadowing (there is none),
+# catch variables, helpers not colliding with user names, and this.
+{parsers, run, first, evaluate, code, agree} = require './_support'
+
+describe.each(parsers) 'scope (%s)', (parser) ->
+  it 'all variables of a function are declared once at its top', ->
+    expect(code "f = ->\n  a = 1\n  if a then b = 2\n  c = 3", parser).toMatch /function \(\) \{\n\s+var a, b, c;/
+
+  it 'an assignment inside a function never shadows an outer variable', ->
+    src = "x = 'outer'\nf = -> x = 'inner'\nf()\npresent x"
+    expect(first src, parser).toBe 'inner'
+
+  it 'parameters are local even when an outer variable has the same name', ->
+    src = "x = 'outer'\nf = (x) -> x = 'param'\nf 1\npresent x"
+    expect(first src, parser).toBe 'outer'
+
+  it 'do creates a fresh scope, which fixes closures in loops', ->
+    src = "fs = []\nforEvery i in [1, 2, 3]\n  fs.push -> i\ngs = []\nforEvery i in [1, 2, 3]\n  gs.push do (i) -> -> i\npresent [(f() for f in fs), (g() for g in gs)]"
+    expect(first src, parser).toEqual [[3, 3, 3], [1, 2, 3]]
+
+  it 'the loop variable is still visible after the loop', ->
+    expect(first "seen = []\nforEvery n in [1, 2, 3]\n  seen.push n\npresent n", parser).toBe 3
+
+  it 'comprehension variables do not leak out of a function', ->
+    src = "f = -> (x for x in [1, 2])\nf()\npresent typeof x"
+    expect(first src, parser).toBe 'undefined'
+
+  it 'the onFail variable is an ordinary variable of the surrounding scope', ->
+    src = "r = attempt\n  panic make Error 'e'\nonFail err\n  err.message\npresent [r, err.message]"
+    expect(first src, parser).toEqual ['e', 'e']
+
+  it 'user variables named like compiler helpers are left alone', ->
+    src = "slice = 'mine'\nextend = 2\nhasOwnProperty = 3\n[a, rest...] = [1, 2]\npresent [slice, extend, hasOwnProperty, rest]"
+    expect(first src, parser).toEqual ['mine', 2, 3, [2]]
+
+  it 'generated names never collide with user names', ->
+    src = "cache$ = 'user'\naccum$ = 'user2'\no = {a: 1}\n{a} = o\nxs = (x for x in [1])\npresent [cache$, accum$, a, xs]"
+    expect(first src, parser).toEqual ['user', 'user2', 1, [1]]
+
+  it 'this at the top level is the module context; @ in a method is the receiver', ->
+    src = "o = {v: 1, get: -> @v}\npresent [o.get(), typeof this]"
+    expect(first src, parser).toEqual [1, 'object']
+
+  it 'closures keep their variables alive', ->
+    src = "counter = ->\n  n = 0\n  -> n += 1\nc = counter()\nc()\nc()\npresent c()"
+    expect(first src, parser).toBe 3
+
+  it 'blueprint names are scoped like variables', ->
+    expect(code "blueprint A\nf = -> blueprint B", parser).toMatch /^var A, f;/
+
+  it 'parity', ->
+    agree "x = 1\nf = (x) ->\n  y = x\n  do (y) -> y\ng = -> (z for z in w)\nattempt\n  h()\nonFail e\n  e"
+  return

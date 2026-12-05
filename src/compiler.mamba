@@ -300,6 +300,13 @@ collectIdentifiers = (node) -> nub switch
       collectIdentifiers node[childName]
 
 # TODO: something like Optimiser.mayHaveSideEffects
+# the value of an integer literal, possibly negated; undefined for anything else
+staticIntValue = (node) ->
+  return undefined unless node?
+  return node.data if node.instanceof CS.Int
+  return -node.expression.data if node.instanceof(CS.UnaryNegateOp) and node.expression.instanceof CS.Int
+  undefined
+
 needsCaching = (node) ->
   return no unless node?
   (envEnrichments node, []).length > 0 or
@@ -312,6 +319,25 @@ forceBlock = (node) ->
   node = stmt node
   if node.instanceof JS.BlockStatement then node
   else new JS.BlockStatement [node]
+
+# a bare program has no function wrapper, so the generated temporaries its top level uses (cache$
+# from a destructuring assignment, step$ from a loop) are declared here, once they have their names;
+# otherwise they would be implicit globals, and a ReferenceError in strict code such as an ES module
+declareTopLevelTemporaries = (program, inScope) ->
+  return program unless program.instanceof JS.Program
+  declared = map (variableDeclarations program), (id) -> id.name
+  needed = nub map (declarationsNeededRecursive program), (id) -> id.name
+  undeclaredNames = difference (difference needed, declared), inScope
+  return program unless undeclaredNames.length
+  decls = map undeclaredNames, (name) -> new JS.Identifier name
+  existing = find program.body, (s) -> s.instanceof(JS.VariableDeclaration) and not any s.declarations, (d) -> d.init?
+  if existing?
+    existing.declarations = (makeVarDeclaration (map existing.declarations, (d) -> d.id).concat decls).declarations
+  else
+    at = 0
+    at++ while program.body[at]?.instanceof JS.ImportDeclaration
+    program.body.splice at, 0, makeVarDeclaration decls
+  program
 
 makeVarDeclaration = (vars) ->
   vars.sort (a, b) ->
@@ -679,7 +705,14 @@ class exports.Compiler
       [].unshift.apply block, otherHelpers
 
       [].unshift.apply block, builtinDeclarations block, inScope, options
-      decls = nub concatMap block, declarationsNeededRecursive
+      # one declaration per name: a variable assigned twice at the top level is declared once
+      decls = []
+      seenNames = {}
+      for d in nub concatMap block, declarationsNeededRecursive
+        if d.instanceof JS.GenSym then decls.push d
+        else unless owns seenNames, d.name
+          seenNames[d.name] = yes
+          decls.push d
       if decls.length > 0
         if options.bare or options.modules is 'esm'
           block.unshift makeVarDeclaration decls
@@ -737,30 +770,76 @@ class exports.Compiler
       block = forceBlock body
       block.body.push stmt helpers.undef() unless block.body.length
 
-      increment =
-        if @step? and not ((@step.instanceof CS.Int) and @step.data is 1)
-          (x) -> new JS.AssignmentExpression '+=', x, step
-        else
-          (x) -> new JS.UpdateExpression '++', yes, x
+      # the step: its sign decides the direction of the loop. A literal step is known here; any
+      # other step is evaluated once, before the loop, and tested at run time
+      stepSign = if @step? then staticIntValue @step else 1
+      stepIsOne = not @step? or (@step.instanceof(CS.Int) and @step.data is 1)
+      # the parser fills in a step of 1 when none is written: that is no step at all
+      hasStep = not stepIsOne
+      stepVar = step
+      stepDecls = []
+      if hasStep and not stepSign? and needsCaching @step
+        stepVar = genSym 'step'
+        stepDecls.push new JS.VariableDeclarator stepVar, step
+      increment = (x) ->
+        if stepIsOne then new JS.UpdateExpression '++', yes, x
+        else new JS.AssignmentExpression '+=', x, stepVar
 
-      # optimise loops over static, integral ranges
-      if (@target.instanceof CS.Range) and
-      # TODO: extract this test to some "static, integral range" helper
-      ((@target.left.instanceof CS.Int) or ((@target.left.instanceof CS.UnaryNegateOp) and @target.left.expression.instanceof CS.Int)) and
-      ((@target.right.instanceof CS.Int) or ((@target.right.instanceof CS.UnaryNegateOp) and @target.right.expression.instanceof CS.Int))
-        varDeclaration = new JS.VariableDeclaration 'var', [new JS.VariableDeclarator i, compile @target.left]
-        update = increment i
+      if @target.instanceof CS.Range
+        # a range is counted directly, never built as an array
+        from = staticIntValue @target.left
+        to = staticIntValue @target.right
+        leftJs = compile @target.left
+        rightJs = compile @target.right
+        fromVar = leftJs
+        toVar = rightJs
+        decls = []
+        unless from?
+          if needsCaching @target.left
+            fromVar = genSym 'from'
+            decls.push new JS.VariableDeclarator fromVar, leftJs
+        unless to?
+          if needsCaching @target.right
+            toVar = genSym 'to'
+            decls.push new JS.VariableDeclarator toVar, rightJs
+        decls.push new JS.VariableDeclarator i, fromVar
+        decls.push stepDecls...
+        varDeclaration = new JS.VariableDeclaration 'var', decls
+        up = new JS.BinaryExpression (if @target.isInclusive then '<=' else '<'), i, toVar
+        down = new JS.BinaryExpression (if @target.isInclusive then '>=' else '>'), i, toVar
+        if hasStep
+          # with a step the direction follows the step
+          condition =
+            if stepSign? then (if stepSign >= 0 then up else down)
+            else new JS.ConditionalExpression (new JS.BinaryExpression '>', stepVar, new JS.Literal 0), up, down
+          update = increment i
+        else if from? and to?
+          # a static range counts up or down as its bounds say
+          if from <= to
+            condition = up
+            update = new JS.UpdateExpression '++', yes, i
+          else
+            condition = down
+            update = new JS.UpdateExpression '--', yes, i
+        else
+          ascending = new JS.BinaryExpression '<=', fromVar, toVar
+          condition = new JS.ConditionalExpression ascending, up, down
+          update = new JS.ConditionalExpression ascending, (new JS.UpdateExpression '++', yes, i), new JS.UpdateExpression '--', yes, i
         if @filter?
           block.body.unshift stmt new JS.IfStatement (new JS.UnaryExpression '!', filter), new JS.ContinueStatement
         if keyAssignee?
+          # the index is the position in the list the range stands for: it advances by the size of the step
           k = genSym 'k'
           varDeclaration.declarations.unshift new JS.VariableDeclarator k, new JS.Literal 0
-          update = new JS.SequenceExpression [(increment k), update]
-          block.body.unshift stmt new JS.AssignmentExpression '=', keyAssignee, k
+          advance =
+            if not hasStep or (stepSign? and Math.abs(stepSign) is 1) then new JS.UpdateExpression '++', yes, k
+            else if stepSign? then new JS.AssignmentExpression '+=', k, new JS.Literal Math.abs stepSign
+            else new JS.AssignmentExpression '+=', k, new JS.ConditionalExpression (new JS.BinaryExpression '>', stepVar, new JS.Literal 0), stepVar, new JS.UnaryExpression '-', stepVar
+          update = new JS.SequenceExpression [advance, update]
+          block.body.unshift stmt assignment keyAssignee, k
         if valAssignee?
-          block.body.unshift stmt new JS.AssignmentExpression '=', valAssignee, i
-        op = if @target.isInclusive then '<=' else '<'
-        return new JS.ForStatement varDeclaration, (new JS.BinaryExpression op, i, compile @target.right), update, block
+          block.body.unshift stmt assignment valAssignee, i
+        return new JS.ForStatement varDeclaration, condition, update, block
 
       e = if needsCaching @target then genSym 'cache' else target
       varDeclaration = new JS.VariableDeclaration 'var', [
@@ -769,6 +848,18 @@ class exports.Compiler
       ]
       unless e is target
         varDeclaration.declarations.unshift new JS.VariableDeclarator e, target
+      varDeclaration.declarations.push stepDecls...
+      condition = new JS.BinaryExpression '<', i, length
+      if hasStep and not (stepSign? and stepSign >= 0)
+        # a negative step walks the list from its end
+        lastIndex = new JS.BinaryExpression '-', (memberAccess e, 'length'), new JS.Literal 1
+        if stepSign?
+          for d in varDeclaration.declarations when d.id is i then d.init = lastIndex
+          condition = new JS.BinaryExpression '>=', i, new JS.Literal 0
+        else
+          positive = new JS.BinaryExpression '>', stepVar, new JS.Literal 0
+          for d in varDeclaration.declarations when d.id is i then d.init = new JS.ConditionalExpression positive, (new JS.Literal 0), lastIndex
+          condition = new JS.ConditionalExpression positive, condition, new JS.BinaryExpression '>=', i, new JS.Literal 0
       if @filter?
         # TODO: if block only has a single statement, wrap it instead of continuing
         block.body.unshift stmt new JS.IfStatement (new JS.UnaryExpression '!', filter), new JS.ContinueStatement
@@ -776,7 +867,7 @@ class exports.Compiler
         block.body.unshift stmt assignment keyAssignee, i
       if valAssignee?
         block.body.unshift stmt assignment valAssignee, new JS.MemberExpression yes, e, i
-      new JS.ForStatement varDeclaration, (new JS.BinaryExpression '<', i, length), (increment i), block
+      new JS.ForStatement varDeclaration, condition, (increment i), block
     ]
     [CS.ForOf, ({keyAssignee, valAssignee, target, filter, body}) ->
       target = expr target
@@ -1125,12 +1216,29 @@ class exports.Compiler
       if op in ['&&', '||'] and (assignee.instanceof JS.Identifier) and assignee.name not in inScope
         throw new Error "the variable \"#{assignee.name}\" can't be assigned with ?= because it has not been defined."
 
+      # or=, and= and ?= mention the target twice: a target with a call in it (o[key()] or= 1) is
+      # evaluated once, into temporaries
+      pre = []
+      if op in ['&&', '||', '?'] and assignee.instanceof JS.MemberExpression
+        obj = assignee.object
+        prop = assignee.property
+        if needsCaching @assignee.expression
+          c = genSym 'cache'
+          pre.push new JS.AssignmentExpression '=', c, obj
+          obj = c
+        if assignee.computed and @assignee.indexingExpr? and needsCaching @assignee.indexingExpr
+          c = genSym 'cache'
+          pre.push new JS.AssignmentExpression '=', c, prop
+          prop = c
+        assignee = new JS.MemberExpression assignee.computed, obj, prop if pre.length
+      once = (node) -> if pre.length then new JS.SequenceExpression pre.concat [node] else node
+
       switch op
         when '&&', '||'
-          new JS.LogicalExpression op, assignee, new JS.AssignmentExpression '=', assignee, expr expression
+          once new JS.LogicalExpression op, assignee, new JS.AssignmentExpression '=', assignee, expr expression
         when '?'
           condition = new JS.BinaryExpression '!=', (new JS.Literal null), assignee
-          new JS.ConditionalExpression condition, assignee, new JS.AssignmentExpression '=', assignee, expr expression
+          once new JS.ConditionalExpression condition, assignee, new JS.AssignmentExpression '=', assignee, expr expression
         when '**'
           new JS.AssignmentExpression '=', assignee, helpers.exp assignee, expr expression
         else new JS.AssignmentExpression "#{op}=", assignee, expr expression
@@ -1670,7 +1778,8 @@ class exports.Compiler
       inScope = options.inScope ? []
       jsAST = walk.call ast, (-> (rules[@className] ? defaultRule).apply this, arguments), inScope, [], options
       jsAST = asyncify generatorify jsAST
-      generateSymbols jsAST,
+      jsAST = generateSymbols jsAST,
         declaredSymbols: inScope
         usedSymbols: union jsReserved[..], collectIdentifiers jsAST
         nsCounters: {}
+      declareTopLevelTemporaries jsAST, inScope
