@@ -170,7 +170,16 @@ walkBinOp = (node, scope) ->
 
   # TODO: implicit
   if leftRef and rightRef
-    if leftRef is 'String' or rightRef is 'String'
+    numeric = ['Int', 'Float', 'Number']
+    if (leftRef is 'BigInt' and rightRef in numeric) or (rightRef is 'BigInt' and leftRef in numeric)
+      reporter.add_error node, 'BigInt and Int cannot be mixed', {code: 'MS2007', why: 'JavaScript throws a TypeError when a BigInt meets a Number in arithmetic; the two kinds of number never convert on their own.', fix: 'write both operands as BigInt (1n + 1n), or convert explicitly: Number(big) + 1.'}
+      node.typeAnnotation = ImplicitAny
+    else if leftRef is 'BigInt' and rightRef is 'BigInt'
+      node.typeAnnotation =
+        implicit: true
+        nodeType: 'primitiveIdentifier'
+        identifier: createIdentifier('BigInt')
+    else if leftRef is 'String' or rightRef is 'String'
       node.typeAnnotation =
         implicit: true
         nodeType: 'primitiveIdentifier'
@@ -517,6 +526,7 @@ walkPrimitives = (node, scope) ->
     when node.instanceof MS.Bool    then walkBool node, scope
     # Number
     when node.instanceof MS.Int then walkInt node, scope
+    when node.instanceof MS.BigInt then walkBigInt node, scope
     when node.instanceof MS.Float then walkFloat node, scope
     when node.instanceof MS.Numbers then walkNumbers node, scope
     when node.instanceof MS.Null then walkNull node, scope
@@ -539,6 +549,12 @@ walkString = (node, scope) ->
     implicit: true
     nodeType: 'identifier'
     identifier: createIdentifier('String')
+
+walkBigInt = (node, scope) ->
+  node.typeAnnotation ?=
+    nodeType: 'identifier'
+    implicit: true
+    identifier: createIdentifier('BigInt')
 
 walkInt = (node, scope) ->
   node.typeAnnotation ?=

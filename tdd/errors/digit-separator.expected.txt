@@ -1,0 +1,10 @@
+digit-separator.mamba:1:6  SyntaxError  a digit separator must sit between two digits
+
+> 1 | x = 1__0
+    |      ^
+
+  The underscore in a number is only a visual separator (1_000_000); it needs a digit on each side and cannot be doubled.
+
+  Fix: write the number as digits with single underscores between them, e.g. 1_000.
+
+  See https://mambascript.org/docs/reference/errors#ms1003

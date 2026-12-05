@@ -33,6 +33,7 @@ DEDENT = T.DEDENT
 IDENT = T.IDENT
 NUMBER_INT = T.NUMBER_INT
 NUMBER_FLOAT = T.NUMBER_FLOAT
+NUMBER_BIGINT = T.NUMBER_BIGINT
 STRING_START = T.STRING_START
 STRING_PIECE = T.STRING_PIECE
 STRING_END = T.STRING_END
@@ -113,7 +114,7 @@ isWs = (c) ->
 # token kinds that end a value: a following `/` is division unless the
 # implicit-call rule says otherwise (see lexSlash)
 VALUE_KIND = new Uint8Array KIND_NAMES.length
-for vk in [T.IDENT, T.NUMBER_INT, T.NUMBER_FLOAT, T.STRING_END, T.REGEX, T.HEREGEX_END, T.JSLITERAL, T.MACRO, T.RPAREN, T.RBRACKET, T.RBRACE, T.THIS, T.AT, T.NULL, T.UNDEFINED, T.TRUE, T.FALSE, T.RESERVED]
+for vk in [T.IDENT, T.NUMBER_INT, T.NUMBER_FLOAT, T.NUMBER_BIGINT, T.STRING_END, T.REGEX, T.HEREGEX_END, T.JSLITERAL, T.MACRO, T.RPAREN, T.RBRACKET, T.RBRACE, T.THIS, T.AT, T.NULL, T.UNDEFINED, T.TRUE, T.FALSE, T.RESERVED]
   VALUE_KIND[vk] = 1
 
 # keyword lookup without prototype pollution (`constructor`, `toString`, ...)
@@ -121,6 +122,10 @@ KW = Object.create null
 for own kwWord, kwKind of KEYWORD_KIND
   KW[kwWord] = kwKind
 DUNDER = /^__[A-Z][A-Z0-9_]*__$/
+isDecimalDigit = (ch) -> ch < 128 and DIGIT[ch] is 1
+isHexDigit = (ch) -> ch < 128 and HEX[ch] is 1
+isOctalDigit = (ch) -> 48 <= ch <= 55
+isBinaryDigit = (ch) -> ch is 48 or ch is 49
 MACROS = Object.create null
 for macroName in MACRO_NAMES
   MACROS[macroName] = 1
@@ -540,6 +545,20 @@ class Lexer
 
   # ---- numbers ------------------------------------------------------------
 
+  # digits of one base starting at q; `_` is allowed between two digits (1_000_000)
+  scanDigits: (q, isDigit) ->
+    src = @src
+    len = @len
+    loop
+      q++ while q < len and isDigit src.charCodeAt q
+      if q < len and src.charCodeAt(q) is 95
+        if q + 1 < len and isDigit(src.charCodeAt q + 1) and isDigit(src.charCodeAt q - 1)
+          q++
+          continue
+        @fail 'a digit separator must sit between two digits', q, '_', {code: 'MS1003', why: 'The underscore in a number is only a visual separator (1_000_000); it needs a digit on each side and cannot be doubled.', fix: 'write the number as digits with single underscores between them, e.g. 1_000.'}
+      break
+    q
+
   lexNumber: ->
     src = @src
     len = @len
@@ -553,11 +572,11 @@ class Lexer
       p = start + 2
       q = p
       if c1 is 120
-        q++ while q < len and src.charCodeAt(q) < 128 and HEX[src.charCodeAt q] is 1
+        q = @scanDigits q, isHexDigit
       else if c1 is 111
-        q++ while q < len and 48 <= src.charCodeAt(q) <= 55
+        q = @scanDigits q, isOctalDigit
       else
-        q++ while q < len and (src.charCodeAt(q) is 48 or src.charCodeAt(q) is 49)
+        q = @scanDigits q, isBinaryDigit
       if q is p
         @fail "'#{src.slice start, p}' is not a valid number", start, src.slice(start, p), {code: 'MS1002', why: 'A number is digits with an optional decimal point or exponent (1.5e3), or 0x, 0b, 0o followed by digits of that base.', fix: 'fix the digits, or put a space between the number and the word after it.'}
       p = q
@@ -565,10 +584,9 @@ class Lexer
       if c is 48
         p = start + 1   # a leading zero is the whole integer (`01` is `0` followed by `1`)
       else
-        p++ while p < len and src.charCodeAt(p) < 128 and DIGIT[src.charCodeAt p] is 1
+        p = @scanDigits p, isDecimalDigit
       if src.charCodeAt(p) is 46 and p + 1 < len and src.charCodeAt(p + 1) < 128 and DIGIT[src.charCodeAt p + 1] is 1
-        p += 2
-        p++ while p < len and src.charCodeAt(p) < 128 and DIGIT[src.charCodeAt p] is 1
+        p = @scanDigits p + 1, isDecimalDigit
         kind = NUMBER_FLOAT
       e = src.charCodeAt p
       if e is 101 or e is 69
@@ -576,9 +594,14 @@ class Lexer
         s = src.charCodeAt q
         q++ if s is 43 or s is 45
         if q < len and src.charCodeAt(q) < 128 and DIGIT[src.charCodeAt q] is 1
-          q++ while q < len and src.charCodeAt(q) < 128 and DIGIT[src.charCodeAt q] is 1
-          p = q
+          p = @scanDigits q, isDecimalDigit
           kind = NUMBER_FLOAT
+    # `10n`, `0xFFn`: a BigInt literal (an integer followed directly by n)
+    if src.charCodeAt(p) is 110 and not (p + 1 < len and src.charCodeAt(p + 1) < 128 and IDENT_PART[src.charCodeAt p + 1] is 1)
+      if kind is NUMBER_FLOAT
+        @fail "'#{src.slice start, p + 1}' is not a valid BigInt", start, src.slice(start, p + 1), {code: 'MS1002', why: 'A BigInt is a whole number: digits (or 0x, 0b, 0o digits) followed by n; it cannot have a decimal point or an exponent.', fix: 'drop the n to keep a Float, or drop the decimal point / exponent to make it a BigInt.'}
+      kind = NUMBER_BIGINT
+      p++
     @pos = p
     @pushHere kind, start, p
     return

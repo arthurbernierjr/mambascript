@@ -61,6 +61,7 @@ nodeData = [
   ['IfStatement'          , yes, ['test', 'consequent', 'alternate']]
   ['LabeledStatement'     , yes, ['label', 'body']]
   ['Literal'              , no , ['value']]
+  ['BigIntLiteral'        , no , ['digits']]
   ['LogicalExpression'    , no , ['operator', 'left', 'right']]
   ['MemberExpression'     , no , ['computed', 'object', 'property']]
   ['NewExpression'        , no , ['callee', 'arguments']]
@@ -89,7 +90,7 @@ for [node, isStatement, params] in nodeData
 
 
 {
-  Program, BlockStatement, Literal, Identifier, FunctionExpression,
+  Program, BlockStatement, Literal, BigIntLiteral, Identifier, FunctionExpression,
   CallExpression, SequenceExpression, ArrayExpression, BinaryExpression,
   UnaryExpression, NewExpression, VariableDeclaration, ObjectExpression,
   MemberExpression, UpdateExpression, AssignmentExpression, LogicalExpression,
@@ -113,6 +114,7 @@ handlePrimitives LogicalExpression, ['operator']
 handlePrimitives GenSym, ['ns', 'uniqueId']
 handlePrimitives Identifier, ['name']
 handlePrimitives Literal, ['value']
+handlePrimitives BigIntLiteral, ['digits']
 handlePrimitives MemberExpression, ['computed']
 handlePrimitives UnaryExpression, ['operator']
 handlePrimitives UpdateExpression, ['operator', 'prefix']

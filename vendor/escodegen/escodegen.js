@@ -75,6 +75,7 @@
         ArrowFunctionExpression: 'ArrowFunctionExpression',
         AwaitExpression: 'AwaitExpression',
         BlockStatement: 'BlockStatement',
+        BigIntLiteral: 'BigIntLiteral',
         BinaryExpression: 'BinaryExpression',
         BreakStatement: 'BreakStatement',
         CallExpression: 'CallExpression',
@@ -1400,6 +1401,10 @@
             result = generateIdentifier(expr);
             break;
 
+        case Syntax.BigIntLiteral:
+            result = expr.digits + 'n';
+            break;
+
         case Syntax.Literal:
             if (expr.hasOwnProperty('raw') && parse) {
                 try {
@@ -2079,6 +2084,7 @@
         case Syntax.FunctionExpression:
         case Syntax.Identifier:
         case Syntax.Literal:
+        case Syntax.BigIntLiteral:
         case Syntax.LogicalExpression:
         case Syntax.MemberExpression:
         case Syntax.NewExpression:
