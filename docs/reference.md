@@ -178,6 +178,28 @@ for (var i$ = 0; i$ <= 10; i$ += 2) {
 }
 ```
 
+A range counts in the direction its bounds say (`[10..0]` counts down, `[a..b]` decides at run
+time); a `by` step overrides that: a negative step counts down (`[10..0] by -5` is 10, 5, 0) and
+a step with the wrong sign gives no iterations (`[1..5] by -1` is empty, never an endless loop).
+Over a list, a negative step walks from the end (`forEvery x in list by -1` visits the last element
+first). The step expression is evaluated once, before the loop; a variable step picks the direction
+at run time:
+
+```coffee
+walk = (s) -> (i for i in [6..0] by s)      # walk(-2) is [6, 4, 2, 0], walk(3) is []
+```
+```js
+walk = function (s) {
+  return function (accum$) {
+    for (var i$ = 6; s > 0 ? i$ <= 0 : i$ >= 0; i$ += s) {
+      i = i$;
+      accum$.push(i);
+    }
+    return accum$;
+  }.call(this, []);
+};
+```
+
 ### `when` as a loop filter
 
 ```coffee

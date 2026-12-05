@@ -1,0 +1,65 @@
+# Object and array literals: implicit objects across lines, keyword keys, shorthand, nesting, trailing commas,
+# arrays with splats, and how they compile.
+{parsers, run, first, evaluate, code, agree, rejects} = require './_support'
+
+describe.each(parsers) 'objects and arrays (%s)', (parser) ->
+  describe 'objects', ->
+    it 'braces are optional on their own lines', ->
+      src = "o =\n  a: 1\n  b:\n    c: 2\n  d: [3]\npresent o"
+      expect(first src, parser).toEqual {a: 1, b: {c: 2}, d: [3]}
+
+    it 'an implicit object spans a line when given as an argument', ->
+      expect(first "f = (x) -> x\npresent f a: 1, b: 2", parser).toEqual {a: 1, b: 2}
+
+    it 'shorthand {a, b} and mixed shorthand with pairs', ->
+      expect(first "a = 1\nb = 2\npresent {a, b, c: 3}", parser).toEqual {a: 1, b: 2, c: 3}
+
+    it 'reserved words, numbers and strings as keys', ->
+      expect(first "present {class: 1, if: 2, 3: 'three', 'two words': 4, 1.5: 'x'}", parser).toEqual {class: 1, if: 2, 3: 'three', 'two words': 4, 1.5: 'x'}
+
+    it 'MambaScript word keywords are keys when written before a colon', ->
+      expect(first "present {is: 1, has: 2, yes: 3}", parser).toEqual {is: 1, has: 2, yes: 3}
+
+    it 'keys are accessed with dots even when they are reserved words', ->
+      expect(first "o = {class: 1, new: 2}\npresent [o.class, o.new]", parser).toEqual [1, 2]
+
+    it 'trailing commas and one member per line with commas are both fine', ->
+      expect(first "present {\n  a: 1,\n  b: 2,\n}", parser).toEqual {a: 1, b: 2}
+
+    it 'functions and nested objects as values', ->
+      src = "o =\n  add: (a, b) -> a + b\n  inner:\n    deep: -> 'd'\npresent [o.add(1, 2), o.inner.deep()]"
+      expect(first src, parser).toEqual [3, 'd']
+
+    it 'an object literal in an expression position needs braces or parentheses', ->
+      expect(first "present (a: 1)", parser).toEqual {a: 1}
+
+    it 'computed keys and spread (braces required)', ->
+      expect(first "k = 'x'\nbase = {p: 1}\npresent {[k]: 2, base..., q: 3}", parser).toEqual {x: 2, p: 1, q: 3}
+
+  describe 'arrays', ->
+    it 'multi-line arrays without commas, with trailing commas, nested', ->
+      expect(first "present [\n  1\n  2\n  [3, 4,]\n]", parser).toEqual [1, 2, [3, 4]]
+
+    it 'splats inside array literals concatenate', ->
+      expect(first "a = [2, 3]\npresent [1, a..., 4, [5]...]", parser).toEqual [1, 2, 3, 4, 5]
+
+    it 'an array of objects, one per line', ->
+      expect(first "present [\n  {a: 1, b: 2}\n  {a: 3}\n]", parser).toEqual [{a: 1, b: 2}, {a: 3}]
+
+    it 'holes are not allowed in literals (use undefined)', ->
+      expect(first "present [1, undefined, 3].length", parser).toBe 3
+
+    it 'negative indexes and length', ->
+      expect(evaluate "[[1, 2, 3][-1], [1, 2, 3][2], [].length]", parser).toEqual [undefined, 3, 0]
+
+  describe 'brace-less objects in calls', ->
+    it 'a trailing spread after an implicit object is a spread argument, not an object spread', ->
+      expect(first "f = (args...) -> args\nrest = [2, 3]\npresent f a: 1, rest...", parser).toEqual [{a: 1}, 2, 3]
+
+    it 'a computed key needs braces', ->
+      rejects "f a: 1, [k]: v", parser, /braces/
+
+  describe 'parity', ->
+    it 'both parsers agree', ->
+      agree "o =\n  a: 1\n  b: [1, 2,]\n  c:\n    d: -> e\nf g, h: 1\np = {q, r: s, [t]: u, v...}\nw = [x..., y]"
+  return

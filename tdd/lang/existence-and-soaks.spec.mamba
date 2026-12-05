@@ -1,0 +1,29 @@
+# Existence: nothing, missing, ?, exists, orElse, ?=, soaks; what each compiles to.
+{parsers, run, first, evaluate, code, agree} = require './_support'
+
+describe.each(parsers) 'existence (%s)', (parser) ->
+  it 'nothing is null, missing is undefined', ->
+    expect(evaluate "[nothing, missing, nothing is null, missing is undefined]", parser).toEqual [null, undefined, yes, yes]
+
+  it 'x? on an undeclared name compiles to a typeof check', ->
+    expect(code "present neverDeclared?", parser).toMatch /typeof neverDeclared && null != neverDeclared/
+
+  it 'x? on a declared name compiles to a null check', ->
+    expect(code "x = 1\npresent x?", parser).toMatch /null != x/
+
+  it '?= assigns only when the variable is nothing or missing', ->
+    expect(first "a = nothing\na ?= 1\nb = 0\nb ?= 2\npresent [a, b]", parser).toEqual [1, 0]
+
+  it 'a soaked call on a non-function is undefined', ->
+    expect(first "f = 3\npresent f?()", parser).toBe undefined
+
+  it 'soaks chain and short-circuit the whole rest of the chain', ->
+    src = "n = 0\nmark = -> n += 1\no = nothing\no?.a(mark()).b\npresent n"
+    expect(first src, parser).toBe 0
+
+  it 'a soaked call on nothing is undefined, not an error', ->
+    expect(first "C = nothing\npresent C?()", parser).toBe undefined
+
+  it 'parity', ->
+    agree "a ?= 1\nb = c?.d?()\ne = f?[0]\ng = h exists\ni = j orElse k"
+  return
