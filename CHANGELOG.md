@@ -33,6 +33,15 @@
   `scripts/perf-gate.js` enforces the speed-up in CI; a nightly workflow fuzzes.
 - Known deviations are listed in `tdd/parser/parity-exceptions.txt`;
   pre-existing compiler bugs found along the way are in `todos.md`.
+- **The 0.x test suites run again** (2026-12-05): 25 legacy suites (695 tests written for the
+  CoffeeScript-Redux `suite`/`test`/`eq` harness) were never picked up by jest. They now live in
+  `tdd/legacy/*.spec.mamba` behind a small adapter (`tdd/legacy/_harness.mamba`) and run under both
+  parsers. Triage: `share` is a keyword, so a test variable was renamed; the REPL prompt is
+  `mambaScript🐐>> `; `__COFFEE_VERSION__` is `__MAMBA_VERSION__`; the type suites ask for
+  `typeCheck: 'error'` since 2.0 only warns by default; nine 0.x type-checker rejections that 2.0
+  accepts are skipped and listed in `todos.md`. One parser fix fell out: a trailing dot continues a
+  member access on the next line (`floor.\nEagerly` is `floor.Eagerly`), as the PEG grammar and
+  CoffeeScript always allowed; the fast parser rejected it.
 - **Verified against a real application** (2026-12-05): the sibling project
   `../mamba-cookout`, a rewrite of the production private reference API in 2.0
   (Express 5, JWT, bcrypt, an in-memory Mongoose-shaped store, MambaView pages,
