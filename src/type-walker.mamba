@@ -274,10 +274,14 @@ walkNewOp = (node, scope) ->
     ann = scope.getTypeByIdentifier createIdentifier(ctor)
   else if ctor instanceof MS.MemberAccessOp
     if ctor.expression?
-      ns = fromMemberAccessToRef(ctor.expression)
-      parentScope = scope.getParentModule().resolveNamespace ns
-      if parentScope
-        ann = parentScope.getType ctor.memberName
+      # a namespace path (A.B.C); anything else (`make(f x).prop`) is just a value
+      try
+        ns = fromMemberAccessToRef(ctor.expression)
+        parentScope = scope.getParentModule().resolveNamespace ns
+        if parentScope
+          ann = parentScope.getType ctor.memberName
+      catch e
+        ann = ImplicitAny
     ann ?= ImplicitAny
 
   # override types

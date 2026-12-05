@@ -1,0 +1,10 @@
+empty-regex.mamba:1:7  SyntaxError  // is not an operator, and an empty regular expression is not allowed
+
+> 1 | x = 7 // 2
+    |       ^^
+
+  JavaScript has no integer-division operator and no empty regular expression literal: // would be read as an empty regex here.
+
+  Fix: for integer division write Math.floor(a / b); for a regex that matches the empty string write /(?:)/.
+
+  See https://mambascript.org/docs/reference/errors#ms1025

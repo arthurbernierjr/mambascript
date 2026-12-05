@@ -1227,7 +1227,7 @@ regexp
       if(interp instanceof CS.String) return p(new CS.RegExp(interp.data, flags));
       return rp(new CS.HeregExp(interp, flags));
     }
-  / "/" d:(regexpData / d:[^/\\[\n]+ { return d.join(''); })* "/" flags:[dgimsuvy]* {
+  / "/" d:(regexpData / d:[^/\\[\n]+ { return d.join(''); })+ "/" flags:[dgimsuvy]* {
       if(!isValidRegExpFlags(flags))
         throw new SyntaxError(['regular expression flags'], 'regular expression flags', offset(), line(), column());
       return rp(new CS.RegExp(d.join(''), flags));

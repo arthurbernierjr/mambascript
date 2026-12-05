@@ -31,8 +31,7 @@ describe 'course: javascript/strings', ->
     expect('a,b,,c'.split ',').toEqual ['a', 'b', '', 'c']      # keeps empties
     expect('a  b   c'.split /\s+/).toEqual ['a', 'b', 'c']
     expect('a,b,c'.split ',', 2).toEqual ['a', 'b']             # limit
-    # differs from JavaScript: `[s...]` compiles to [].slice.call(s), which splits surrogate pairs;
-    # Array.from walks code points like JavaScript's spread does.
+    # `[s...]` and Array.from both walk code points, like JavaScript's spread
     expect(Array.from 'abc').toEqual ['a', 'b', 'c']            # unicode-safe chars
     expect('abc'.split '').toEqual ['a', 'b', 'c']              # NOT unicode-safe (splits surrogate pairs)
     expect(['a', 'b'].join()).toBe 'a,b'                        # default ","
