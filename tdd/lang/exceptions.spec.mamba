@@ -28,6 +28,10 @@ describe.each(parsers) 'exceptions (%s)', (parser) ->
     src = "r = attempt\n  attempt\n    panic make Error 'inner'\n  onFail e\n    panic make Error 'outer: ' + e.message\nonFail e2\n  e2.message\npresent r"
     expect(first src, parser).toBe 'outer: inner'
 
+  it 'the last expression of regardless is not returned; the attempt body\'s value is', ->
+    src = "log = []\nf = ->\n  attempt\n    return 'try'\n  regardless\n    log.push 'cleanup'\nr = attempt\n  'a'\nregardless\n  'b'\npresent [f(), log, r]"
+    expect(first src, parser).toEqual ['try', ['cleanup'], 'a']
+
   it 'regardless runs on return and its own return wins', ->
     src = "f = ->\n  attempt\n    return 'try'\n  regardless\n    return 'finally'\npresent f()"
     expect(first src, parser).toBe 'finally'

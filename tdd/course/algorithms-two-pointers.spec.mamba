@@ -1,0 +1,158 @@
+# Course corpus: algorithms/two-pointers.js from the Super Coder prep library, in MambaScript 2.0.
+# WHAT   : two indices moving toward each other (or same direction) to replace a nested loop.
+# TELL   : "sorted array", "pair/triplet with sum", "in place", "remove duplicates",
+#          "container / water", "palindrome", "merge".
+# SAY    : converging pointers (opposite ends), fast/slow (same direction), read/write pointer,
+#          partition (Lomuto / Hoare), skip duplicates, invariant.
+# BIG-O  : O(n) per pass; 3-sum is O(n^2); sort first costs O(n log n).
+
+describe 'course: algorithms/two-pointers', ->
+  it '1. Two-sum II (sorted input): converging pointers: sum too small -> l++, too big -> r--; O(n) / O(1)', ->
+    twoSumSorted = (nums, target) ->
+      l = 0
+      r = nums.length - 1
+      while l < r
+        s = nums[l] + nums[r]
+        return [l, r] if s is target
+        if s < target then l++ else r--
+      []
+    expect(twoSumSorted [2, 7, 11, 15], 9).toEqual [0, 1]
+    expect(twoSumSorted [-3, -1, 0, 2, 4], -4).toEqual [0, 1] # negatives
+    expect(twoSumSorted [1], 1).toEqual []
+
+  it '2. Three-sum (sort + skip duplicates): fix i, two-pointer the rest; skip equal neighbors; O(n^2) / O(1) extra', ->
+    threeSum = (nums) ->
+      nums = [nums...].sort (a, b) -> a - b
+      out = []
+      forEvery i in [0...nums.length - 2]
+        keepGoing if i > 0 and nums[i] is nums[i - 1] # skip dup anchor
+        bail if nums[i] > 0 # pruning: all positive from here
+        l = i + 1
+        r = nums.length - 1
+        while l < r
+          s = nums[i] + nums[l] + nums[r]
+          if s is 0
+            out.push [nums[i], nums[l], nums[r]]
+            l++ while l < r and nums[l] is nums[l + 1] # skip dup l
+            r-- while l < r and nums[r] is nums[r - 1] # skip dup r
+            l++
+            r--
+          else if s < 0
+            l++
+          otherwise
+            r--
+      out
+    expect(threeSum [-1, 0, 1, 2, -1, -4]).toEqual [[-1, -1, 2], [-1, 0, 1]]
+    expect(threeSum [0, 0, 0, 0]).toEqual [[0, 0, 0]]
+    expect(threeSum [1, 2]).toEqual []
+
+  it '3. Container with most water: area = min(h[l], h[r]) * (r-l); move the shorter side; O(n) / O(1)', ->
+    maxArea = (h) ->
+      l = 0
+      r = h.length - 1
+      best = 0
+      while l < r
+        best = Math.max best, Math.min(h[l], h[r]) * (r - l)
+        if h[l] < h[r] then l++ else r--
+      best
+    expect(maxArea [1, 8, 6, 2, 5, 4, 8, 3, 7]).toBe 49
+    expect(maxArea [1, 1]).toBe 1
+    expect(maxArea [5]).toBe 0
+
+  it '4. Remove duplicates from sorted array in place: read/write pointers; write when value changes; O(n) / O(1)', ->
+    removeDuplicates = (nums) ->
+      return 0 if nums.length is 0
+      w = 1
+      forEvery r in [1...nums.length]
+        nums[w++] = nums[r] if nums[r] isnt nums[w - 1]
+      w # new length; nums[0..w) are the uniques
+    rd = [1, 1, 2, 3, 3]
+    expect(removeDuplicates rd).toBe 3
+    expect(rd[0...3]).toEqual [1, 2, 3]
+    expect(removeDuplicates []).toBe 0
+    expect(removeDuplicates [1, 1, 1]).toBe 1
+
+  it '5. Squares of a sorted array: largest |x| is at one end; fill output from the back; O(n) / O(n)', ->
+    sortedSquares = (nums) ->
+      n = nums.length
+      out = new Array n
+      l = 0
+      r = n - 1
+      forEvery k in [n - 1..0] by -1
+        if Math.abs(nums[l]) > Math.abs(nums[r])
+          out[k] = nums[l] * nums[l++]
+        otherwise
+          out[k] = nums[r] * nums[r--]
+      out
+    expect(sortedSquares [-4, -1, 0, 3, 10]).toEqual [0, 1, 9, 16, 100]
+    expect(sortedSquares [-3, -2, -1]).toEqual [1, 4, 9]
+    expect(sortedSquares []).toEqual []
+
+  it '6. Trapping rain water: leftMax/rightMax; process the side with the smaller max; O(n) / O(1)', ->
+    trap = (h) ->
+      l = 0
+      r = h.length - 1
+      lMax = 0
+      rMax = 0
+      water = 0
+      while l < r
+        if h[l] < h[r]
+          lMax = Math.max lMax, h[l]
+          water += lMax - h[l]
+          l++
+        otherwise
+          rMax = Math.max rMax, h[r]
+          water += rMax - h[r]
+          r--
+      water
+    expect(trap [0, 1, 0, 2, 1, 0, 1, 3, 2, 1, 2, 1]).toBe 6
+    expect(trap [4, 2, 0, 3, 2, 5]).toBe 9
+    expect(trap [1, 2, 3]).toBe 0
+
+  it '7. Valid palindrome II (at most one deletion): on first mismatch, try skipping either side; O(n) / O(1)', ->
+    validPalindrome = (s) ->
+      isPal = (i, j) ->
+        while i < j
+          return no if s[i++] isnt s[j--]
+        yes
+      i = 0
+      j = s.length - 1
+      while i < j
+        return isPal(i + 1, j) or isPal(i, j - 1) if s[i] isnt s[j]
+        i++
+        j--
+      yes
+    expect(validPalindrome 'abca').toBe yes
+    expect(validPalindrome 'abc').toBe no
+    expect(validPalindrome '').toBe yes
+
+  it '8. Merge sorted arrays from the back (nums1 has m valid + n slack): write pointer at m+n-1; take larger; O(m+n) / O(1)', ->
+    mergeInto = (nums1, m, nums2, n) ->
+      i = m - 1
+      j = n - 1
+      w = m + n - 1
+      while j >= 0
+        nums1[w--] = if i >= 0 and nums1[i] > nums2[j] then nums1[i--] else nums2[j--]
+      nums1 # leftover nums1 elements are already in place
+    expect(mergeInto [1, 2, 3, 0, 0, 0], 3, [2, 5, 6], 3).toEqual [1, 2, 2, 3, 5, 6]
+    expect(mergeInto [0], 0, [1], 1).toEqual [1]
+    expect(mergeInto [1], 1, [], 0).toEqual [1]
+
+  it '9. Partition / Lomuto: pivot = last; i = boundary of "< pivot"; swap smaller forward; place pivot at i; O(n) / O(1)', ->
+    # SAY: Lomuto (single pointer, pivot at end, simple) vs Hoare (two converging pointers, fewer swaps).
+    lomuto = (a, lo = 0, hi = a.length - 1) ->
+      pivot = a[hi]
+      i = lo
+      forEvery j in [lo...hi]
+        if a[j] < pivot
+          [a[i], a[j]] = [a[j], a[i]]
+          i++
+      [a[i], a[hi]] = [a[hi], a[i]]
+      i # final pivot index; a[lo..i) < pivot <= a(i..hi]
+    lp = [3, 8, 1, 9, 4, 5]
+    pIdx = lomuto lp
+    expect(lp[pIdx]).toBe 5
+    expect(lp[0...pIdx].every((x) -> x < 5) and lp[pIdx + 1..].every((x) -> x >= 5)).toBeTruthy()
+    expect(lomuto [7]).toBe 0
+    expect(lomuto [2, 2, 2]).toBe 0 # with strict '<', equal elements stay right of pivot (Lomuto's weakness on duplicates)
+  return

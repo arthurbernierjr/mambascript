@@ -1,0 +1,131 @@
+# Course corpus: algorithms/recursion.js from the Super Coder prep library, in MambaScript 2.0.
+# WHAT   : a function defined in terms of smaller instances of itself; base case stops it.
+# TELL   : "nested", "tree / list shaped", "defined in terms of itself", "divide and conquer",
+#          "all combinations", "flatten", "deep".
+# SAY    : base case, recursive case, call stack / stack frame, recursion depth, memoization,
+#          tail call, divide and conquer, "trust the recursion" (assume the sub-call is correct),
+#          mutual recursion, explicit stack (iterative conversion).
+# BIG-O  : time = number of calls x work per call; space = max depth of the call stack.
+
+describe 'course: algorithms/recursion', ->
+  it '1. Anatomy: (a) base case returns directly; (b) recursive case makes the input smaller and TRUSTS the sub-result', ->
+    factorial = (n) ->
+      return 1 if n <= 1 # base case
+      n * factorial n - 1 # recursive case: assume factorial(n-1) is right
+    expect(factorial 5).toBe 120
+    expect(factorial 0).toBe 1
+
+  it '2. Fast exponentiation (exponentiation by squaring): x^n = (x^(n/2))^2 * (x if n odd); O(log n) / O(log n) stack', ->
+    power = (x, n) ->
+      return 1 if n is 0
+      return 1 / power x, -n if n < 0
+      half = power x, Math.floor n / 2
+      if n % 2 is 0 then half * half else half * half * x
+    expect(power 2, 10).toBe 1024
+    expect(power 2, -2).toBe 0.25
+    expect(power 7, 0).toBe 1
+
+  it '3. Sum of digits: last digit + sum of the rest; O(digits)', ->
+    sumDigits = (n) -> if n < 10 then n else (n % 10) + sumDigits Math.floor n / 10
+    expect(sumDigits 1234).toBe 10
+    expect(sumDigits 0).toBe 0
+    expect(sumDigits 9).toBe 9
+
+  it '4. Reverse string recursively: reverse(rest) + first; O(n) / O(n) stack (O(n^2) with string concat; fine as a demo)', ->
+    reverseStr = (s) -> if s.length <= 1 then s else reverseStr(s[1..]) + s[0]
+    expect(reverseStr 'hello').toBe 'olleh'
+    expect(reverseStr '').toBe ''
+    expect(reverseStr 'a').toBe 'a'
+
+  it '5. Flatten nested arrays: for each item: array ? recurse : push; O(total items) / O(depth)', ->
+    flatten = (arr, out = []) ->
+      forEvery x in arr
+        if Array.isArray x then flatten x, out else out.push x
+      out
+    expect(flatten [1, [2, [3, [4]], 5]]).toEqual [1, 2, 3, 4, 5]
+    expect(flatten []).toEqual []
+    expect(flatten [[[]]]).toEqual []
+    expect([1, [2, [3]]].flat Infinity).toEqual [1, 2, 3] # built-in equivalent
+
+  it '6. Deep clone (plain data): arrays map recursively; objects rebuild from entries; primitives returned as is; O(n)', ->
+    deepClone = (v) ->
+      return v.map deepClone if Array.isArray v
+      if v isnt nothing and typeof v is 'object'
+        return Object.fromEntries Object.entries(v).map ([k, x]) -> [k, deepClone x]
+      v
+    orig = {a: [1, {b: 2}], c: nothing}
+    copy = deepClone orig
+    expect(copy).toEqual orig
+    expect(copy.a).not.toBe orig.a
+    expect(copy.a[1]).not.toBe orig.a[1]
+    expect(deepClone 5).toBe 5
+    # NOTE: structuredClone(v) exists in Node 17+; handles Map/Set/Date/cycles but not functions.
+
+  it '7. Tower of Hanoi: move n-1 to aux, move 1 to target, move n-1 from aux to target; O(2^n) moves', ->
+    hanoi = (n, from = 'A', to = 'C', via = 'B', moves = []) ->
+      return moves if n is 0
+      hanoi n - 1, from, via, to, moves
+      moves.push [from, to]
+      hanoi n - 1, via, to, from, moves
+      moves
+    expect(hanoi(3).length).toBe 7 # 2^n - 1
+    expect(hanoi 1).toEqual [['A', 'C']]
+    expect(hanoi 0).toEqual []
+
+  it '8. Fibonacci: naive vs memoized: naive O(phi^n) recomputes; memo Map makes each n computed once; O(n) / O(n)', ->
+    fibNaive = (n) -> if n < 2 then n else fibNaive(n - 1) + fibNaive(n - 2)
+    fibMemo = (n, memo = new Map) ->
+      return n if n < 2
+      return memo.get n if memo.has n
+      v = fibMemo(n - 1, memo) + fibMemo(n - 2, memo)
+      memo.set n, v
+      v
+    expect(fibNaive 10).toBe 55
+    expect(fibMemo 10).toBe 55
+    expect(fibMemo 90).toBe 2880067194370816000 # naive would take forever; exact up to fib(78) in doubles, close enough here
+    expect(fibMemo 0).toBe 0
+
+  it '9. Recursion -> iteration with an explicit stack: push the initial frame; loop: pop, do work, push sub-frames; same O()', ->
+    # Worked example: sum of a nested array. Recursive version first, then the stack version.
+    sumNestedRec = (arr) -> arr.reduce ((s, x) -> s + (if Array.isArray x then sumNestedRec x else x)), 0
+    sumNestedIter = (arr) ->
+      stack = [arr] # frames = things still to process
+      sum = 0
+      while stack.length
+        cur = stack.pop()
+        if Array.isArray cur then stack.push cur... else sum += cur # "recurse" = push children
+      sum
+    nested = [1, [2, [3, [4, [5]]]], 6]
+    expect(sumNestedRec nested).toBe 21
+    expect(sumNestedIter nested).toBe 21
+    expect(sumNestedIter []).toBe 0
+    # For in-order tree traversal the iterative form needs a "visited" marker or the classic
+    # `while cur or stack.length` / `while cur` push-left / pop / visit / `cur = cur.right` loop.
+
+  it '10. Tail-call note: the ES2015 spec has proper tail calls but V8/Node do NOT implement TCO; a tail-recursive loop still grows the stack', ->
+    # If depth may exceed ~10^4, convert to a loop or explicit stack.
+    sumToTail = (n, acc = 0) -> if n is 0 then acc else sumToTail n - 1, acc + n # tail position, still O(n) stack in V8
+    expect(sumToTail 1000).toBe 500500
+
+  it '11. Max recursion depth in Node: roughly 10k-12k frames by default (depends on frame size). Deeper => RangeError', ->
+    # Avoid: iterate, use an explicit stack, memoize bottom-up (DP tabulation), or increase --stack-size (not available in assessments).
+    depthProbe = (n) ->
+      attempt
+        depthProbe n + 1
+      onFail
+        n
+    maxDepth = depthProbe 0
+    expect(maxDepth > 5000 and maxDepth < 100000).toBeTruthy()
+    expect(->
+      f = (n) -> f(n + 1) + 1
+      f 0
+    ).toThrow RangeError # "Maximum call stack size exceeded"
+    # A linked-list of 10^5 nodes reversed recursively WILL blow the stack; iterate instead.
+
+  it '12. Mutual recursion: two functions call each other; base case in each; O(n)', ->
+    isEven = (n) -> if n is 0 then yes else isOdd n - 1
+    isOdd = (n) -> if n is 0 then no else isEven n - 1
+    expect(isEven 10).toBe yes
+    expect(isOdd 7).toBe yes
+    expect(isEven 1).toBe no
+  return

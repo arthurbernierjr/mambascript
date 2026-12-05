@@ -1,0 +1,4 @@
+The page the server would send (the drawing script left out):
+<!DOCTYPE html><html><head><meta charset="utf-8" /><title>My drawing | My awesome website</title><style>body {font-family: sans-serif}
+header, nav, section, footer {display: block}</style><script src="./10-Circular.mamba"></script><script>...</script></head><body><header><h1>Seed of Life</h1></header><canvas id="drawCanvas" width="600" height="400"></canvas></body></html>
+Run with SMOOTH_LIVE=1 to start the server at http://localhost:3389/

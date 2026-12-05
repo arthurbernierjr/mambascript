@@ -1,0 +1,2 @@
+Expected a directory with solutions to strip
+Usage: bin/mamba book/src/A4-NoSolutions.mamba book/src

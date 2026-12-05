@@ -1,0 +1,185 @@
+# Regular Expressions
+# ===================
+# Patterns for searching, testing and replacing text.
+grab {globalize, _} from './prelude/prelude'
+# Bring underscore into global
+globalize _
+
+# Slashes and escapes
+present '--- Slashes and escapes ---'
+slash = /\//
+present 'AC/DC'.search slash
+
+asteriskOrBrace = /[\{\*]/
+story = 'We noticed the *giant sloth*, hanging from a giant branch.'
+present story.search asteriskOrBrace
+
+# Special characters
+present '--- Special characters ---'
+digitSurroundedBySpace = /\s\d\s/
+present '1a 2 3d'.search digitSurroundedBySpace
+
+notABC = /[^ABC]/
+present 'ABCBACCBBADABC'.search notABC
+
+# Exercise 32
+present '--- Exercise 32 ---'
+datePattern = /\d\d\/\d\d\/\d\d\d\d/
+birth = 'born 15/11/2003 (mother Spot): White Fang'
+present birth.search datePattern
+present '--- End of Exercise ---'
+
+# Boundaries
+present '--- Boundaries ---'
+present /a+/.test 'blah'
+present /^a+$/.test 'blah'
+
+present /cat/.test 'concatenate'
+present /\bcat\b/.test 'concatenate'
+
+# Repetitions
+present '--- Repetitions ---'
+parenthesizedText = /\(.*\)/
+present "Its (the sloth's) claws were gigantic!".search parenthesizedText
+
+datePattern = /\d{1,2}\/\d\d?\/\d{4}/
+present birth.search datePattern
+
+# A heregex (three slashes) may span lines and carry comments
+datePattern = ///
+  \d{1,2}   # day
+  /         # separator
+  \d\d?     # month
+  /         # separator
+  \d{4}     # year
+///
+present birth.search datePattern
+
+# Exercise 33
+present '--- Exercise 33 ---'
+mailAddress = /\b[\w\.-]+@[\w\.-]+\.\w{2,3}\b/
+
+mailAddress = ///
+  \b[\w\.-]+  # username
+  @
+  [\w\.-]+    # provider
+  \.
+  \w{2,3}\b   # domain
+///
+
+present mailAddress.test 'kenny@test.net'
+present mailAddress.test 'I mailt kenny@tets.nets, but it didn wrok!'
+present mailAddress.test 'the_giant_sloth@gmail.com'
+present '--- End of Exercise ---'
+
+# Grouping
+present '--- Grouping ---'
+cartoonCrying = /boo(hoo+)+/i
+present "Then, he exclaimed 'Boohoooohoohooo'".search cartoonCrying
+
+# Choice
+present '--- Choice ---'
+holyCow = /(sacred|holy) (cow|bovine|bull|taurus)/i
+present holyCow.test 'Sacred bovine!'
+
+# Match method
+present '--- Match method ---'
+present 'No'.match /Yes/
+present '... yes'.match /yes/
+present 'Giant Ape'.match /giant (\w+)/i
+
+quote = "My mind is a swirling miasma (a poisonous fog thought to cause illness) of titilating thoughts and turgid ideas."
+parenthesized = quote.match ///
+  (\w+)    # Word
+  \s*      # Whitespace
+  \((.*)\) # Explanation
+///
+if parenthesized isnt nothing
+  present "Word: #{parenthesized[1]} Explanation: #{parenthesized[2]}"
+
+# Exercise 34
+present '--- Exercise 34 ---'
+extractDate = (string) ->
+  found = string.match /(\d\d?)\/(\d\d?)\/(\d{4})/
+  if found is nothing
+    panic make Error "No date found in '#{string}'."
+  make Date Number(found[3]), Number(found[2]) - 1, Number(found[1])
+present extractDate "born 5/2/2007 (mother Noog): Long-ear Johnson"
+present '--- End of Exercise ---'
+
+# Replace method
+present '--- Replace method ---'
+present 'Borobudur'.replace /[ou]/g, 'a'
+
+# Numbered parts
+present '--- Numbered parts ---'
+names = '''Picasso, Pablo
+Gauguin, Paul
+Van Gogh, Vincent'''
+
+present names.replace /([\w ]+), ([\w ]+)/g, '$2 $1'
+
+# Plain spaces are ignored in a heregex (inside [ ] they count), so the
+# space after the comma is written as [ ].
+swapNames = ///
+  ([\w ]+)         # Lastname
+  ,[ ]
+  ([\w ]+)         # Firstname
+///g
+present names.replace swapNames, '$2 $1'
+
+# Replacement function
+present '--- Replacement function ---'
+eatOne = (match, amount, unit) ->
+  amount = Number(amount) - 1
+  if amount is 1
+    unit = unit.slice 0, unit.length - 1
+  else if amount is 0
+    unit = unit + 's'
+    amount = 'no'
+  amount + ' ' + unit
+
+stock = '1 lemon, 2 cabbages, and 101 eggs'
+stock = stock.replace /(\d+) (\w+)/g, eatOne
+present stock
+
+# Exercise 35
+present '--- Exercise 35 ---'
+escapeHTML = (text) ->
+  replacements = [
+    [/&/g, '&amp;']
+    [/"/g, '&quot;']
+    [/</g, '&lt;']
+    [/>/g, '&gt;']
+  ]
+  forEach replacements, (replace) ->
+    text = text.replace replace[0], replace[1]
+  text
+present escapeHTML '< " & " >'
+
+escapeHTML = (text) ->
+  replacements =
+    "<":  "&lt;"
+    ">":  "&gt;"
+    "&":  "&amp;"
+    "\"": "&quot;"
+  text.replace /[<>&"]/g, (character) ->
+    replacements[character]
+
+present escapeHTML "The 'pre-formatted' tag is written \"<pre>\"."
+present '--- End of Exercise ---'
+
+# Word filter
+present '--- Word filter ---'
+badWords = ['ape', 'monkey', 'simian', 'gorilla', 'evolution']
+pattern = make RegExp badWords.join('|'), 'i'
+isAcceptable = (text) ->
+  !pattern.test text
+
+present isAcceptable 'Mmmm, grapes.'
+present isAcceptable 'No more of that monkeybusiness, now.'
+
+# Escape escapes
+present '--- Escape escapes ---'
+digits = make RegExp '\\d+'
+present digits.test '101'

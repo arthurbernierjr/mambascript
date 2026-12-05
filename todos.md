@@ -7,6 +7,8 @@ numeric separators and BigInt, computed keys, labeled loops, generators, tagged 
 and ES-module output with a Node loader. What comes next, roughly in order:
 
 1. Leading-dot chaining past a trailing callback (`list\n  .map (x) -> x\n  .filter ...`): the fast parser attaches `.filter` to the callback body, the PEG rejects it; CoffeeScript closes the callback and chains on the call. Today the recipe is to parenthesise the callback. Make both parsers chain like CoffeeScript.
+1. PEG fallback: an implicit call on a leading-dot continuation line (`x = list\n  .join ', '`) is rejected (grammar.pegjs:736 allows only member accesses there); the fast parser accepts it. Fix the rule or retire the PEG.
+1. PEG fallback: a statement that starts with `(` (`(f)()`, `(d) = 4`) fails with an internal "v is not defined" in the generated grammar; the fast parser compiles both.
 1. `??` and native `?.` output (ES2020) behind an output-target option; `let`/`const` emission; native `**` (so BigInt exponents work).
 1. `mamba --watch` for compile-on-save.
 1. Fold the `mambascript` low-level CLI into `mamba` (one command, sub-commands).
@@ -47,7 +49,11 @@ Still open:
 - a `constructor :: String -> ()` annotation is not compared with the constructor's parameter list;
 - a mixed array literal is accepted for a typed array (`xs :: Int[] = [1, 'two']`; `['two']` alone is rejected);
 - `implements` only compares the members a blueprint declares, so a blueprint that declares none of
-  the struct's members passes (`tdd/lang/types.spec.mamba`, the two `it.skip` cases).
+  the struct's members passes (`tdd/lang/types.spec.mamba`, the two `it.skip` cases);
+- destructuring an instance of a blueprint whose fields are assigned in the constructor (`{x, y} = pt`
+  with `constructor: (@x, @y) ->`) is rejected with MS2001 "expected {x :: Any, y :: Any}, but this value
+  is {}" under `--strict`; the instance type should carry the `@` assignments, or the pattern should be
+  accepted gradually (`book/src/A1-LanguageExtras.mamba`).
 The tenth case (`f :: Int -> Int = (@n) -> n`, an untyped `Any` body) is accepted on purpose: 2.0 types are gradual.
 
 ## Output target (2026-12-05)

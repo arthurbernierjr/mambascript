@@ -1,0 +1,384 @@
+# Course corpus: algorithms/graphs.js from the Super Coder prep library, in MambaScript 2.0.
+# WHAT   : nodes + edges; traverse (BFS/DFS), order (topo), connect (union-find), shortest paths.
+# TELL   : "edges", "connected", "prerequisites / dependencies", "shortest path", "islands / grid",
+#          "can reach", "cycle", "minimum spanning", "transform word to word".
+# SAY    : adjacency list / matrix, BFS (level order, shortest in unweighted), DFS, visited set,
+#          connected components, topological sort (Kahn's / DFS post-order), Dijkstra (non-negative),
+#          Bellman-Ford (negative edges), union-find / disjoint set union (path compression, union by rank),
+#          Kruskal / Prim (MST), bipartite (2-coloring), implicit graph.
+# BIG-O  : BFS/DFS O(V + E); Dijkstra O((V + E) log V); Bellman-Ford O(VE); union-find ~O(alpha(n)) per op.
+
+# ── 1. Build adjacency list from edge list  —  node -> [neighbors] (or [[nbr, w]] weighted)  —  O(V + E)
+buildGraph = (n, edges, {directed = no, weighted = no} = {}) ->
+  g = ([] for i in [0...n])
+  forEvery [u, v, w] in edges
+    g[u].push(if weighted then [v, w] else v)
+    g[v].push(if weighted then [u, w] else u) unless directed
+  g
+
+# ── BFS TEMPLATE (shortest path in unweighted graph; parent map for path reconstruction)
+#   queue = [src]; visited = {src}; parent = {src: nothing}
+#   while queue: u = dequeue
+#     for v in adj[u]: if v not visited: visited.add(v); parent[v] = u; enqueue(v)
+#   path: walk parent[] from target back to src, reverse.
+# ── 2. BFS shortest path with reconstruction  —  O(V + E) / O(V)
+bfsPath = (g, src, dst) ->
+  parent = make Map [[src, nothing]]
+  q = [src]
+  h = 0 # head index = O(1) dequeue (a while loop: forEvery would fix the length before the pushes)
+  while h < q.length
+    u = q[h]
+    h += 1
+    bail if u is dst
+    forEvery v in g[u] when not parent.has v
+      parent.set v, u
+      q.push v
+  return [] unless parent.has dst
+  path = []
+  x = dst
+  until x is nothing
+    path.push x
+    x = parent.get x
+  path.reverse()
+
+# ── DFS TEMPLATE: recursive  dfs(u): visited.add(u); for v in adj[u]: if not visited: dfs(v)
+#                 iterative  stack=[src]; while stack: u=pop; if visited skip; mark; push neighbors
+# ── 3. DFS recursive + iterative (visit order)  —  O(V + E) / O(V)
+dfsRec = (g, u, seen = make Set, out = []) ->
+  seen.add u
+  out.push u
+  dfsRec g, v, seen, out forEvery v in g[u] when not seen.has v
+  out
+dfsIter = (g, src) ->
+  seen = make Set
+  out = []
+  st = [src]
+  while st.length
+    u = st.pop()
+    keepGoing if seen.has u
+    seen.add u
+    out.push u
+    st.push v forEvery v in g[u] by -1 when not seen.has v # reverse push = same order as recursive
+  out
+
+# ── 4. Connected components (undirected)  —  DFS from every unvisited node; count starts  —  O(V + E)
+countComponents = (n, edges) ->
+  g = buildGraph n, edges
+  seen = make Set
+  count = 0
+  forEvery i in [0...n] when not seen.has i
+    count += 1
+    dfsRec g, i, seen
+  count
+
+# ── 5. Number of islands (grid as graph)  —  DIRS array; DFS sinks visited land to '0'  —  O(mn) / O(mn) stack
+DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+numIslands = (grid) ->
+  m = grid.length
+  n = if m then grid[0].length else 0
+  sink = (r, c) ->
+    return if r < 0 or c < 0 or r >= m or c >= n or grid[r][c] isnt '1'
+    grid[r][c] = '0'
+    sink r + dr, c + dc forEvery [dr, dc] in DIRS
+    return
+  count = 0
+  forEvery r in [0...m]
+    forEvery c in [0...n] when grid[r][c] is '1'
+      count += 1
+      sink r, c
+  count
+
+# ── 6. Clone graph  —  DFS with Map original -> copy (also serves as visited)  —  O(V + E)
+cloneGraph = (node, map = make Map) ->
+  return nothing unless node
+  return map.get node if map.has node
+  copy = {val: node.val, neighbors: []}
+  map.set node, copy
+  copy.neighbors.push cloneGraph(nb, map) forEvery nb in node.neighbors
+  copy
+
+# ── 7. Cycle detection, directed (3-color: WHITE unvisited, GRAY on stack, BLACK done)  —  back edge to GRAY = cycle  —  O(V + E)
+hasCycleDirected = (n, edges) ->
+  g = buildGraph n, edges, directed: yes
+  color = Array(n).fill(0)
+  dfs = (u) ->
+    color[u] = 1
+    forEvery v in g[u]
+      return yes if color[v] is 1
+      return yes if color[v] is 0 and dfs v
+    color[u] = 2
+    no
+  forEvery i in [0...n]
+    return yes if color[i] is 0 and dfs i
+  no
+
+# ── 8. Cycle detection, undirected (parent check)  —  visited neighbor that is not the parent = cycle  —  O(V + E)
+hasCycleUndirected = (n, edges) ->
+  g = buildGraph n, edges
+  seen = make Set
+  dfs = (u, p) ->
+    seen.add u
+    forEvery v in g[u]
+      if not seen.has v
+        return yes if dfs v, u
+      else if v isnt p
+        return yes
+    no
+  forEvery i in [0...n]
+    return yes if not seen.has(i) and dfs i, -1
+  no
+
+# ── 9. Topological sort: Kahn's (BFS on in-degree)  —  queue nodes with indegree 0; pop, decrement neighbors  —  O(V + E)
+#        If result.length < n -> cycle. Course Schedule I = "is length n"; II = the order itself.
+topoKahn = (n, edges) ->
+  g = buildGraph n, edges, directed: yes
+  indeg = Array(n).fill(0)
+  indeg[v] += 1 forEvery [u, v] in edges
+  q = (i for i in [0...n] when indeg[i] is 0)
+  order = []
+  h = 0
+  while h < q.length
+    u = q[h]
+    h += 1
+    order.push u
+    forEvery v in g[u]
+      indeg[v] -= 1
+      q.push v if indeg[v] is 0
+  if order.length is n then order else [] # [] => cycle
+canFinish = (n, prereqs) -> # [course, prereq] -> edge prereq->course
+  topoKahn(n, ([b, a] for [a, b] in prereqs)).length is n
+
+# ── 10. Topological sort: DFS post-order  —  push u after all descendants; reverse at the end  —  O(V + E)
+topoDFS = (n, edges) ->
+  g = buildGraph n, edges, directed: yes
+  state = Array(n).fill(0)
+  out = []
+  dfs = (u) ->
+    state[u] = 1
+    forEvery v in g[u]
+      panic 'cycle' if state[v] is 1
+      dfs v if state[v] is 0
+    state[u] = 2
+    out.push u
+    return
+  attempt
+    dfs i forEvery i in [0...n] when state[i] is 0
+  onFail
+    return []
+  out.reverse()
+
+# ── 11. Dijkstra (non-negative weights)  —  min-heap of [dist, node]; skip stale entries (d > dist[u])  —  O((V + E) log V)
+# differs from JavaScript: a getter (`get size()`) is not supported; size is a method, so call it: hp.size().
+blueprint MinHeap # minimal inline heap on [key, ...] tuples
+  constructor: -> @a = []
+  push: (x) ->
+    a = @a
+    a.push x
+    i = a.length - 1
+    while i > 0
+      p = (i - 1) >> 1
+      bail if a[p][0] <= a[i][0]
+      [a[i], a[p]] = [a[p], a[i]]
+      i = p
+    return
+  pop: ->
+    a = @a
+    top = a[0]
+    last = a.pop()
+    if a.length
+      a[0] = last
+      i = 0
+      loop
+        l = 2 * i + 1
+        r = l + 1
+        m = i
+        m = l if l < a.length and a[l][0] < a[m][0]
+        m = r if r < a.length and a[r][0] < a[m][0]
+        bail if m is i
+        [a[i], a[m]] = [a[m], a[i]]
+        i = m
+    top
+  size: -> @a.length
+dijkstra = (n, edges, src) ->
+  g = buildGraph n, edges, directed: yes, weighted: yes
+  dist = Array(n).fill(Infinity)
+  hp = make MinHeap
+  dist[src] = 0
+  hp.push [0, src]
+  while hp.size()
+    [d, u] = hp.pop()
+    keepGoing if d > dist[u] # stale
+    forEvery [v, w] in g[u] when d + w < dist[v]
+      dist[v] = d + w
+      hp.push [dist[v], v]
+  dist
+
+# ── 12. Bellman-Ford sketch  —  relax ALL edges V-1 times; a V-th improvement means a negative cycle  —  O(VE)
+#        SAY: "handles negative edge weights; Dijkstra does not."
+bellmanFord = (n, edges, src) ->
+  dist = Array(n).fill(Infinity)
+  dist[src] = 0
+  forEvery i in [0...n - 1]
+    forEvery [u, v, w] in edges when dist[u] + w < dist[v]
+      dist[v] = dist[u] + w
+  forEvery [u, v, w] in edges
+    return nothing if dist[u] + w < dist[v] # negative cycle
+  dist
+
+# ── 13. Union-Find / Disjoint Set Union  —  find with path compression; union by rank  —  ~O(alpha(n)) per op
+blueprint UnionFind
+  constructor: (n) ->
+    @parent = (i for i in [0...n])
+    @rank = Array(n).fill(0)
+    @count = n
+  find: (x) -> # path halving
+    while @parent[x] isnt x
+      @parent[x] = @parent[@parent[x]]
+      x = @parent[x]
+    x
+  union: (a, b) ->
+    ra = @find a
+    rb = @find b
+    return no if ra is rb
+    [ra, rb] = [rb, ra] if @rank[ra] < @rank[rb]
+    @parent[rb] = ra
+    @rank[ra] += 1 if @rank[ra] is @rank[rb]
+    @count -= 1
+    yes
+  connected: (a, b) -> @find(a) is @find(b)
+
+# ── 14. Kruskal's MST  —  sort edges by weight; union-find; take edge if it joins two components  —  O(E log E)
+#        Prim's: grow from one node with a min-heap of crossing edges; O(E log V). Same MST weight.
+kruskal = (n, edges) ->
+  uf = make UnionFind n
+  total = 0
+  used = 0
+  forEvery [u, v, w] in edges[..].sort((a, b) -> a[2] - b[2]) when uf.union u, v
+    total += w
+    used += 1
+  if used is n - 1 then total else -1 # -1 = disconnected
+
+# ── 15. Bipartite check (2-coloring)  —  BFS; neighbor same color => not bipartite; handle all components  —  O(V + E)
+isBipartite = (g) ->
+  color = Array(g.length).fill(0)
+  forEvery s in [0...g.length]
+    keepGoing if color[s]
+    color[s] = 1
+    q = [s]
+    h = 0
+    while h < q.length
+      u = q[h]
+      h += 1
+      forEvery v in g[u]
+        return no if color[v] is color[u]
+        unless color[v]
+          color[v] = -color[u]
+          q.push v
+  yes
+
+# ── 16. Word ladder (BFS on implicit graph)  —  neighbors = words one letter away; Set for dictionary; count levels  —  O(N * L * 26)
+ladderLength = (begin, end, wordList) ->
+  dict = make Set wordList
+  return 0 unless dict.has end
+  q = [[begin, 1]]
+  dict.delete begin
+  h = 0
+  while h < q.length
+    [w, d] = q[h]
+    h += 1
+    return d if w is end
+    forEvery i in [0...w.length]
+      forEvery c in [97..122]
+        nw = w[0...i] + String.fromCharCode(c) + w[i + 1..]
+        q.push [nw, d + 1] if dict.delete nw # delete = visit
+  0
+
+describe 'course: algorithms/graphs', ->
+  g1 = buildGraph 6, [[0, 1], [0, 2], [1, 3], [2, 3], [3, 4]]
+
+  it '1. Build adjacency list from edge list: node -> [neighbors] (or [[nbr, w]] weighted); O(V + E)', ->
+    expect(buildGraph 3, [[0, 1], [1, 2]]).toEqual [[1], [0, 2], [1]]
+    expect(buildGraph 3, [[0, 1, 5]], directed: yes, weighted: yes).toEqual [[[1, 5]], [], []]
+
+  it '2. BFS shortest path with reconstruction; O(V + E) / O(V)', ->
+    expect(bfsPath g1, 0, 4).toEqual [0, 1, 3, 4]
+    expect(bfsPath g1, 0, 5).toEqual [] # unreachable
+    expect(bfsPath g1, 2, 2).toEqual [2]
+
+  it '3. DFS recursive + iterative (visit order); O(V + E) / O(V)', ->
+    expect(dfsRec g1, 0).toEqual [0, 1, 3, 2, 4]
+    expect(dfsIter g1, 0).toEqual [0, 1, 3, 2, 4]
+    expect(dfsRec buildGraph(1, []), 0).toEqual [0]
+
+  it '4. Connected components (undirected): DFS from every unvisited node; count starts; O(V + E)', ->
+    expect(countComponents 5, [[0, 1], [1, 2], [3, 4]]).toBe 2
+    expect(countComponents 3, []).toBe 3
+    expect(countComponents 0, []).toBe 0
+
+  it "5. Number of islands (grid as graph): DIRS array; DFS sinks visited land to '0'; O(mn) / O(mn) stack", ->
+    expect(numIslands [['1', '1', '0'], ['0', '1', '0'], ['1', '0', '1']]).toBe 3
+    expect(numIslands [['0']]).toBe 0
+    expect(numIslands []).toBe 0
+
+  it '6. Clone graph: DFS with Map original -> copy (also serves as visited); O(V + E)', ->
+    n1 = {val: 1, neighbors: []}
+    n2 = {val: 2, neighbors: [n1]}
+    n1.neighbors.push n2
+    c1 = cloneGraph n1
+    expect(c1.neighbors[0].val).toBe 2
+    expect(c1.neighbors[0]).not.toBe n2
+    expect(c1.neighbors[0].neighbors[0]).toBe c1 # cycle preserved
+    expect(cloneGraph nothing).toBe nothing
+
+  it '7. Cycle detection, directed (3-color: WHITE unvisited, GRAY on stack, BLACK done): back edge to GRAY = cycle; O(V + E)', ->
+    expect(hasCycleDirected 3, [[0, 1], [1, 2], [2, 0]]).toBe yes
+    expect(hasCycleDirected 3, [[0, 1], [1, 2]]).toBe no
+    expect(hasCycleDirected 1, [[0, 0]]).toBe yes # self-loop
+
+  it '8. Cycle detection, undirected (parent check): visited neighbor that is not the parent = cycle; O(V + E)', ->
+    expect(hasCycleUndirected 3, [[0, 1], [1, 2], [2, 0]]).toBe yes
+    expect(hasCycleUndirected 3, [[0, 1], [1, 2]]).toBe no
+
+  it "9. Topological sort: Kahn's (BFS on in-degree): queue nodes with indegree 0; pop, decrement neighbors; O(V + E)", ->
+    expect(topoKahn 4, [[0, 1], [0, 2], [1, 3], [2, 3]]).toEqual [0, 1, 2, 3]
+    expect(topoKahn 2, [[0, 1], [1, 0]]).toEqual []
+    expect(canFinish 2, [[1, 0]]).toBe yes
+    expect(canFinish 2, [[1, 0], [0, 1]]).toBe no
+
+  it '10. Topological sort: DFS post-order: push u after all descendants; reverse at the end; O(V + E)', ->
+    t = topoDFS 4, [[0, 1], [0, 2], [1, 3], [2, 3]]
+    expect(t.indexOf(0) < t.indexOf(1) < t.indexOf(3) and t.indexOf(2) < t.indexOf(3)).toBeTruthy()
+    expect(topoDFS 2, [[0, 1], [1, 0]]).toEqual []
+
+  it '11. Dijkstra (non-negative weights): min-heap of [dist, node]; skip stale entries (d > dist[u]); O((V + E) log V)', ->
+    expect(dijkstra 4, [[0, 1, 4], [0, 2, 1], [2, 1, 2], [1, 3, 1]], 0).toEqual [0, 3, 1, 4]
+    expect(dijkstra 2, [], 0).toEqual [0, Infinity]
+
+  it '12. Bellman-Ford sketch: relax ALL edges V-1 times; a V-th improvement means a negative cycle; O(VE)', ->
+    expect(bellmanFord 3, [[0, 1, 4], [1, 2, -2], [0, 2, 5]], 0).toEqual [0, 4, 2]
+    expect(bellmanFord 2, [[0, 1, 1], [1, 0, -3]], 0).toBe nothing
+
+  it '13. Union-Find / Disjoint Set Union: find with path compression; union by rank; ~O(alpha(n)) per op', ->
+    uf = make UnionFind 5
+    uf.union 0, 1
+    uf.union 1, 2
+    uf.union 3, 4
+    expect(uf.count).toBe 2
+    expect(uf.connected 0, 2).toBe yes
+    expect(uf.connected 0, 3).toBe no
+    expect(uf.union 0, 2).toBe no # already joined => would be a cycle in an undirected graph
+
+  it "14. Kruskal's MST: sort edges by weight; union-find; take edge if it joins two components; O(E log E)", ->
+    expect(kruskal 4, [[0, 1, 1], [1, 2, 2], [2, 3, 3], [0, 3, 10], [0, 2, 4]]).toBe 6
+    expect(kruskal 3, [[0, 1, 1]]).toBe -1
+
+  it '15. Bipartite check (2-coloring): BFS; neighbor same color => not bipartite; handle all components; O(V + E)', ->
+    expect(isBipartite [[1, 3], [0, 2], [1, 3], [0, 2]]).toBe yes
+    expect(isBipartite [[1, 2, 3], [0, 2], [0, 1, 3], [0, 2]]).toBe no
+    expect(isBipartite [[]]).toBe yes
+
+  it '16. Word ladder (BFS on implicit graph): neighbors = words one letter away; Set for dictionary; count levels; O(N * L * 26)', ->
+    expect(ladderLength 'hit', 'cog', ['hot', 'dot', 'dog', 'lot', 'log', 'cog']).toBe 5
+    expect(ladderLength 'hit', 'cog', ['hot', 'dot', 'dog', 'lot', 'log']).toBe 0
+    expect(ladderLength 'a', 'c', ['a', 'b', 'c']).toBe 2
+  return

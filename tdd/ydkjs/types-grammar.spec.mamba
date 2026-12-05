@@ -1,0 +1,607 @@
+# Topics after "You Don't Know JS" by Kyle Simpson (https://github.com/getify/You-Dont-Know-JS), used under its CC BY-NC-ND 4.0 licence as a topic list only; all code and text here are original.
+# Book: Types & Grammar (1st edition). Each chapter below is one describe; every it runs real code.
+
+# the compiler itself, for the few tests that look at generated JavaScript or at compile-time errors
+MambaScript = require '../../lib/module'
+compile = (src) ->
+  ast = MambaScript.parse src, {typeCheck: 'off', raw: yes, optimise: yes}
+  MambaScript.js MambaScript.compile ast, {bare: yes}
+
+describe 'ydkjs: Types & Grammar', ->
+
+  # Chapter 1: Types — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/types%20%26%20grammar/ch1.md
+  describe 'ch1 types', ->
+    it 'typeof names the seven primitive types and object', ->
+      expect(typeof 'text').toBe 'string'
+      expect(typeof 42).toBe 'number'
+      expect(typeof 42n).toBe 'bigint'
+      expect(typeof yes).toBe 'boolean'
+      expect(typeof missing).toBe 'undefined'
+      expect(typeof Symbol('tag')).toBe 'symbol'
+      expect(typeof {}).toBe 'object'
+
+    it 'typeof nothing is object, the historical exception', ->
+      expect(typeof nothing).toBe 'object'
+      # the reliable test for nothing combines the type check with falsiness
+      isNull = (v) -> not v and typeof v is 'object'
+      expect(isNull nothing).toBe yes
+      expect(isNull {}).toBe no
+      expect(isNull 0).toBe no
+
+    it 'functions are callable objects with a length', ->
+      twoArgs = (a, b) -> a + b
+      expect(typeof twoArgs).toBe 'function'
+      expect(twoArgs.length).toBe 2
+      twoArgs.note = 'functions carry properties'
+      expect(twoArgs.note).toBe 'functions carry properties'
+
+    it 'arrays are objects; Array.isArray tells them apart', ->
+      expect(typeof [1, 2]).toBe 'object'
+      expect(Array.isArray [1, 2]).toBe yes
+      expect(Array.isArray {length: 2}).toBe no
+
+    it 'values have types, variables do not: one variable may hold anything over time', ->
+      box = 1
+      kinds = [typeof box]
+      box = 'now a string'
+      kinds.push typeof box
+      box = -> 'now a function'
+      kinds.push typeof box
+      expect(kinds).toEqual ['number', 'string', 'function']
+
+    it 'undefined is a value a declared variable may hold; typeof of an undeclared name is also undefined', ->
+      declaredButEmpty = missing
+      expect(typeof declaredButEmpty).toBe 'undefined'
+      # the name below is never assigned anywhere in this file, so the compiler leaves it as a free reference
+      expect(typeof neverDeclaredAnywhere).toBe 'undefined'
+      expect(-> neverDeclaredAnywhere).toThrow ReferenceError
+
+    it 'the typeof guard lets a program feature-test a global without throwing', ->
+      helper = if typeof someOptionalGlobal isnt 'undefined' then someOptionalGlobal otherwise (-> 'fallback')
+      expect(helper()).toBe 'fallback'
+    return
+
+  # Chapter 2: Values — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/types%20%26%20grammar/ch2.md
+  describe 'ch2 values', ->
+    it 'arrays grow on demand and length counts up to the highest index', ->
+      list = []
+      list[0] = 'a'
+      list[2] = 'c'
+      expect(list.length).toBe 3
+      expect(list[1]).toBe missing
+      expect(1 of list).toBe no
+
+    it 'array-likes become real arrays with Array.from or a slice', ->
+      collect = -> Array.from arguments
+      expect(collect 1, 2, 3).toEqual [1, 2, 3]
+      sliced = -> Array.prototype.slice.call arguments
+      expect(sliced 'x', 'y').toEqual ['x', 'y']
+      expect(Array.from {length: 2, 0: 'p', 1: 'q'}).toEqual ['p', 'q']
+
+    it 'strings are immutable and read-only by index; arrays are mutable', ->
+      word = 'mamba'
+      expect(word[0]).toBe 'm'
+      expect(word.length).toBe 5
+      expect(-> `'use strict'; word[0] = 'M'`).toThrow TypeError
+      letters = word.split ''
+      letters[0] = 'M'
+      expect(letters.join '').toBe 'Mamba'
+      expect(word).toBe 'mamba'
+
+    it 'array methods can be borrowed for strings when they do not mutate', ->
+      shout = Array.prototype.map.call 'abc', (ch) -> ch.toUpperCase()
+      expect(shout).toEqual ['A', 'B', 'C']
+      reversed = Array.from('stop').reverse().join ''
+      expect(reversed).toBe 'pots'
+
+    it 'numbers are IEEE 754 doubles: 0.1 + 0.2 misses 0.3 by less than Number.EPSILON', ->
+      expect(0.1 + 0.2 is 0.3).toBe no
+      closeEnough = (a, b) -> Math.abs(a - b) < Number.EPSILON
+      expect(closeEnough 0.1 + 0.2, 0.3).toBe yes
+      expect(Number.MAX_SAFE_INTEGER).toBe 2 ** 53 - 1
+      expect(Number.isSafeInteger 2 ** 53).toBe no
+      expect(Number.isInteger 4.0).toBe yes
+
+    it 'number formatting: toFixed, toPrecision, exponent and radix literals, separators', ->
+      expect((42.567).toFixed 1).toBe '42.6'
+      expect((42.567).toPrecision 3).toBe '42.6'
+      expect(5e3).toBe 5000
+      expect(0xff).toBe 255
+      expect(0b1010).toBe 10
+      expect(0o17).toBe 15
+      expect(1_000_000).toBe 1000000
+      # differs from JavaScript: `.5` is a syntax error in MambaScript; the leading zero is required
+      expect(0.5 * 2).toBe 1
+
+    it 'NaN is the only value not equal to itself; Number.isNaN avoids the global isNaN trap', ->
+      notANumber = 2 / 'two'
+      expect(typeof notANumber).toBe 'number'
+      expect(notANumber is notANumber).toBe no
+      expect(Number.isNaN notANumber).toBe yes
+      expect(Number.isNaN 'text').toBe no
+      expect(isNaN 'text').toBe yes
+      expect(Object.is notANumber, NaN).toBe yes
+
+    it 'negative zero exists, prints as 0, and only Object.is or division tells it apart', ->
+      negZero = -0
+      expect(String(negZero)).toBe '0'
+      expect(negZero is 0).toBe yes
+      expect(Object.is negZero, 0).toBe no
+      expect(1 / negZero).toBe -Infinity
+      expect(Math.round -0.4).toBe -0
+      isNegZero = (n) -> n is 0 and 1 / n < 0
+      expect(isNegZero -0).toBe yes
+      expect(isNegZero 0).toBe no
+
+    it 'Infinity comes from overflow and division, and never comes back', ->
+      expect(1 / 0).toBe Infinity
+      expect(-1 / 0).toBe -Infinity
+      expect(Number.MAX_VALUE * 2).toBe Infinity
+      expect(Infinity / Infinity).toBeNaN()
+      expect(Number.isFinite Infinity).toBe no
+      expect(Number.isFinite 1e308).toBe yes
+
+    it 'Object.is is the strict identity test that handles NaN and -0', ->
+      expect(Object.is NaN, NaN).toBe yes
+      expect(Object.is 0, -0).toBe no
+      expect(Object.is 'a', 'a').toBe yes
+      expect(Object.is {}, {}).toBe no
+
+    it 'primitives copy by value and objects copy by reference', ->
+      a = 2
+      b = a
+      b += 1
+      expect(a).toBe 2
+      first = [1, 2]
+      second = first
+      second.push 3
+      expect(first).toEqual [1, 2, 3]
+      # reassigning the second reference does not touch the first
+      second = [9]
+      expect(first).toEqual [1, 2, 3]
+
+    it 'a function receives a copy of the reference, so emptying the array needs length = 0, not reassignment', ->
+      tryReplace = (arr) -> arr = [0]
+      tryEmpty = (arr) -> arr.length = 0
+      items = [1, 2, 3]
+      tryReplace items
+      expect(items).toEqual [1, 2, 3]
+      tryEmpty items
+      expect(items).toEqual []
+    return
+
+  # Chapter 3: Natives — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/types%20%26%20grammar/ch3.md
+  describe 'ch3 natives', ->
+    it 'make String / Number / Boolean build object wrappers, not primitives', ->
+      wrapped = make String 'abc'
+      expect(typeof wrapped).toBe 'object'
+      expect(wrapped areYouA String).toBe yes
+      expect(typeof 'abc').toBe 'string'
+      expect(wrapped.valueOf()).toBe 'abc'
+      expect(wrapped is 'abc').toBe no
+      expect(typeof make Number 7).toBe 'object'
+
+    it 'a Boolean object wrapping false is still truthy, which is why the wrappers are avoided', ->
+      falseObject = make Boolean no
+      branch = if falseObject then 'truthy' otherwise 'falsy'
+      expect(branch).toBe 'truthy'
+      expect(falseObject.valueOf()).toBe no
+
+    it 'Object.prototype.toString reveals the internal class tag', ->
+      tag = (v) -> Object.prototype.toString.call(v)[8...-1]
+      expect(tag []).toBe 'Array'
+      expect(tag /x/).toBe 'RegExp'
+      expect(tag nothing).toBe 'Null'
+      expect(tag missing).toBe 'Undefined'
+      expect(tag 'text').toBe 'String'
+      expect(tag make Date 0).toBe 'Date'
+      expect(tag -> 1).toBe 'Function'
+
+    it 'boxing: primitives borrow methods from their prototype without becoming objects', ->
+      expect('abc'.toUpperCase()).toBe 'ABC'
+      expect((255).toString 16).toBe 'ff'
+      expect(yes.toString()).toBe 'true'
+      expect(typeof 'abc'.length).toBe 'number'
+
+    it 'unboxing: valueOf and arithmetic pull the primitive back out', ->
+      n = make Number 10
+      expect(n + 5).toBe 15
+      expect(n.valueOf()).toBe 10
+      s = make String 'x'
+      expect(s + 'y').toBe 'xy'
+      expect(typeof (s + 'y')).toBe 'string'
+
+    it 'Array(n) creates an empty array of that length; Array.of and Array.from fill one', ->
+      empty = Array 3
+      expect(empty.length).toBe 3
+      expect(0 of empty).toBe no
+      expect(Array.of 3).toEqual [3]
+      expect(Array.from {length: 3}, (_, i) -> i * 2).toEqual [0, 2, 4]
+      expect(make Array 'a', 'b').toEqual ['a', 'b']
+
+    it 'Object() and Array() work as factories, but literals are the idiom', ->
+      expect(Object 1).toEqual make Number 1
+      fromLiteral = {k: 1}
+      fromCtor = make Object
+      fromCtor.k = 1
+      expect(fromCtor).toEqual fromLiteral
+
+    it 'RegExp objects: literals for fixed patterns, make RegExp for built patterns', ->
+      literal = /^ma+mba$/i
+      expect(literal.test 'MAAAMBA').toBe yes
+      word = 'Script'
+      built = make RegExp "#{word}$", 'g'
+      expect(built.test 'MambaScript').toBe yes
+      expect(built.flags).toBe 'g'
+      # a heregex ignores whitespace and comments inside the pattern
+      spaced = ///
+        ^ \d{3}   # area code
+        - \d{4} $ # number
+      ///
+      expect(spaced.test '555-1234').toBe yes
+
+    it 'Date objects: make Date for a point in time, Date.now for the timestamp', ->
+      epoch = make Date 0
+      expect(epoch.getTime()).toBe 0
+      expect(epoch.toISOString()).toBe '1970-01-01T00:00:00.000Z'
+      expect(typeof Date.now()).toBe 'number'
+      expect(make Date(2024, 0, 31).getMonth()).toBe 0
+
+    it 'Error objects capture a message and a stack; panic with a string builds one', ->
+      caught = attempt
+        panic 'went wrong'
+      onFail e
+        e
+      expect(caught areYouA Error).toBe yes
+      expect(caught.message).toBe 'went wrong'
+      expect(typeof caught.stack).toBe 'string'
+      # differs from JavaScript: `panic 'text'` throws an Error, not a bare string; `throw 'text'` in JavaScript throws the string
+      expect(caught.name).toBe 'Error'
+      typed = attempt
+        panic make RangeError 'too big'
+      onFail e
+        e
+      expect(typed areYouA RangeError).toBe yes
+
+    it 'Symbols are unique keys with an optional description; Symbol.for shares them by name', ->
+      a = Symbol 'id'
+      b = Symbol 'id'
+      expect(a is b).toBe no
+      expect(a.description).toBe 'id'
+      expect(Symbol.for('app') is Symbol.for('app')).toBe yes
+      bag = {}
+      bag[a] = 'hidden'
+      expect(Object.keys bag).toEqual []
+      expect(Object.getOwnPropertySymbols(bag).length).toBe 1
+      expect(bag[a]).toBe 'hidden'
+
+    it 'native prototypes give every value its default behaviour, and can be used as empty defaults', ->
+      expect(Array.prototype.length).toBe 0
+      expect(Function.prototype()).toBe missing
+      expect(String.prototype.length).toBe 0
+      withDefaults = (list = Array.prototype, pattern = RegExp.prototype) -> [list.length, pattern.source]
+      expect(withDefaults()).toEqual [0, '(?:)']
+    return
+
+  # Chapter 4: Coercion — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/types%20%26%20grammar/ch4.md
+  describe 'ch4 coercion', ->
+    it 'to string: String(), toString, and the rules for arrays, objects and null', ->
+      expect(String 42).toBe '42'
+      expect(String nothing).toBe 'null'
+      expect(String missing).toBe 'undefined'
+      expect(String yes).toBe 'true'
+      expect(String [1, [2, 3]]).toBe '1,2,3'
+      expect(String {}).toBe '[object Object]'
+      expect((1e21).toString()).toBe '1e+21'
+      expect(String -0).toBe '0'
+
+    it 'JSON.stringify is a coercion with its own rules: undefined, functions and symbols vanish', ->
+      expect(JSON.stringify {a: 1, b: missing, c: (-> 1), d: Symbol('s')}).toBe '{"a":1}'
+      expect(JSON.stringify [missing, (-> 1)]).toBe '[null,null]'
+      expect(JSON.stringify missing).toBe missing
+      expect(JSON.stringify 'quote"me').toBe '"quote\\"me"'
+
+    it 'toJSON customises what JSON.stringify sees; a replacer filters keys', ->
+      account = {name: 'art', secret: 'hush', toJSON: -> {name: @name}}
+      expect(JSON.stringify account).toBe '{"name":"art"}'
+      expect(JSON.stringify {a: 1, b: 2, c: 3}, ['a', 'c']).toBe '{"a":1,"c":3}'
+      expect(JSON.stringify {a: 1, b: 2}, (k, v) -> if k is 'b' then missing otherwise v).toBe '{"a":1}'
+      expect(JSON.stringify {a: [1]}, nothing, 2).toBe '{\n  "a": [\n    1\n  ]\n}'
+
+    it 'to number: Number() on strings, booleans, null, undefined and empty or blank strings', ->
+      expect(Number '42').toBe 42
+      expect(Number '  42  ').toBe 42
+      expect(Number '').toBe 0
+      expect(Number '   ').toBe 0
+      expect(Number yes).toBe 1
+      expect(Number no).toBe 0
+      expect(Number nothing).toBe 0
+      expect(Number missing).toBeNaN()
+      expect(Number '42px').toBeNaN()
+      expect(Number '0x10').toBe 16
+      expect(Number [5]).toBe 5
+      expect(Number [1, 2]).toBeNaN()
+
+    it 'parseInt tolerates trailing garbage, stops at the first bad character, and takes a radix', ->
+      expect(parseInt '42px').toBe 42
+      expect(Number '42px').toBeNaN()
+      expect(parseInt '0x10').toBe 16
+      expect(parseInt '101', 2).toBe 5
+      expect(parseInt 'abc').toBeNaN()
+      expect(parseFloat '3.14 is pi').toBe 3.14
+      # parseInt turns its argument into a string first, so a tiny float becomes its exponent form
+      expect(parseInt 0.0000005).toBe 5
+
+    it 'a Date coerces to its timestamp through unary + or Number(), and to text through String()', ->
+      moment = make Date 86400000
+      expect(+moment).toBe 86400000
+      expect(Number moment).toBe 86400000
+      expect(moment.valueOf()).toBe 86400000
+      expect(typeof String moment).toBe 'string'
+      expect(String(moment).length > 20).toBe yes
+
+    it 'unary + and - coerce to a number; subtraction coerces while + concatenates', ->
+      expect(+'3').toBe 3
+      expect(-'3').toBe -3
+      expect(+yes).toBe 1
+      expect(+[]).toBe 0
+      expect(+{}).toBeNaN()
+      expect('5' - 2).toBe 3
+      expect('5' * '2').toBe 10
+      expect('5' + 2).toBe '52'
+      expect(2 + '5').toBe '25'
+      expect(1 + 2 + '3').toBe '33'
+      expect('1' + 2 + 3).toBe '123'
+
+    it '+ with an array or object stringifies through valueOf then toString', ->
+      expect([1, 2] + [3]).toBe '1,23'
+      expect({} + '').toBe '[object Object]'
+      priced = {valueOf: -> 40, toString: -> 'forty'}
+      expect(priced + 2).toBe 42
+      expect(String priced).toBe 'forty'
+      # differs from JavaScript: a template literal calls toString, but "#{x}" compiles to '' + x, which asks valueOf first
+      expect("#{priced}").toBe '40'
+      # a tagged template is a real template literal, so its substitutions go through toString
+      raw = (strings, values...) -> String.raw strings, values...
+      expect(raw"#{priced}").toBe 'forty'
+
+    it 'to boolean: exactly these values are falsy, everything else is truthy', ->
+      falsy = [missing, nothing, no, 0, -0, NaN, '']
+      expect((Boolean v for v in falsy)).toEqual [no, no, no, no, no, no, no]
+      truthy = ['0', 'false', ' ', [], {}, (-> 0), make Boolean(no), Infinity, -1]
+      expect((Boolean v for v in truthy)).toEqual [yes, yes, yes, yes, yes, yes, yes, yes, yes]
+      expect(not not 'text').toBe yes
+      expect(!!0).toBe no
+
+    it 'and / or return one of their operands, not a boolean', ->
+      expect('left' and 'right').toBe 'right'
+      expect(0 and 'right').toBe 0
+      expect('' or 'default').toBe 'default'
+      expect('kept' or 'default').toBe 'kept'
+      expect(nothing or missing or 0).toBe 0
+      # the existential operator only replaces nothing / missing, so 0 and '' survive
+      expect(0 ? 'default').toBe 0
+      expect(nothing ? 'default').toBe 'default'
+
+    it 'MambaScript compares strictly: is / isnt are ===; loose == only exists inside embedded JavaScript', ->
+      # differs from JavaScript: there is no `==` in MambaScript; `is` is always strict, so '1' is 1 is false
+      expect('1' is 1).toBe no
+      expect(nothing is missing).toBe no
+      expect(0 isnt '').toBe yes
+      expect(compile "same = a is b").toMatch /same = a === b/
+      # loose equality, once, through a backtick literal (direct eval of JavaScript):
+      expect(`'1' == 1`).toBe yes
+      expect(`null == undefined`).toBe yes
+      expect(`0 == ''`).toBe yes
+
+    it 'relational comparison: two strings compare alphabetically, anything else compares as numbers', ->
+      expect('10' < '9').toBe yes
+      expect(10 < '9').toBe no
+      expect('b' > 'a').toBe yes
+      expect('42' < 50).toBe yes
+      expect(['a', 'B', 'c'].sort()).toEqual ['B', 'a', 'c']
+      expect([10, 9, 1].sort()).toEqual [1, 10, 9]
+      expect([10, 9, 1].sort (a, b) -> a - b).toEqual [1, 9, 10]
+      # a comparison against NaN is always false, in both directions
+      expect('x' < 1).toBe no
+      expect('x' > 1).toBe no
+      expect('x' >= 1).toBe no
+
+    it 'string interpolation is explicit String coercion, and a Symbol refuses to coerce implicitly', ->
+      count = 3
+      expect("#{count} items").toBe '3 items'
+      expect("#{[1, 2]}").toBe '1,2'
+      expect("#{nothing}").toBe 'null'
+      sym = Symbol 'tag'
+      expect(-> sym + '').toThrow TypeError
+      expect(String sym).toBe 'Symbol(tag)'
+    return
+
+  # Chapter 5: Grammar — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/types%20%26%20grammar/ch5.md
+  describe 'ch5 grammar', ->
+    it 'every statement is an expression: if, consider and attempt produce values', ->
+      # differs from JavaScript: a statement's completion value is not reachable in JavaScript; MambaScript lets if / consider / attempt be the right side of =
+      grade = (score) ->
+        if score >= 90 then 'A' else if score >= 80 then 'B' otherwise 'C'
+      expect([grade(95), grade(85), grade(10)]).toEqual ['A', 'B', 'C']
+      sizeOf = (n) ->
+        consider n
+          when 0 then 'none'
+          when 1, 2 then 'few'
+          otherwise 'many'
+      expect([sizeOf(0), sizeOf(2), sizeOf(7)]).toEqual ['none', 'few', 'many']
+      safeParse = (text) ->
+        attempt
+          JSON.parse text
+        onFail
+          'invalid'
+      expect(safeParse '{"ok":1}').toEqual {ok: 1}
+      expect(safeParse '{nope').toBe 'invalid'
+
+    it 'an if that is not taken is worth undefined; a loop used as a value collects its body', ->
+      maybe = (flag) -> if flag then 'taken'
+      expect(maybe yes).toBe 'taken'
+      expect(maybe no).toBe missing
+      doubled = (n * 2 for n in [1, 2, 3])
+      expect(doubled).toEqual [2, 4, 6]
+      # a function that ends in a loop returns the collected list unless it returns explicitly
+      quiet = ->
+        forEvery n in [1, 2]
+          n
+        return
+      expect(quiet()).toBe missing
+
+    it 'assignment is an expression whose value is the assigned value, and side effects are visible in order', ->
+      b = 0
+      a = (b = 4) + 1
+      expect([a, b]).toEqual [5, 4]
+      i = 1
+      expect(i++).toBe 1
+      expect(++i).toBe 3
+      expect(i += 2).toBe 5
+      trail = []
+      log = (v) -> trail.push v; v
+      total = log(1) + log(2) * log(3)
+      expect(total).toBe 7
+      expect(trail).toEqual [1, 2, 3]
+
+    it 'operator precedence: * before +, comparisons before and, and before or, not binds tightest', ->
+      expect(1 + 2 * 3).toBe 7
+      expect((1 + 2) * 3).toBe 9
+      expect(yes or no and no).toBe yes
+      expect((yes or no) and no).toBe no
+      expect(not yes or yes).toBe yes
+      expect(not (yes or yes)).toBe no
+      expect(1 < 2 and 2 < 3).toBe yes
+      expect(typeof 1 + 1).toBe 'number1'
+      expect(typeof (1 + 1)).toBe 'number'
+
+    it 'exponent, existential default and chained comparison have their own precedence', ->
+      expect(2 ** 3 ** 2).toBe 512
+      expect((2 ** 3) ** 2).toBe 64
+      expect(2 * 3 ** 2).toBe 18
+      missingValue = nothing
+      expect(missingValue ? 5 + 1).toBe 6
+      expect((missingValue ? 5) + 1).toBe 6
+      expect(nothing ? nothing ? 'last').toBe 'last'
+      expect(1 < 2 < 3).toBe yes
+      expect(1 < 3 < 2).toBe no
+      expect(5 > 3 >= 3 > 1).toBe yes
+
+    it 'and / or short-circuit, so the right side runs only when needed', ->
+      calls = 0
+      bump = -> calls += 1; yes
+      no and bump()
+      expect(calls).toBe 0
+      yes or bump()
+      expect(calls).toBe 0
+      yes and bump()
+      no or bump()
+      expect(calls).toBe 2
+
+    it 'the ternary is if / then / otherwise, and the postfix forms read like sentences', ->
+      label = (n) -> if n is 1 then 'one' otherwise 'many'
+      expect(label 1).toBe 'one'
+      expect(label 3).toBe 'many'
+      seen = []
+      seen.push 'a' if yes
+      seen.push 'b' unless yes
+      seen.push 'c' if 1 < 2
+      expect(seen).toEqual ['a', 'c']
+
+    it 'a newline ends a statement, so the classic ASI hazards are not hazards here', ->
+      # differs from JavaScript: JavaScript would read `a = 1 [b] = [2]` as one statement with ASI; MambaScript ends the statement at the newline
+      a = 1
+      [b] = [2]
+      expect([a, b]).toEqual [1, 2]
+      seen = []
+      c = seen
+      [1, 2].forEach (n) -> seen.push n
+      expect(c).toEqual [1, 2]
+      # compiler: a statement that starts with a parenthesis, such as `(f)()` or `(d) = 4`, compiles with the fast
+      # parser but the PEG parser fails with "v is not defined"; the suites avoid that form
+      # a return followed by a newline returns nothing in both languages; MambaScript needs no semicolon
+      early = ->
+        return
+        'unreachable'
+      expect(early()).toBe missing
+
+    it 'semicolons may join statements on one line; a leading dot continues a chain', ->
+      x = 1; y = 2; z = x + y
+      expect(z).toBe 3
+      total = [1, 2, 3, 4]
+        .filter((n) -> n % 2 is 0)
+        .map((n) -> n * 10)
+        .reduce((sum, n) -> sum + n)
+      expect(total).toBe 60
+
+    it 'the compiler reports syntax errors before any code runs', ->
+      broken = attempt
+        compile "x = (1 + "
+      onFail e
+        e
+      expect(broken.name).toBe 'SyntaxError'
+      expect(typeof broken.line).toBe 'number'
+      # an early error stops the whole file: no part of a broken program runs
+      expect(-> compile "f = ->\n  bail outer").toThrow()
+
+    it 'a regardless block runs last, after the try or the catch, and a return inside it wins', ->
+      # attempt as a value yields the body's (or onFail's) value; regardless only runs. The assignments
+      # inside the blocks make the order visible.
+      order = []
+      result = nothing
+      attempt
+        order.push 'try'
+        result = 'from try'
+      onFail
+        order.push 'catch'
+        result = 'from catch'
+      regardless
+        order.push 'finally'
+      expect(result).toBe 'from try'
+      expect(order).toEqual ['try', 'finally']
+      bailed = ->
+        attempt
+          return 'returned'
+        regardless
+          order.push 'cleanup'
+        return
+      expect(bailed()).toBe 'returned'
+      expect(order[2]).toBe 'cleanup'
+
+    it 'consider has no fallthrough: when lists its matches, otherwise is the default', ->
+      # differs from JavaScript: a `when` branch never falls through into the next one, so there is no break to forget
+      classify = (ch) ->
+        consider ch
+          when 'a', 'e', 'i', 'o', 'u' then 'vowel'
+          when ' ' then 'space'
+          otherwise 'consonant'
+      expect((classify ch for ch in 'hi u')).toEqual ['consonant', 'vowel', 'space', 'vowel']
+      # without a subject, each when is a boolean test
+      bucket = (n) ->
+        consider
+          when n < 0 then 'negative'
+          when n is 0 then 'zero'
+          otherwise 'positive'
+      expect([bucket(-1), bucket(0), bucket(9)]).toEqual ['negative', 'zero', 'positive']
+
+    it 'reserved words work as property names after a dot or inside braces', ->
+      config = {when: 'now', if: 'maybe', class: 'top', new: yes}
+      expect(config.when).toBe 'now'
+      expect(config.if).toBe 'maybe'
+      expect(config.class).toBe 'top'
+      expect(config.new).toBe yes
+
+    it 'strict mode is not switched on by the compiler: sloppy-mode rules apply unless embedded JavaScript opts in', ->
+      # differs from JavaScript modules and classes, which are always strict: MambaScript output has no 'use strict',
+      # so a plain function called bare sees the global object as this
+      expect(compile "x = 1").not.toMatch /use strict/
+      bare = -> this
+      expect(bare()).toBe globalThis
+      strictBare = `(function () { 'use strict'; return this })`
+      expect(strictBare()).toBe missing
+      # arguments and parameters stay linked in sloppy mode for simple parameter lists
+      linked = `(function (a) { arguments[0] = 'changed'; return a })`
+      expect(linked 'original').toBe 'changed'
+    return
+  return

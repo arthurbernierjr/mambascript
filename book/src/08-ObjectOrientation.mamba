@@ -1,0 +1,265 @@
+# Object Orientation
+# ==================
+# Methods, `this`, blueprints and inheritance, prototypes, and the
+# pitfalls that come with them.
+grab {globalize, _} from './prelude/prelude'
+# Bring underscore into global
+globalize _
+
+# Attach function
+present '--- Attach function ---'
+rabbit = {}
+rabbit.speak = (line) ->
+  present "The rabbit says '#{line}'"
+rabbit.speak "Well, now you're asking me."
+
+# Object programming
+present '--- Object programming ---'
+# `this` is the object the method was called on; `@` is short for `this.`
+speak = (line) ->
+  present "The #{this.adjective} rabbit says '#{line}'"
+
+whiteRabbit = adjective: "white", speak: speak
+fatRabbit = adjective: "fat", speak: speak
+
+whiteRabbit.speak "Oh my ears and whiskers, how late it's getting!"
+fatRabbit.speak "I could sure use a carrot right now."
+
+speak.apply fatRabbit, ['Yum.']
+speak.call fatRabbit, 'Burp.'
+
+# Blueprint concept
+present '--- Blueprint concept ---'
+# A blueprint describes how to make an object: its constructor and its methods.
+blueprint Rabbit
+  constructor: (@adjective) ->
+  speak: (line) ->
+    present "The #{@adjective} rabbit says '#{line}'"
+
+whiteRabbit = make Rabbit "white"
+fatRabbit = make Rabbit "fat"
+
+whiteRabbit.speak "Hurry!"
+fatRabbit.speak "Tasty!"
+
+# Make constructor
+present '--- Make constructor ---'
+killerRabbit = make Rabbit 'killer'
+killerRabbit.speak 'GRAAAAAAAAAH!'
+present killerRabbit
+
+makeRabbit = (adjective) ->
+  adjective: adjective
+  speak: (line) -> present adjective + ': ' + line
+blackRabbit = makeRabbit 'black'
+
+present killerRabbit.constructor.name
+present blackRabbit.constructor.name
+
+# inheritsFrom keyword
+present '--- inheritsFrom keyword ---'
+blueprint WeightyRabbit inheritsFrom Rabbit
+  constructor: (adjective, @weight) ->
+    super adjective
+  adjustedWeight: (relativeGravity) ->
+    (@weight * relativeGravity).toPrecision 2
+
+tinyRabbit = make WeightyRabbit "tiny", 1.01
+jumboRabbit = make WeightyRabbit "jumbo", 7.47
+
+moonGravity = 1/6
+jumboRabbit.speak "Carry me, I weigh #{jumboRabbit.adjustedWeight(moonGravity)} stones"
+tinyRabbit.speak "He ain't heavy, he is my brother"
+
+
+# Inheritance pitfalls
+present '--- Inheritance pitfalls ---'
+blueprint Account
+  constructor: -> @balance = 0
+  transfer: (amount) -> @balance += amount
+  getBalance: -> @balance
+  batchTransfer: (amtList) ->
+    forEvery amount in amtList
+      @transfer amount
+
+yourAccount = make Account()
+oldBalance = yourAccount.getBalance()
+yourAccount.transfer salary = 1000
+newBalance = yourAccount.getBalance()
+present "Books balance: #{salary is newBalance - oldBalance}."
+
+# Violation of substitution property
+present '--- Violation of substitution property ---'
+blueprint AccountWithFee inheritsFrom Account
+  fee: 5
+  transfer: (amount) ->
+    super amount - @fee
+    # feeAccount.transfer @fee
+
+yourAccount = make AccountWithFee()
+oldBalance = yourAccount.getBalance()
+yourAccount.transfer salary = 1000
+newBalance = yourAccount.getBalance()
+present "Books balance: #{salary is newBalance - oldBalance}."
+
+# Limited account blueprint
+present '--- Limited account blueprint ---'
+blueprint LimitedAccount inheritsFrom Account
+  constructor: -> super; @resetLimit()
+  resetLimit: -> @dailyLimit = 50
+  transfer: (amount) ->
+    if amount < 0 and (@dailyLimit += amount) < 0
+      panic make Error "You maxed out!"
+    otherwise
+      super amount
+lacc = make LimitedAccount()
+lacc.transfer 50
+present "Start balance #{lacc.getBalance()}"
+
+attempt lacc.batchTransfer [-1..-10]
+onFail error then present error.message
+present "After batch balance #{lacc.getBalance()}"
+
+# Fragile base blueprint
+present '--- Fragile base blueprint ---'
+blueprint Account
+  constructor: -> @balance = 0
+  transfer: (amount) -> @balance += amount
+  getBalance: -> @balance
+  batchTransfer: (amtList) ->
+    add = (a, b) -> a + b
+    sum = (list) -> reduce list, add, 0
+    @balance += sum amtList
+
+blueprint LimitedAccount inheritsFrom Account
+  constructor: -> super; @resetLimit()
+  resetLimit: -> @dailyLimit = 50
+  transfer: (amount) ->
+    if amount < 0 and (@dailyLimit += amount) < 0
+      panic make Error "You maxed out!"
+    otherwise
+      super amount
+
+lacc = make LimitedAccount()
+lacc.transfer 50
+present "Starting with #{lacc.getBalance()}"
+
+attempt lacc.batchTransfer [-1..-10]
+onFail error then present error.message
+present "After batch balance #{lacc.getBalance()}"
+
+# Prototypes
+present '--- Prototypes ---'
+simpleObject = {}
+present simpleObject.constructor.name
+present simpleObject.toString()
+
+present Rabbit.prototype
+present Rabbit.prototype.constructor.name
+Rabbit.prototype.speak 'I am generic'
+Rabbit::speak 'I am not initialized'
+
+present killerRabbit.toString is simpleObject.toString
+
+# Shared properties
+present '--- Shared properties ---'
+Rabbit::teeth = 'small'
+present killerRabbit.teeth
+killerRabbit.teeth = 'long, sharp, and bloody'
+present killerRabbit.teeth
+present Rabbit::teeth
+
+Rabbit::dance = ->
+  present "The #{@adjective} rabbit dances a jig."
+killerRabbit.dance()
+
+# A blueprint is a constructor function with a prototype; this is the
+# same thing written by hand.
+Rabbit = (adjective) ->
+  @adjective = adjective
+
+Rabbit::speak = (line) ->
+  present "The #{@adjective} rabbit says '#{line}'"
+
+hazelRabbit = make Rabbit "hazel"
+hazelRabbit.speak "Good Frith!"
+
+# Exposed properties
+present '--- Exposed properties ---'
+noCatsAtAll = {}
+if noCatsAtAll has "constructor"
+  present "Yes, there is a cat called 'constructor'."
+
+Object::allProperties = ->
+  for property of this
+    property
+
+test = x: 10, y: 3
+present test.allProperties()
+
+Object::ownProperties = ->
+  for own property of this
+    property
+
+test = 'Fat Igor': yes, 'Fireball': yes
+present test.ownProperties()
+
+# Function forEachOf
+present '--- Function forEachOf ---'
+forEachOf = (object, action) ->
+  forEvery own property, value of object
+    action property, value
+
+chimera = head: "lion", body: "goat", tail: "snake"
+forEachOf chimera, (name, value) ->
+  present "The #{name} of a #{value}."
+
+# Object methods
+present '--- Object methods ---'
+forEachIn = (object, action) ->
+  forEvery property of object
+    if Object::hasOwnProperty.call(object, property)
+      action property, object[property]
+
+test = name: "Mordecai", hasOwnProperty: "Uh-oh"
+forEachIn test, (name, value) ->
+  present "Property #{name} = #{value}"
+
+forEvery own property, value of test
+  present "Property #{property} = #{value}"
+
+obj = foo: 'bar'
+# This test is needed to avoid hidden properties ...
+present Object::hasOwnProperty.call(obj, 'foo') and Object::propertyIsEnumerable.call(obj, 'foo')
+# ... because this returns true ...
+present Object::hasOwnProperty.call(obj, '__proto__')
+# ... this is required to get false.
+present Object::hasOwnProperty.call(obj, '__proto__') and Object::propertyIsEnumerable.call(obj, '__proto__')
+
+# Dictionary
+present '--- Dictionary ---'
+blueprint Dictionary
+  constructor: (@values = {}) ->
+
+  store: (name, value) ->
+    @values[name] = value
+
+  lookup: (name) ->
+    @values[name]
+
+  contains: (name) ->
+    Object::hasOwnProperty.call(@values, name) and Object::propertyIsEnumerable.call(@values, name)
+
+  each: (action) ->
+    forEvery own property, value of @values
+      action property, value
+
+colourTable =
+  Grover: 'blue'
+  Elmo:   'orange'
+  Bert:   'yellow'
+colours = make Dictionary colourTable
+
+present colours.contains 'Grover'
+colours.each (name, colour) ->
+  present name + ' is ' + colour

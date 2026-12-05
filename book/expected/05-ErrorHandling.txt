@@ -1,0 +1,19 @@
+--- Error checking ---
+bah
+undefined
+Tell me something (nothing)
+> (nothing)
+You parenthesized 'nothing'.
+--- Mixed return value ---
+undefined
+--- attempt/onFail sample ---
+Something went wrong: Can not take the last element of an empty array.
+--- Keyword regardless ---
+Processing the thing
+null
+--- System errors ---
+Caught: Sasquatch is not defined
+--- Throwing an error ---
+Error: Fire!
+--- Seven Truths ---
+true

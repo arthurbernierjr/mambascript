@@ -1,0 +1,8 @@
+--- Summation using a while loop ---
+55
+--- Summation using a forEvery loop ---
+55
+--- Summation using a reduce function ---
+55
+--- Summation using reduce attached to Array ---
+55

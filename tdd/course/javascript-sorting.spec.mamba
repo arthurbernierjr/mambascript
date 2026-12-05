@@ -1,0 +1,70 @@
+# Course corpus: javascript/sorting.js from the Super Coder prep library, in MambaScript 2.0.
+# JS SORTING — the #1 silent bug in JS interviews
+# RULE    : sort() with NO comparator converts to STRINGS. Always pass one.
+# MUTATES : sort() and reverse() change the array in place and return it.
+# STABLE  : since ES2019 (TimSort). Equal elements keep input order.
+# SAY     : "comparator", "stable sort", "multi-key / tie-breaker", "O(n log n)",
+#           "sort then slice for top-N", "localeCompare for strings"
+
+describe 'course: javascript/sorting', ->
+  it '1. Numbers', ->
+    expect([10, 9, 1, 100].sort()).toEqual [1, 10, 100, 9]                     # WRONG: "1" < "10" < "100" < "9"
+    expect([10, 9, 1, 100].sort (a, b) -> a - b).toEqual [1, 9, 10, 100]       # ascending
+    expect([10, 9, 1, 100].sort (a, b) -> b - a).toEqual [100, 10, 9, 1]       # descending
+    # comparator contract: negative -> a first, positive -> b first, 0 -> keep order
+
+  it "2. Don't destroy the input", ->
+    original = [3, 1, 2]
+    sorted = [original...].sort (a, b) -> a - b                 # Node 20+: original.toSorted cmp
+    expect(original).toEqual [3, 1, 2]
+    expect(sorted).toEqual [1, 2, 3]
+
+  it '3. Strings', ->
+    expect(['b', 'a', 'C'].sort()).toEqual ['C', 'a', 'b']                                   # char codes: uppercase first
+    expect(['b', 'a', 'C'].sort (x, y) -> x.localeCompare y).toEqual ['a', 'b', 'C']
+    expect(['b', 'a', 'C'].sort (x, y) -> if x < y then -1 else if x > y then 1 else 0).toEqual ['C', 'a', 'b']   # explicit ASCII
+    expect(['item10', 'item2'].sort (x, y) -> x.localeCompare y, missing, {numeric: yes}).toEqual ['item2', 'item10']
+
+  it '4. Multi-key with tie-breakers: chain with or (0 is falsy, so it falls through)', ->
+    people = [
+      {name: 'bo', score: 90, age: 30}
+      {name: 'al', score: 90, age: 25}
+      {name: 'cy', score: 95, age: 40}
+    ]
+    people.sort (p, q) -> q.score - p.score or p.name.localeCompare q.name      # score desc, then name asc
+    expect(people.map (p) -> p.name).toEqual ['cy', 'al', 'bo']
+    people.sort (p, q) -> p.age - q.age
+    expect(people.map (p) -> p.name).toEqual ['al', 'bo', 'cy']
+
+  it '5. Sort by a derived key (compute once: "Schwartzian transform" / decorate-sort-undecorate)', ->
+    words = ['banana', 'fig', 'apple']
+    byLenThenAlpha = words
+      .map((w) -> {w, k: w.length})
+      .sort((x, y) -> x.k - y.k or x.w.localeCompare y.w)
+      .map((x) -> x.w)
+    expect(byLenThenAlpha).toEqual ['fig', 'apple', 'banana']
+
+  it '6. Booleans / custom order / Map entries', ->
+    expect([yes, no, yes].sort (x, y) -> Number(y) - Number x).toEqual [yes, yes, no]
+    priority = {high: 0, medium: 1, low: 2}
+    expect(['low', 'high', 'medium'].sort (x, y) -> priority[x] - priority[y]).toEqual ['high', 'medium', 'low']
+    counts = new Map [['b', 2], ['a', 2], ['c', 5]]
+    expect(Array.from(counts).sort ([k1, v1], [k2, v2]) -> v2 - v1 or k1.localeCompare k2).toEqual [['c', 5], ['a', 2], ['b', 2]]
+
+  it '7. Top-N / Kth', ->
+    expect([5, 1, 4, 2, 3].sort((a, b) -> b - a)[0...2]).toEqual [5, 4]
+    expect([5, 1, 4, 2, 3].sort((a, b) -> a - b)[1]).toBe 2    # 2nd smallest (quickselect is O(n) if asked)
+
+  it '8. Stability demo', ->
+    stable = [{k: 1, v: 'x'}, {k: 0, v: 'y'}, {k: 1, v: 'z'}].sort (a, b) -> a.k - b.k
+    expect(stable.map (o) -> o.v).toEqual ['y', 'x', 'z']      # x stays before z
+
+  it '9. Sorting numbers stored as strings / mixed', ->
+    expect(['10', '9', '1'].sort (a, b) -> Number(a) - Number b).toEqual ['1', '9', '10']
+    expect([3, '2', 1].sort (a, b) -> a - b).toEqual [1, '2', 3]   # coercion in subtraction, fine here
+
+  it '10. Check "is sorted" in one pass', ->
+    isSorted = (xs) -> xs.every (x, i) -> i is 0 or xs[i - 1] <= x
+    expect(isSorted [1, 2, 2, 3]).toBe yes
+    expect(isSorted [2, 1]).toBe no
+  return

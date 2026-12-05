@@ -1,0 +1,98 @@
+# Testing WebSockets
+# ==================
+# A page that opens a WebSocket back to the server that served it, and
+# the two servers (HTTP and WebSocket) behind it.
+grab {kup, ws, viewURL, getServerURL} from './prelude/prelude'
+
+webpage = kup.render ->
+  doctype 5
+  html ->
+    head ->
+      meta charset: 'utf-8'
+      title 'WebSocket Test'
+      style '''
+        body {font-family: sans-serif}
+        header, nav, section, footer {display: block}
+      '''
+      mambascript ->
+        #wsUri = 'ws://echo.websocket.org/'
+        wsUri = 'ws://localhost:8080/'
+        output = nothing
+        init = ->
+          output = document.getElementById 'output'
+          testWebSocket()
+
+        testWebSocket = ->
+          websocket = make WebSocket wsUri
+          websocket.onopen    = (evt) -> onOpen evt
+          websocket.onclose   = (evt) -> onClose evt
+          websocket.onmessage = (evt) -> onMessage evt
+          websocket.onerror   = (evt) -> onError evt
+
+          onOpen = (evt) ->
+            writeToScreen "CONNECTED"
+            doSend "WebSocket works!"
+
+          onClose = (evt) ->
+            writeToScreen "DISCONNECTED"
+
+          onMessage = (evt) ->
+            writeToScreen '<span style="color: blue;">RESPONSE: ' + evt.data + '</span>'
+            websocket.close()
+
+          onError = (evt) ->
+            writeToScreen '<span style="color: red;">ERROR:</span> ' + evt.data
+
+          doSend = (message) ->
+            writeToScreen "SENT: " + message
+            websocket.send message
+
+        writeToScreen = (message) ->
+          pre = document.createElement "p"
+          pre.style.wordWrap = "break-word"
+          pre.innerHTML = message
+          output.appendChild pre
+
+        window.addEventListener "load", init, no
+
+    body ->
+      header -> h2 'WebSocket Test'
+      div id: 'output'
+
+
+wsHandler = (websocket) ->
+  websocket.on 'connect', (resource) ->
+    present 'connect: ' + resource
+    # close connection after 10s
+    setTimeout websocket.end, 10 * 1000
+  websocket.on 'data', (data) ->
+    present data # process data
+    websocket.write 'Cowabunga!' # respond
+  websocket.on 'close', ->
+    present 'closing'
+    # Exit server completely
+    process.exit 0
+
+grab http from 'http'
+server = http.createServer (req, res) ->
+  present "#{req.socket.remoteAddress} #{req.method} #{req.url}"
+  res.writeHead 200, 'Content-Type': 'text/html'
+  res.write webpage
+  res.end()
+
+# The servers only start when the chapter runs live (SMOOTH_LIVE=1);
+# as a test it must not open network ports.
+startServers = ->
+  wsServer = ws.createServer wsHandler
+  wsServer.listen 8080
+  server.listen 8000
+  present 'Server running at'
+  present server.address()
+  viewURL getServerURL server
+
+if process.env.SMOOTH_LIVE
+  startServers()
+else
+  present 'The page the server would send (the WebSocket script left out):'
+  present webpage.replace /<script>[\s\S]*<\/script>/, '<script>...</script>'
+  present 'Run with SMOOTH_LIVE=1 to start the WebSocket server on port 8080 and the web server on port 8000'

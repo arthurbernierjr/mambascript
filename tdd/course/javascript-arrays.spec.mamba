@@ -1,0 +1,123 @@
+# Course corpus: javascript/arrays.js from the Super Coder prep library, in MambaScript 2.0.
+# JS ARRAYS — the methods, the mutators, the traps
+# MUTATE  : push pop shift unshift splice sort reverse fill copyWithin
+# COPY    : slice concat map filter flat flatMap toSorted(20+) toReversed(20+) [a...]
+# TRAP    : fill(Array) shares one inner array; sort() is lexicographic; reverse()
+#           mutates; shift() is O(n); indexOf uses === (NaN never found);
+#           holes from `new Array(n)` are skipped by map/forEach — use fill first.
+# SAY     : "shallow copy", "in place", "higher-order", "predicate", "accumulator"
+
+describe 'course: javascript/arrays', ->
+  it '1. Building', ->
+    expect(new Array(3).fill 0).toEqual [0, 0, 0]
+    expect(Array.from {length: 4}, (_, i) -> i * i).toEqual [0, 1, 4, 9]
+    expect(Array.from 'abc').toEqual ['a', 'b', 'c']
+    expect(Array.from new Set [1, 1, 2]).toEqual [1, 2]
+    range = (lo, hi) -> Array.from {length: hi - lo}, (_, i) -> lo + i
+    expect(range 3, 7).toEqual [3, 4, 5, 6]
+
+  it '2. 2D grid — THE trap', ->
+    bad = new Array(2).fill new Array(2).fill 0
+    bad[0][0] = 9
+    expect(bad).toEqual [[9, 0], [9, 0]]                        # one shared row object
+    grid = Array.from {length: 2}, -> new Array(2).fill 0
+    grid[0][0] = 9
+    expect(grid).toEqual [[9, 0], [0, 0]]
+
+  it '3. Copy vs alias; shallow vs deep', ->
+    a = [1, [2, 3]]
+    alias = a; shallow = [a...]; deep = structuredClone a
+    alias.push 4; shallow[1].push 99
+    expect(a).toEqual [1, [2, 3, 99], 4]                        # alias saw push; shallow shared the inner array
+    expect(deep).toEqual [1, [2, 3]]
+
+  it '4. slice (copy, [start, end)) vs splice (mutate: start, deleteCount, ...insert)', ->
+    s = [10, 20, 30, 40, 50]
+    expect(s[1...3]).toEqual [20, 30]                           # a slice literal: exclusive end
+    expect(s[-2..]).toEqual [40, 50]
+    expect(s.splice 1, 2, 'x').toEqual [20, 30]                 # returns removed
+    expect(s).toEqual [10, 'x', 40, 50]
+    s.splice 1, 0, 'ins'                                        # insert without deleting
+    expect(s).toEqual [10, 'ins', 'x', 40, 50]
+
+  it '5. Workhorses', ->
+    nums = [3, 1, 4, 1, 5, 9, 2, 6]
+    expect(nums.filter (n) -> n % 2 is 0).toEqual [4, 2, 6]
+    expect(nums.map((n) -> n * 10)[0...3]).toEqual [30, 10, 40]
+    expect(nums.reduce ((sum, n) -> sum + n), 0).toBe 31         # ALWAYS pass the initial value
+    expect(nums.find (n) -> n > 4).toBe 5                        # value or undefined
+    expect(nums.findIndex (n) -> n > 4).toBe 4                   # index or -1
+    expect(nums.findLast (n) -> n < 3).toBe 2                    # Node 18+
+    expect(nums.indexOf 1).toBe 1
+    expect(nums.lastIndexOf 1).toBe 3
+    expect([NaN].includes NaN).toBe yes                          # includes finds NaN; indexOf doesn't
+    expect([NaN].indexOf NaN).toBe -1
+    expect(nums.some (n) -> n > 8).toBe yes
+    expect(nums.every (n) -> n > 0).toBe yes
+    expect([].every -> no).toBe yes                              # vacuous truth on empty
+    expect([[1, [2]], [3]].flat Infinity).toEqual [1, 2, 3]
+    expect([1, 2].flatMap (n) -> [n, n]).toEqual [1, 1, 2, 2]
+    expect([nums...].reverse()[0...2]).toEqual [6, 2]
+    expect([1, 2, 3].at(-1)).toBe 3
+    expect([1, 2, 3].join '-').toBe '1-2-3'
+    expect([1, 2].concat [3], 4).toEqual [1, 2, 3, 4]
+    expect(Object.entries ['a', 'b']).toEqual [['0', 'a'], ['1', 'b']]
+    expect(Array.from(nums.entries())[0...2]).toEqual [[0, 3], [1, 1]]
+    expect(Array.from(nums.keys())[0...2]).toEqual [0, 1]
+
+  it '6. Max / min / sum / avg', ->
+    nums = [3, 1, 4, 1, 5, 9, 2, 6]
+    expect(Math.max nums...).toBe 9                              # spread ok to ~1e5 elements
+    expect(nums.reduce ((m, n) -> if n < m then n else m), Infinity).toBe 1
+    expect(Math.max []...).toBe -Infinity                        # empty! guard it
+    avg = (xs) -> if xs.length then xs.reduce(((p, c) -> p + c), 0) / xs.length else 0
+    expect(avg [2, 4]).toBe 3
+
+  it '7. Unique / count / group / zip / chunk / partition', ->
+    nums = [3, 1, 4, 1, 5, 9, 2, 6]
+    expect(Array.from new Set nums).toEqual [3, 1, 4, 5, 9, 2, 6]
+    counts = nums.reduce ((m, n) -> m.set n, (m.get(n) ? 0) + 1), new Map
+    expect(counts.get 1).toBe 2
+    groupBy = (xs, f) ->
+      xs.reduce ((m, x) ->
+        k = f x
+        (m[k] ?= []).push x
+        m), {}
+    expect(groupBy ['ant', 'bee', 'cat', 'do'], (w) -> w.length).toEqual {2: ['do'], 3: ['ant', 'bee', 'cat']}
+    zip = (xs, ys) -> xs.map (x, i) -> [x, ys[i]]
+    expect(zip [1, 2], ['a', 'b']).toEqual [[1, 'a'], [2, 'b']]
+    chunk = (xs, k) -> Array.from {length: Math.ceil xs.length / k}, (_, i) -> xs[i * k...i * k + k]
+    expect(chunk [1, 2, 3, 4, 5], 2).toEqual [[1, 2], [3, 4], [5]]
+    partition = (xs, p) ->
+      xs.reduce (([pass, fail], x) -> if p x then [[pass..., x], fail] else [pass, [fail..., x]]), [[], []]
+    expect(partition [1, 2, 3, 4], (n) -> n % 2).toEqual [[1, 3], [2, 4]]
+
+  it '8. Loops: forEvery … in (values) — forEvery … of is for OBJECT KEYS, never arrays', ->
+    nums = [3, 1, 4, 1, 5, 9, 2, 6]
+    total = 0
+    total += n forEvery n in nums
+    expect(total).toBe 31
+    forEvery [i, n] from nums.entries()
+      expect(n).toBe 3 if i is 0
+    # forEach cannot bail or return early. Need to exit? forEvery, some(), or every().
+    return
+
+  it '9. Queue in O(1): shift() is O(n). Use a head index or a Map-based deque.', ->
+    # differs from JavaScript: no `get size()` accessors in object literals; size is a method here.
+    makeQueue = ->
+      items = []; head = 0
+      push: (x) -> items.push x
+      shift: -> items[head++]
+      size: -> items.length - head
+    q = makeQueue(); q.push 1; q.push 2
+    expect(q.shift()).toBe 1
+    expect(q.size()).toBe 1
+
+  it '10. Holes & sparse arrays', ->
+    sparse = new Array 3                                         # [ <3 empty items> ]
+    expect(sparse.map -> 1).toEqual new Array 3                  # map SKIPS holes
+    expect(Array.from {length: 3}, -> 1).toEqual [1, 1, 1]
+    # differs from JavaScript: `[sparse...]` compiles to [].slice.call(sparse), which keeps the holes
+    # (JavaScript's spread walks the iterator and fills them); Array.from does what the spread did.
+    expect(Array.from sparse).toEqual [missing, missing, missing]   # Array.from fills them
+  return

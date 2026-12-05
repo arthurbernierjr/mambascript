@@ -1,0 +1,248 @@
+# Functions
+# =========
+# Pure functions, scopes, closures and recursion, with declarative
+# tests from QuickCheck along the way.
+grab {qc} from './prelude/prelude'
+
+# Pure functions
+present '--- Pure functions ---'
+add = (a, b) -> a + b
+present add 2, 2
+
+power = (base, exponent) ->
+  result = 1
+  forEvery count in [0...exponent]
+    result *= base
+  result
+present power 2, 10
+
+# Exercise 7
+present '--- Exercise 7 ---'
+absolute = (number) ->
+  if number < 0
+    -number
+  otherwise
+    number
+present absolute -144
+present '--- End of Exercise ---'
+
+# Declarative tests
+present '--- Declarative tests ---'
+testAbsolute = (name, property) ->
+  qc.testPure absolute, [qc.arbInt], name, property
+
+testAbsolute 'returns positive integers', (c, arg, result) -> result >= 0
+
+testAbsolute 'positive returns positive', (c, arg, result) ->
+  c.guard arg >= 0
+  result is arg
+
+testAbsolute 'negative returns positive', (c, arg, result) ->
+  c.guard arg < 0
+  result is -arg
+
+# A call whose arguments do not fit on one line is written with
+# parentheses and one argument per line.
+qc.testPure(
+  power
+  [qc.arbInt, qc.arbInt]
+  'power is Math.pow for integers'
+  (c, base, exponent, result) -> result is c.note Math.pow base, exponent
+)
+
+# Small whole numbers only: beyond 2 to the 53rd a Number can no longer
+# hold every integer (see Rounding errors) and the two would drift apart.
+qc.testPure(
+  power
+  [qc.arbRange(0, 12), qc.arbRange(0, 12)]
+  'power is Math.pow for small positive integers'
+  (c, base, exponent, result) -> result is c.note Math.pow base, exponent
+)
+
+# QuickCheck reports its results one at a time, so `qc.test()` hands
+# back a promise; `waitForIt` waits until the report is complete.
+waitForIt qc.test()
+
+# Exercise 8
+
+intensify = (n) ->
+  2 # This will fail
+
+present '--- Exercise 8 ---'
+intensify = (n) ->
+  if n > 0
+    n + 2
+  else if n < 0
+    n - 2
+  otherwise
+    n
+present '--- End of Exercise ---'
+
+qc.testPure intensify, [qc.arbInt], 'intensify grows by 2 when positive', (c, arg, result) ->
+  c.guard arg > 0
+  arg + 2 is result
+
+qc.testPure intensify, [qc.arbInt], 'intensify grows by 2 when negative', (c, arg, result) ->
+  c.guard arg < 0
+  arg - 2 is result
+
+qc.testPure intensify, [qc.arbConst(0)], 'only non-zero intensify grows', (c, arg, result) ->
+  result is arg
+
+waitForIt qc.test()
+
+# Return revisited
+present '--- Return revisited ---'
+yell = (message) ->
+  present message + '!!'
+  return
+yell 'Yow'
+
+# Local scopes
+present '--- Local scopes ---'
+dino = 'I am alive'
+reptile = 'I am A-OK'
+meteor = (reptile) ->
+  present reptile            # Argument
+  dino = 'I am extinct'
+  reptile = 'I survived'
+  possum = 'I am new'
+present dino                 # Outer
+meteor 'What happened?'
+present dino                 # Outer changed
+present reptile              # Outer unchanged
+attempt present possum
+onFail e then present e.message  # Error undefined
+
+# Local environment
+present '--- Local environment ---'
+variable = 'first'                    # Definition
+
+showVariable = ->
+  present 'In showVariable, the variable holds: ' + variable  # second
+
+test = ->
+  variable = 'second'                 # Assignment
+  present 'In test, the variable holds ' + variable + '.'     # second
+  showVariable()
+
+present 'The variable is: ' + variable   # first
+test()
+present 'The variable is: ' + variable   # second
+
+# Siblings and children
+present '--- Siblings and children ---'
+andHere = ->
+  attempt present aLocal                # Not defined
+  onFail e then present e.message
+isHere = ->
+  aLocal = 'aLocal is defined'
+  andHere()
+isHere()
+
+isHere = ->
+  andHere = ->
+    attempt present aLocal              # Is defined
+    onFail e then present e.message
+  aLocal = 'aLocal is defined'
+  andHere()
+isHere()
+
+# Internal function variable
+present '--- Internal function variable ---'
+varWhich = 'top-level'
+parentFunction = ->
+  varWhich = 'local'
+  childFunction = ->
+    present varWhich
+  childFunction
+child = parentFunction()
+child()
+
+# Synthesized function
+present '--- Synthesized function ---'
+makeAddFunction = (amount) ->
+  add = (number) -> number + amount
+
+addTwo = makeAddFunction 2
+addFive = makeAddFunction 5
+present addTwo(1) + addFive(1)
+
+# Recursion
+present '--- Recursion ---'
+powerRec = (base, exponent) ->
+  if exponent is 0
+    1
+  otherwise
+    base * powerRec base, exponent - 1
+present 'power 3, 3 = ' + powerRec 3, 3
+
+# Timing
+present '--- Timing ---'
+# How long a million calls take depends on the machine, so the seconds
+# are only printed when the chapter is run live (SMOOTH_LIVE=1).
+timeIt = (name, func) ->
+  start = Date.now()
+  forEvery i in [0...1000000] then func()
+  seconds = (Date.now() - start) * 0.001
+  if process.env.SMOOTH_LIVE
+    present "Timing #{name}: #{seconds}s"
+  otherwise
+    present "Timing #{name}: a million calls made"
+
+timeIt 'add',      -> p = add 9, 18          # 0.042s
+timeIt 'Math.pow', -> p = Math.pow 9, 18     # 0.049s
+timeIt 'power',    -> p = power 9, 18        # 0.464s
+timeIt 'powerRec', -> p = powerRec 9, 18     # 0.544s
+
+# Indirect recursion
+present '--- Indirect recursion ---'
+# chicken and egg call each other without end, until the stack of
+# calls that have not returned yet overflows. Only the first rounds
+# are printed; how many thousand rounds fit on the stack depends on
+# the machine.
+rounds = 0
+chicken = ->
+  present 'Lay an egg' if rounds < 3
+  egg()
+egg     = ->
+  present 'Chick hatched' if rounds++ < 3
+  chicken()
+attempt present chicken() + ' came first.'
+onFail error then present '... thousands of rounds later: ' + error.message
+
+# Recursive puzzle solving
+present '--- Recursive puzzle solving ---'
+findSequence = (goal) ->
+  find = (start, history) ->
+    if start is goal
+      history
+    else if start > goal
+      nothing
+    otherwise
+      find(start + 5, "(#{history} + 5)") orElse find(start * 3, "(#{history} * 3)")
+  find 1, '1'
+present findSequence 24
+
+# Anonymous functions
+present '--- Anonymous functions ---'
+makeAddFunction = (amount) ->
+  (number) -> number + amount
+present makeAddFunction(11) 3
+
+# Exercise 9
+present '--- Exercise 9 ---'
+greaterThan = (x) ->
+  (y) -> y > x
+greaterThanTen = greaterThan 10
+present greaterThanTen 9
+present '--- End of Exercise ---'
+
+# Extra function arguments
+present '--- Extra function arguments ---'
+yell 'Hello', 'Good Evening', 'How do you do?'
+yell()
+
+# Variable number of arguments
+present '--- Variable number of arguments ---'
+present 'R', 2, 'D', 2

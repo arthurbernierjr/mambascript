@@ -1,0 +1,149 @@
+# Course corpus: javascript/closures-scope-hoisting.js from the Super Coder prep library, in MambaScript 2.0.
+# JS CLOSURES, SCOPE, HOISTING, TDZ — the "explain this output" questions
+# SCOPE   : var = function-scoped, hoisted as undefined. let/const = block-scoped,
+#           hoisted but in the TEMPORAL DEAD ZONE until the declaration line.
+# CLOSURE : a function + the variables it captured by REFERENCE (not by value).
+#           Why the classic for-var-setTimeout loop prints 3,3,3.
+# HOIST   : function DECLARATIONS are fully hoisted; function EXPRESSIONS and
+#           arrows are not (they follow their var/let/const rules).
+# SAY     : "lexical scoping", "closure captures the binding, not the value",
+#           "IIFE", "module pattern", "memoization", "currying", "partial
+#           application", "debounce/throttle are closures over a timer"
+
+describe 'course: javascript/closures-scope-hoisting', ->
+  it '1. var vs let vs const', ->
+    expect(typeof hoisted).toBe 'undefined'                     # hoisted as undefined
+    hoisted = 1
+    # differs from JavaScript: there is no let/const and no temporal dead zone; every variable is
+    # function scoped and hoisted as undefined, so reading tdz before its line is not an error.
+    expect(typeof tdz).toBe 'undefined'
+    tdz = 2
+    k = {a: 1}
+    k.a = 2                                                     # the object is not constant either way
+    expect(k.a).toBe 2                                          # differs from JavaScript: no const, so `k = {}` is allowed too
+    if yes then leaks = 'var'; stays = 'let'
+    expect(leaks).toBe 'var'                                    # the variable ignores the block
+    # differs from JavaScript: there is no block scope, so `stays` leaks out of the if as well.
+    expect(stays).toBe 'let'
+
+  it '2. The classic loop', ->
+    fns1 = []; fns2 = []
+    fns1.push(-> i) forEvery i in [0...3]                       # one shared `i`
+    forEvery j in [0...3]
+      do (j) -> fns2.push -> j                                  # `do` captures a fresh `j` per iteration
+    varResults = (f() forEvery f in fns1)
+    letResults = (f() forEvery f in fns2)
+    # differs from JavaScript: the shared loop variable holds the last value visited (2), not the exit
+    # value (3), because forEvery copies its own counter into `i` on each pass.
+    expect(varResults).toEqual [2, 2, 2]
+    expect(letResults).toEqual [0, 1, 2]
+    # The `do (j) ->` form is the IIFE fix spelled as a keyword:  (function (x) { fns.push(() => x); })(i)
+
+  it '3. Function hoisting', ->
+    # differs from JavaScript: there are no function declarations; every function is an expression
+    # assigned to a hoisted variable, so calling before the line is a TypeError (undefined is not a
+    # function), never a working call and never a ReferenceError.
+    expect(-> decl()).toThrow TypeError
+    decl = -> 'declared'
+    expect(decl()).toBe 'declared'
+    expect(-> expr()).toThrow TypeError
+    expr = -> 'expression'
+    expect(expr()).toBe 'expression'
+
+  it '4. Closures: private state, counters, once, memoize', ->
+    makeCounter = (start = 0) ->
+      n = start                                                 # private — no way in except these functions
+      inc: -> ++n
+      dec: -> --n
+      value: -> n                                               # differs from JavaScript: no getters, so value is a method
+    c1 = makeCounter(); c2 = makeCounter 10
+    c1.inc(); c1.inc(); c2.dec()
+    expect(c1.value()).toBe 2
+    expect(c2.value()).toBe 9                                   # independent closures
+
+    once = (fn) ->
+      done = no; result = missing
+      (a...) ->
+        return result if done
+        done = yes
+        result = fn a...
+    calls = 0
+    init = once -> ++calls
+    init(); init()
+    expect(calls).toBe 1
+
+    memoize = (fn) ->
+      cache = new Map
+      (args...) ->
+        key = JSON.stringify args
+        cache.set key, fn args... unless cache.has key
+        cache.get key
+    slowCalls = 0
+    slowSquare = memoize (x) -> slowCalls++; x * x
+    slowSquare 4; slowSquare 4; slowSquare 5
+    expect(slowCalls).toBe 2
+    fib = memoize (n) -> if n < 2 then n else fib(n - 1) + fib(n - 2)
+    expect(fib 50).toBe 12586269025
+
+  it '5. Currying / partial application / compose / pipe', ->
+    curry = (fn) ->
+      curried = (a...) -> if a.length >= fn.length then fn a... else (b...) -> curried a..., b...
+    add3 = curry (a, b, c) -> a + b + c
+    expect(add3(1)(2)(3)).toBe 6
+    expect(add3(1, 2)(3)).toBe 6
+    partial = (fn, preset...) -> (later...) -> fn preset..., later...
+    expect(partial(Math.max, 10)(3, 7)).toBe 10
+    pipe = (fns...) -> (x) -> fns.reduce ((v, f) -> f v), x
+    compose = (fns...) -> (x) -> fns.reduceRight ((v, f) -> f v), x
+    expect(pipe(((x) -> x + 1), ((x) -> x * 2))(3)).toBe 8
+    expect(compose(((x) -> x + 1), ((x) -> x * 2))(3)).toBe 7
+
+  it '6. Debounce / throttle shapes (timer captured in a closure) — shown, not timed', ->
+    debounce = (fn, ms, setT = setTimeout, clearT = clearTimeout) ->
+      t = nothing
+      (a...) ->
+        clearT t
+        t = setT (-> fn a...), ms
+    throttle = (fn, ms, now = Date.now) ->
+      last = -Infinity
+      (a...) ->
+        if now() - last >= ms
+          last = now()
+          fn a...
+    fired = 0; pending = nothing                                # fake timers so the test stays synchronous
+    fakeSet = (cb) -> pending = cb; 1
+    fakeClear = -> pending = nothing
+    d = debounce (-> fired++), 100, fakeSet, fakeClear
+    d(); d(); d()
+    expect(fired).toBe 0
+    pending()                                                   # "timer fires"
+    expect(fired).toBe 1
+    t = 0
+    th = throttle (-> fired++), 100, -> t
+    th(); th(); t = 150; th()
+    expect(fired).toBe 3
+
+  it '7. IIFE and the module pattern (pre-ESM encapsulation)', ->
+    Store = do ->
+      items = []                                                # private
+      add: (x) -> items.push x
+      size: -> items.length
+    Store.add 1
+    expect(Store.size()).toBe 1
+    expect(typeof Store.items).toBe 'undefined'
+
+  it '8. Closure gotcha: captured binding changes', ->
+    shared = 'a'
+    read = -> shared
+    shared = 'b'
+    expect(read()).toBe 'b'                                     # sees the latest value, not a snapshot
+
+  it '9. Scope chain / shadowing', ->
+    x = 'outer'
+    # differs from JavaScript: assignment never declares a new variable when an outer one exists, so
+    # `x = 'inner'` inside shadow would overwrite the outer x; a parameter is how a name is shadowed.
+    shadow = (x = 'inner') -> x
+    expect(shadow()).toBe 'inner'
+    expect(x).toBe 'outer'
+    expect(typeof globalThis).toBe 'object'                     # the global object in any environment
+  return

@@ -1,0 +1,55 @@
+--- Slashes and escapes ---
+2
+15
+--- Special characters ---
+2
+10
+--- Exercise 32 ---
+5
+--- End of Exercise ---
+--- Boundaries ---
+true
+false
+true
+false
+--- Repetitions ---
+4
+5
+5
+--- Exercise 33 ---
+true
+false
+true
+--- End of Exercise ---
+--- Grouping ---
+20
+--- Choice ---
+true
+--- Match method ---
+null
+[ 'yes', index: 4, input: '... yes', groups: undefined ]
+[ 'Giant Ape', 'Ape', index: 0, input: 'Giant Ape', groups: undefined ]
+Word: miasma Explanation: a poisonous fog thought to cause illness
+--- Exercise 34 ---
+2007-02-05T00:00:00.000Z
+--- End of Exercise ---
+--- Replace method ---
+Barabadar
+--- Numbered parts ---
+Pablo Picasso
+Paul Gauguin
+Vincent Van Gogh
+Pablo Picasso
+Paul Gauguin
+Vincent Van Gogh
+--- Replacement function ---
+no lemons, 1 cabbage, and 100 eggs
+--- Exercise 35 ---
+&lt; &quot; &amp; &quot; &gt;
+The 'pre-formatted' tag is written &quot;&lt;pre&gt;&quot;.
+--- End of Exercise ---
+--- Word filter ---
+false
+false
+--- Escape escapes ---
+true

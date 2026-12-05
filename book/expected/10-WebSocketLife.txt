@@ -1,0 +1,2 @@
+WebSocket server: would listen on port 8080 (run with SMOOTH_LIVE=1 to start it)
+viewServer: would show 'My animation | My awesome website' at http://127.0.0.1:3456/ (run with SMOOTH_LIVE=1 to start the server)

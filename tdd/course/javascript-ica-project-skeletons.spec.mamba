@@ -1,0 +1,207 @@
+# Course corpus: javascript/ica-project-skeletons.js from the Super Coder prep library, in MambaScript 2.0.
+# CODESIGNAL "INDUSTRY CODING" PROJECT SKELETONS — in-memory DB + banking system
+# SHAPE   : one blueprint, one Map as the source of truth, records are small objects
+#           you can ADD FIELDS TO later, tiny private helpers, every public method
+#           short. New levels arrive as OPTIONAL trailing params or NEW methods;
+#           existing signatures never change, so level-1 tests keep passing.
+# TIME    : `timestamp` is PASSED IN. Never read Date.now() inside. Tests are
+#           deterministic and timestamps are strictly increasing between calls.
+# RETURNS : match the spec EXACTLY. These tasks love '' / 'true' / 'false' /
+#           'account1(500), account2(300)' string formats and null-vs-'' details.
+# SORT    : "by X desc, ties by id asc" -> (a, b) -> b.x - a.x or a.id.localeCompare b.id
+# SAY     : "single source of truth", "backward compatible", "encapsulate",
+#           "deterministic", "lazy expiry on read", "snapshot/restore"
+
+# differs from JavaScript: no #private fields; private state is an underscored property set in the
+# constructor (a Map in the blueprint body would be shared by every instance through the prototype).
+
+# ═══ A. IN-MEMORY DATABASE (records -> fields -> values; TTL; backup/restore) ═══
+blueprint InMemoryDB
+  constructor: ->
+    @_records = new Map()                 # key -> Map<field, {value, expiresAt|nothing}>
+    @_backups = []                        # [{at, snapshot}] in time order
+
+  # ── helpers ──
+  _alive: (cell, now) -> cell isnt missing and (cell.expiresAt is nothing or cell.expiresAt > now)
+  _liveFields: (key, now) ->
+    rec = @_records.get key
+    return [] unless rec
+    Array.from(rec).filter ([_, cell]) => @_alive cell, now
+
+  # ── level 1: set / get / delete ──
+  set: (key, field, value, timestamp = 0, ttl = nothing) ->   # ttl added at level 3 as an optional param
+    @_records.set key, new Map() unless @_records.has key
+    @_records.get(key).set field, {value, expiresAt: if ttl is nothing then nothing else timestamp + ttl}
+    ''
+  get: (key, field, timestamp = 0) ->
+    cell = @_records.get(key)?.get field
+    if @_alive cell, timestamp then cell.value else ''        # spec said '' on miss (sometimes null — read it!)
+  delete: (key, field, timestamp = 0) ->
+    rec = @_records.get key
+    existed = @_alive rec?.get(field), timestamp
+    rec?.delete field
+    @_records.delete key if rec and rec.size is 0
+    if existed then 'true' else 'false'
+
+  # ── level 2: scan / scanByPrefix  ->  "field1(value1), field2(value2)" sorted by field ──
+  scan: (key, timestamp = 0) -> @scanByPrefix key, '', timestamp
+  # the fallback (peg) parser rejects an implicit call on a `.` continuation line (`.join ', '`;
+  # todos.md), so chained calls below keep their parentheses.
+  scanByPrefix: (key, prefix, timestamp = 0) ->
+    @_liveFields(key, timestamp)
+      .filter(([f]) -> f.startsWith prefix)
+      .sort(([a], [b]) -> a.localeCompare b)
+      .map(([f, cell]) -> "#{f}(#{cell.value})")
+      .join(', ')
+
+  # ── level 3: TTL — handled by the optional `ttl` on set() and `timestamp` on reads (lazy expiry) ──
+
+  # ── level 4: backup / restore ──
+  backup: (timestamp) ->
+    snapshot = []
+    forEvery [key] from @_records
+      fields = @_liveFields(key, timestamp).map ([f, cell]) ->
+        [f, {value: cell.value, remainingTtl: if cell.expiresAt is nothing then nothing else cell.expiresAt - timestamp}]
+      snapshot.push [key, fields] if fields.length
+    @_backups.push {at: timestamp, snapshot}
+    String snapshot.length                                    # number of non-empty records
+  restore: (timestamp, restoreFrom) ->
+    b = [@_backups...].reverse().find (x) -> x.at <= restoreFrom   # latest at or before
+    return '' unless b
+    @_records = new Map b.snapshot.map ([key, fields]) ->
+      cells = fields.map ([f, s]) ->
+        [f, {value: s.value, expiresAt: if s.remainingTtl is nothing then nothing else timestamp + s.remainingTtl}]
+      [key, new Map cells]
+    ''
+
+# ═══ B. BANKING SYSTEM (accounts, deposit/transfer, top spenders, scheduled payments w/ cashback, merge) ═══
+blueprint Bank
+  constructor: ->
+    @_accounts = new Map()                # id -> {balance, outgoing, createdAt, mergedInto}
+    @_payments = new Map()                # paymentId -> {from, to, amount, cashbackPct, dueAt, status}
+    @_paymentSeq = 0
+
+  _acct: (id) ->                          # follow merges so old ids keep working
+    a = @_accounts.get id
+    a = @_accounts.get a.mergedInto while a?.mergedInto
+    a ? nothing
+
+  # ── level 1 ──
+  createAccount: (id, timestamp) ->
+    return no if @_accounts.has id
+    @_accounts.set id, {id, balance: 0, outgoing: 0, createdAt: timestamp, mergedInto: nothing}
+    yes
+  deposit: (id, timestamp, amount) ->
+    @processScheduledPayments timestamp                      # every op first settles what's due (level 3)
+    a = @_acct id
+    return nothing if not a or amount <= 0
+    a.balance += amount
+  transfer: (fromId, toId, timestamp, amount) ->
+    @processScheduledPayments timestamp
+    payer = @_acct fromId; payee = @_acct toId
+    return nothing if not payer or not payee or payer is payee or amount <= 0 or payer.balance < amount
+    payer.balance -= amount; payer.outgoing += amount
+    payee.balance += amount
+    payer.balance
+
+  # ── level 2: ranking ──
+  topSpenders: (timestamp, n) ->
+    @processScheduledPayments timestamp
+    Array.from(@_accounts.values())
+      .filter((a) -> not a.mergedInto)
+      .sort((a, b) -> b.outgoing - a.outgoing or a.id.localeCompare b.id)
+      .slice(0, n)
+      .map((a) -> "#{a.id}(#{a.outgoing})")
+
+  # ── level 3: scheduled payments with cashback ──
+  schedulePayment: (fromId, toId, timestamp, amount, cashbackPct, delay = 0) ->
+    @processScheduledPayments timestamp
+    return nothing unless @_acct(fromId) and @_acct(toId)
+    paymentId = "payment#{++@_paymentSeq}"
+    @_payments.set paymentId, {from: fromId, to: toId, amount, cashbackPct, dueAt: timestamp + delay, status: 'SCHEDULED'}
+    paymentId
+  processScheduledPayments: (now) ->                          # idempotent; call at the top of every op
+    due = Array.from(@_payments.entries())
+      .filter(([_, p]) -> p.status is 'SCHEDULED' and p.dueAt <= now)
+      .sort(([ia, a], [ib, b]) -> a.dueAt - b.dueAt or ia.localeCompare ib)   # deterministic order
+    forEvery [_, p] in due
+      payer = @_acct p.from; payee = @_acct p.to
+      if payer and payee and payer.balance >= p.amount
+        payer.balance -= p.amount; payer.outgoing += p.amount; payee.balance += p.amount
+        payer.balance += Math.floor p.amount * p.cashbackPct / 100
+        p.status = 'PROCESSED'
+      else p.status = 'FAILED'
+    return
+  getPaymentStatus: (accountId, timestamp, paymentId) ->
+    @processScheduledPayments timestamp
+    p = @_payments.get paymentId
+    if p and @_acct(p.from) is @_acct(accountId) then p.status else nothing
+
+  # ── level 4: merge ──
+  mergeAccounts: (id1, id2, timestamp) ->
+    @processScheduledPayments timestamp
+    a = @_acct id1; b = @_acct id2
+    return no if not a or not b or a is b
+    a.balance += b.balance; a.outgoing += b.outgoing
+    b.balance = 0; b.outgoing = 0; b.mergedInto = a.id      # keep b's id resolvable -> history stays valid
+    yes
+
+describe 'course: javascript/ica-project-skeletons', ->
+  it 'A. In-memory database (records -> fields -> values; TTL; backup/restore)', ->
+    db = make InMemoryDB
+    expect(db.set 'A', 'B', 'E').toBe ''
+    expect(db.set 'A', 'C', 'F').toBe ''
+    expect(db.get 'A', 'B').toBe 'E'
+    expect(db.get 'A', 'D').toBe ''
+    expect(db.delete 'A', 'B').toBe 'true'
+    expect(db.delete 'A', 'D').toBe 'false'
+    expect(db.scan 'A').toBe 'C(F)'
+    db.set 'A', 'CA', 'G'; db.set 'A', 'D', 'H'
+    expect(db.scanByPrefix 'A', 'C').toBe 'C(F), CA(G)'
+    expect(db.scan 'missing').toBe ''
+    # TTL
+    db.set 'T', 'x', '1', 100, 50                               # alive for [100, 150)
+    expect(db.get 'T', 'x', 149).toBe '1'
+    expect(db.get 'T', 'x', 150).toBe ''
+    expect(db.delete 'T', 'x', 150).toBe 'false'
+    # backup/restore
+    db.set 'T', 'y', '2', 120, 30                               # alive [120, 150)
+    expect(db.backup 130).toBe '2'                              # A and T (T.y has 20 left; T.x has 20 left)
+    db.delete 'A', 'C', 131
+    expect(db.restore 200, 135).toBe ''
+    expect(db.get 'A', 'C', 200).toBe 'F'
+    expect(db.get 'T', 'y', 219).toBe '2'                       # 20 remaining from 200
+    expect(db.get 'T', 'y', 220).toBe ''
+
+  it 'B. Banking system (accounts, deposit/transfer, top spenders, scheduled payments w/ cashback, merge)', ->
+    bank = make Bank
+    expect(bank.createAccount 'acc1', 1).toBe yes
+    expect(bank.createAccount 'acc1', 2).toBe no
+    expect(bank.createAccount 'acc2', 3).toBe yes
+    expect(bank.deposit 'acc1', 4, 1000).toBe 1000
+    expect(bank.deposit 'nope', 5, 10).toBe nothing
+    expect(bank.transfer 'acc1', 'acc2', 6, 300).toBe 700
+    expect(bank.transfer 'acc1', 'acc2', 7, 5000).toBe nothing
+    expect(bank.transfer 'acc1', 'acc1', 8, 1).toBe nothing
+    expect(bank.topSpenders 9, 5).toEqual ['acc1(300)', 'acc2(0)']
+    pid = bank.schedulePayment 'acc1', 'acc2', 10, 100, 10, 5    # due at 15, 10% cashback
+    expect(pid).toBe 'payment1'
+    expect(bank.getPaymentStatus 'acc1', 11, pid).toBe 'SCHEDULED'
+    expect(bank.getPaymentStatus 'acc2', 11, pid).toBe nothing    # not the payer
+    expect(bank.deposit 'acc1', 15, 0).toBe nothing               # triggers processing even though it fails
+    expect(bank.getPaymentStatus 'acc1', 16, pid).toBe 'PROCESSED'
+    expect(bank.deposit 'acc1', 17, 1).toBe 700 - 100 + 10 + 1    # cashback landed
+    expect(bank.topSpenders 18, 1).toEqual ['acc1(400)']
+    expect(bank.mergeAccounts 'acc1', 'acc2', 19).toBe yes
+    expect(bank.deposit 'acc2', 20, 1).toBe 611 + 400 + 1         # acc2 now resolves to acc1
+    expect(bank.topSpenders 21, 5).toEqual ['acc1(400)']
+
+  it 'C. Checklist before you submit a level', ->
+    # [ ] every return matches the spec's TYPE and FORMAT ('' vs nothing vs 'false')
+    # [ ] sort order + tie-breaker exactly as written
+    # [ ] expired things are invisible to EVERY read path (get/scan/count/backup)
+    # [ ] operations on missing ids/keys return the specified "miss" value, never panic
+    # [ ] earlier-level tests still pass (run them again — you changed shared code)
+    # [ ] processScheduled/expiry runs at the top of every op that takes a timestamp
+    return
+  return

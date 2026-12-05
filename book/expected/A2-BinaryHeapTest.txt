@@ -1,0 +1,8 @@
+Pass: heap is created empty (pass=100, invalid=0)
+Pass: heap pop is missing when empty (pass=100, invalid=0)
+Pass: heap contains number of inserted elements (pass=100, invalid=0)
+Pass: heap contains inserted elements (pass=100, invalid=0)
+Pass: heap pops elements in sorted order (pass=100, invalid=0)
+Pass: heap does not remove non-existent elements (pass=100, invalid=17)
+Pass: heap removes existing elements (pass=100, invalid=338)
+Completed test.

@@ -11,6 +11,11 @@ addMultilineHandler = (repl) ->
   {inputStream, outputStream} = repl
   rli = repl
   enabled = no
+  # the prompts of multiline mode: `------> ` to start, `...... ` to continue (same width as the prompt);
+  # repl.prompt is a method in today's Node, the text is getPrompt()
+  promptText = repl.getPrompt?() ? repl._prompt ? ''
+  initialPrompt = promptText.replace /^[^> ]*/, (x) -> x.replace /./g, '-'
+  continuationPrompt = promptText.replace /^[^> ]*>?/, (x) -> x.replace /./g, '.'
   buffer = ''
 
   # Proxy node's line listener
@@ -32,7 +37,7 @@ addMultilineHandler = (repl) ->
       # allow arbitrarily switching between modes any time before multiple lines are entered
       unless buffer.match /\n/
         enabled = not enabled
-        rli.setPrompt repl.prompt
+        rli.setPrompt promptText
         rli.prompt true
         return
       # no-op unless the current line is empty
@@ -94,8 +99,8 @@ addHistory = (repl, filename, maxSize) ->
   #   lastLine = undefined
   #   original_clear.call this
 
-  # add a command to show the history stack
-  repl.commands['.history'] =
+  # add a command to show the history stack (.history)
+  repl.defineCommand 'history',
     help: 'Show command history'
     action: ->
       repl.outputStream.write "#{repl.history[..].reverse().join '\n'}\n"

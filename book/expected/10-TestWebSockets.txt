@@ -1,0 +1,4 @@
+The page the server would send (the WebSocket script left out):
+<!DOCTYPE html><html><head><meta charset="utf-8" /><title>WebSocket Test</title><style>body {font-family: sans-serif}
+header, nav, section, footer {display: block}</style><script>...</script></head><body><header><h2>WebSocket Test</h2></header><div id="output"></div></body></html>
+Run with SMOOTH_LIVE=1 to start the WebSocket server on port 8080 and the web server on port 8000

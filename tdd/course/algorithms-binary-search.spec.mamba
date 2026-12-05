@@ -1,0 +1,208 @@
+# Course corpus: algorithms/binary-search.js from the Super Coder prep library, in MambaScript 2.0.
+# WHAT   : halve a MONOTONIC search space each step.
+# TELL   : "sorted", "O(log n)", "rotated sorted", "peak", "first/last occurrence",
+#          "minimum X such that condition holds", "min capacity / max speed / split into k".
+# SAY    : lower bound (first >= target), upper bound (first > target), invariant,
+#          predicate / feasibility function, "binary search on the answer", monotone predicate.
+# BIG-O  : O(log n) time, O(1) space; on-the-answer = O(n log(range)).
+#
+# TEMPLATE A: exact match (closed interval, lo <= hi)
+#   lo = 0, hi = n-1
+#   while lo <= hi:
+#     mid = lo + ((hi - lo) >> 1)        # avoids overflow; >> 1 is integer halving
+#     if a[mid] is target: return mid
+#     if a[mid] < target: lo = mid + 1 else hi = mid - 1
+#   return -1
+#
+# TEMPLATE B: first index where predicate(i) is true (half-open [lo, hi), lo < hi)
+#   lo = 0, hi = n                      # hi = n means "none"
+#   while lo < hi:
+#     mid = lo + ((hi - lo) >> 1)
+#     if pred(mid): hi = mid             # mid could be the answer; keep it
+#     else: lo = mid + 1
+#   return lo
+#   -> lower bound = pred(i): a[i] >= t ; upper bound = pred(i): a[i] > t
+
+# 2. Lower bound / upper bound: template B; O(log n) / O(1)
+lowerBound = (a, t) -> # first i with a[i] >= t
+  lo = 0
+  hi = a.length
+  while lo < hi
+    m = lo + ((hi - lo) >> 1)
+    if a[m] >= t then hi = m else lo = m + 1
+  lo
+upperBound = (a, t) -> # first i with a[i] > t
+  lo = 0
+  hi = a.length
+  while lo < hi
+    m = lo + ((hi - lo) >> 1)
+    if a[m] > t then hi = m else lo = m + 1
+  lo
+
+describe 'course: algorithms/binary-search', ->
+  it '1. Classic binary search: template A; O(log n) / O(1)', ->
+    binarySearch = (a, target) ->
+      lo = 0
+      hi = a.length - 1
+      while lo <= hi
+        mid = lo + ((hi - lo) >> 1)
+        return mid if a[mid] is target
+        if a[mid] < target then lo = mid + 1 else hi = mid - 1
+      -1
+    expect(binarySearch [-1, 0, 3, 5, 9, 12], 9).toBe 4
+    expect(binarySearch [-1, 0, 3, 5, 9, 12], 2).toBe -1
+    expect(binarySearch [], 1).toBe -1
+
+  it '2. Lower bound / upper bound: template B; O(log n) / O(1)', ->
+    expect(lowerBound [1, 2, 2, 2, 5], 2).toBe 1
+    expect(upperBound [1, 2, 2, 2, 5], 2).toBe 4 # count of 2s = upper - lower = 3
+    expect(lowerBound [1, 3], 4).toBe 2 # not found -> n
+    expect(lowerBound [], 1).toBe 0
+
+  it '3. Search insert position: = lower bound; O(log n)', ->
+    searchInsert = lowerBound
+    expect(searchInsert [1, 3, 5, 6], 5).toBe 2
+    expect(searchInsert [1, 3, 5, 6], 2).toBe 1
+    expect(searchInsert [1, 3, 5, 6], 7).toBe 4
+
+  it '4. First bad version: template B over versions 1..n with pred = isBad; O(log n)', ->
+    firstBadVersion = (n, isBad) ->
+      lo = 1
+      hi = n
+      while lo < hi
+        m = lo + ((hi - lo) >> 1)
+        if isBad m then hi = m else lo = m + 1
+      lo
+    expect(firstBadVersion 5, (v) -> v >= 4).toBe 4
+    expect(firstBadVersion 1, (v) -> v >= 1).toBe 1
+    expect(firstBadVersion 10, (v) -> v >= 10).toBe 10
+
+  it '5. Search in rotated sorted array: one half is always sorted; check if target is inside it; O(log n)', ->
+    searchRotated = (a, t) ->
+      lo = 0
+      hi = a.length - 1
+      while lo <= hi
+        m = lo + ((hi - lo) >> 1)
+        return m if a[m] is t
+        if a[lo] <= a[m] # left half sorted
+          if a[lo] <= t < a[m] then hi = m - 1 else lo = m + 1
+        otherwise # right half sorted
+          if a[m] < t <= a[hi] then lo = m + 1 else hi = m - 1
+      -1
+    expect(searchRotated [4, 5, 6, 7, 0, 1, 2], 0).toBe 4
+    expect(searchRotated [4, 5, 6, 7, 0, 1, 2], 3).toBe -1
+    expect(searchRotated [1], 1).toBe 0
+
+  it '6. Find minimum in rotated sorted array: compare mid to hi; min is in the unsorted half; O(log n)', ->
+    findMin = (a) ->
+      lo = 0
+      hi = a.length - 1
+      while lo < hi
+        m = lo + ((hi - lo) >> 1)
+        if a[m] > a[hi] then lo = m + 1 else hi = m
+      a[lo]
+    expect(findMin [3, 4, 5, 1, 2]).toBe 1
+    expect(findMin [1, 2, 3]).toBe 1 # not rotated
+    expect(findMin [2, 1]).toBe 1
+
+  it '7. Peak element: climb toward the larger neighbor; a[m] < a[m+1] -> peak on the right; O(log n)', ->
+    findPeak = (a) ->
+      lo = 0
+      hi = a.length - 1
+      while lo < hi
+        m = lo + ((hi - lo) >> 1)
+        if a[m] < a[m + 1] then lo = m + 1 else hi = m
+      lo
+    expect(findPeak [1, 2, 3, 1]).toBe 2
+    expect([1, 5].includes findPeak [1, 2, 1, 3, 5, 6, 4]).toBeTruthy()
+    expect(findPeak [7]).toBe 0
+
+  # TEMPLATE C: binary search on the answer
+  #   lo = smallest possible answer, hi = largest possible answer
+  #   while lo < hi: mid = ...; if feasible(mid): hi = mid else lo = mid + 1   # minimize
+  #   feasible() is a MONOTONE predicate: if x works, every x' > x works (or vice-versa for maximize).
+
+  it '8. Koko eating bananas: min speed k such that hours(k) <= h; O(n log max)', ->
+    minEatingSpeed = (piles, h) ->
+      feasible = (k) -> piles.reduce(((t, p) -> t + Math.ceil p / k), 0) <= h # predicate
+      lo = 1
+      hi = Math.max piles...
+      while lo < hi
+        m = lo + ((hi - lo) >> 1)
+        if feasible m then hi = m else lo = m + 1
+      lo
+    expect(minEatingSpeed [3, 6, 7, 11], 8).toBe 4
+    expect(minEatingSpeed [30, 11, 23, 4, 20], 5).toBe 30
+    expect(minEatingSpeed [1], 1).toBe 1
+
+  it '9. Min capacity to ship within D days: lo = max(w), hi = sum(w); feasible = days needed <= D; O(n log sum)', ->
+    shipWithinDays = (weights, D) ->
+      feasible = (cap) -> # greedy count of days at this capacity
+        days = 1
+        load = 0
+        forEvery w in weights
+          if load + w > cap
+            days++
+            load = 0
+          load += w
+        days <= D
+      lo = Math.max weights...
+      hi = weights.reduce ((a, b) -> a + b), 0
+      while lo < hi
+        m = lo + ((hi - lo) >> 1)
+        if feasible m then hi = m else lo = m + 1
+      lo
+    expect(shipWithinDays [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 5).toBe 15
+    expect(shipWithinDays [3, 2, 2, 4, 1, 4], 3).toBe 6
+    expect(shipWithinDays [5], 1).toBe 5
+
+  it '10. Split array largest sum (into k parts): same shape as shipping; feasible = pieces needed <= k; O(n log sum)', ->
+    splitArray = (nums, k) ->
+      feasible = (cap) ->
+        parts = 1
+        sum = 0
+        forEvery x in nums
+          if sum + x > cap
+            parts++
+            sum = 0
+          sum += x
+        parts <= k
+      lo = Math.max nums...
+      hi = nums.reduce ((a, b) -> a + b), 0
+      while lo < hi
+        m = lo + ((hi - lo) >> 1)
+        if feasible m then hi = m else lo = m + 1
+      lo
+    expect(splitArray [7, 2, 5, 10, 8], 2).toBe 18
+    expect(splitArray [1, 2, 3, 4, 5], 2).toBe 9
+    expect(splitArray [1], 1).toBe 1
+
+  it '11. Search a 2D matrix (rows sorted, row[0] > prev row last): treat as flat array; r = i / cols, c = i % cols; O(log(mn))', ->
+    searchMatrix = (mat, t) ->
+      return no if mat.length is 0
+      rows = mat.length
+      cols = mat[0].length
+      lo = 0
+      hi = rows * cols - 1
+      while lo <= hi
+        m = lo + ((hi - lo) >> 1)
+        v = mat[(m / cols) | 0][m % cols]
+        return yes if v is t
+        if v < t then lo = m + 1 else hi = m - 1
+      no
+    expect(searchMatrix [[1, 3, 5, 7], [10, 11, 16, 20], [23, 30, 34, 60]], 3).toBe yes
+    expect(searchMatrix [[1, 3, 5, 7], [10, 11, 16, 20], [23, 30, 34, 60]], 13).toBe no
+    expect(searchMatrix [], 1).toBe no
+
+  it '12. sqrt(x) (integer floor): largest m with m*m <= x; upper-bound style; O(log x)', ->
+    mySqrt = (x) ->
+      lo = 0
+      hi = x
+      while lo < hi
+        m = lo + ((hi - lo + 1) >> 1) # bias up when searching for the LAST true
+        if m * m <= x then lo = m else hi = m - 1
+      lo
+    expect(mySqrt 8).toBe 2
+    expect(mySqrt 16).toBe 4
+    expect(mySqrt 0).toBe 0
+  return

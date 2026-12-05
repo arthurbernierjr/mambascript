@@ -1,0 +1,321 @@
+# Usage: `grab './prelude/prelude'` at the top of a chapter.
+#
+# This prelude is a learning environment for 'Smooth MambaScript'.
+# It gathers the helpers the chapters lean on (show, prompt, confirm,
+# viewURL, viewServer, readTextFile), the underscore library in `_`,
+# the CoffeeKup template engine in `kup`, the WebSocket server in `ws`
+# and the QuickCheck test library in `qc`.
+prelude = {}
+
+grab fs from 'fs'
+grab path from 'path'
+grab util from 'util'
+
+
+# User settings
+#---------------
+
+# By default the prelude uses the global namespace to make access
+# to its functions and underscore easy.
+#
+# Set useGlobal to `no` to get only prelude defined in your namespace.
+#
+# Setting useGlobal to `no` will make all samples fail, since all
+# calls to the prelude functions must be qualified with prelude.
+#
+# Setting it to `no` can be used for your own development
+# where it can help avoid name-clashes with other libraries.
+# You can also freely copy parts of it into your own projects.
+useGlobal = yes
+
+# Set to `yes` to get coloured output from `show`.
+# Colours are off so a chapter prints the same text everywhere.
+useColors = no
+
+# Every chapter of the book can be run as a test: its output is
+# compared with book/expected/<chapter>.txt. For that the output has
+# to be the same on every run, so unless the environment variable
+# SMOOTH_LIVE is set the prelude
+#
+#  - gives Math.random a fixed seed (dice, random walks and
+#    QuickCheck then always draw the same numbers),
+#  - answers questions by itself when nobody is typing,
+#  - does not open web browsers or network ports: viewURL and
+#    viewServer only say what they would have done.
+#
+# Run a chapter with SMOOTH_LIVE=1 to get real randomness, real
+# questions and real servers.
+prelude.live = process.env.SMOOTH_LIVE?
+
+# A small, fast pseudo random generator (mulberry32) with a seed,
+# so that every run draws the same sequence.
+seededRandom = (seed) ->
+  ->
+    seed = (seed + 0x6D2B79F5) | 0
+    t = Math.imul seed ^ (seed >>> 15), seed | 1
+    t = (t + Math.imul t ^ (t >>> 7), t | 61) ^ t
+    ((t ^ (t >>> 14)) >>> 0) / 4294967296
+
+unless prelude.live
+  Math.random = seededRandom 2011
+  Object.defineProperty Math.random, 'name', value: 'random'
+
+# On Windows add your browser here if it is not listed.
+# Edit path to Google Chrome if that is your browser.
+windowsBrowsers = [
+  "C:\\Users\\USERNAME\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe"
+  "C:\\Program Files\\Safari\\Safari.exe"
+  "C:\\Program Files\\Mozilla Firefox\\firefox.exe"
+  "C:\\Program Files\\Opera\\opera.exe"
+]
+
+
+# File helpers
+#--------------
+
+# The chapters name their data files relative to book/src. A chapter
+# can be run from any directory: a file that is not found as given
+# is looked up next to the chapters.
+prelude.bookFile = (filename) ->
+  if fs.existsSync filename then filename
+  else path.join __dirname, '..', filename
+
+# Test if a file exists
+prelude.fileExists = (filename) ->
+  attempt
+    fs.statSync(prelude.bookFile filename).isFile()
+  onFail error
+    no
+
+# Return contents of filename as UTF-8 text
+prelude.readTextFile = (filename) ->
+  fs.readFileSync prelude.bookFile(filename), 'utf8'
+
+# Return contents of filename as binary buffer
+prelude.readBinaryFile = (filename) ->
+  fs.readFileSync prelude.bookFile filename
+
+
+# Internal helper
+#-----------------
+
+# Translate a server object to a usable URL
+prelude.getServerURL = (server) ->
+  address = server.address().address
+  if address is '0.0.0.0' or address is '::' # Windows does not like 0.0.0.0
+    address = '127.0.0.1'
+  "http://#{address}:#{server.address().port}/"
+
+# The <title> of a web page, for messages about it
+pageTitle = (html) ->
+  found = String(html).match /<title>([^<]*)<\/title>/
+  if found then found[1] else 'a web page'
+
+
+# Web browser and server functions
+#----------------------------------
+
+# Open a web browser pointing to URL or a filename
+prelude.viewURL = (url) ->
+  unless prelude.live
+    present 'Open a web browser at: ' + url
+    return
+  consider (require 'os').type()
+    when 'Darwin'
+      require('child_process').exec 'open ' + url
+    when 'Windows', 'Windows_NT'
+      forEvery browser in windowsBrowsers
+        if prelude.fileExists browser
+          present "Browser: #{browser} URL: #{url}"
+          require('child_process').execFile browser, [url]
+          present "Process launched: #{browser} #{url}"
+          return
+    otherwise
+      present 'Open a web browser at: ' + url
+  return
+
+# View server instances
+prelude.server = []
+prelude.portNumber = 3456
+
+# Start a server to view content
+# (a file or HTML) in a browser
+prelude.viewServer = (content) ->
+  webpage =
+    if prelude.fileExists content
+      prelude.readTextFile content
+    else
+      content
+  unless prelude.live
+    url = "http://127.0.0.1:#{prelude.portNumber++}/"
+    present "viewServer: would show '#{pageTitle webpage}' at #{url} (run with SMOOTH_LIVE=1 to start the server)"
+    return
+  # Store each server with an increasing portnumber
+  prelude.server.push(
+    (require 'http').createServer (req, res) ->
+      present "#{req.socket.remoteAddress} #{req.method} #{req.url}"
+      if req.method is 'GET'
+        if req.url is '/'
+          res.writeHead 200, 'Content-Type': 'text/html'
+          res.write webpage
+          res.end()
+          return
+        else if prelude.fileExists "..#{req.url.toString()}"
+          if req.url[1..3] is 'img'
+            res.writeHead 200, 'Content-Type': 'image/jpeg'
+            res.write prelude.readBinaryFile "..#{req.url}"
+            res.end()
+          return
+      res.writeHead 404, 'Content-Type': 'text/html'
+      res.write '404 Not found'
+      res.end()
+  )
+  lastServer = prelude.server.length - 1
+  prelude.server[lastServer].listen prelude.portNumber++
+  prelude.viewURL prelude.getServerURL prelude.server[lastServer]
+
+# Stop a running view server
+prelude.stopServer = ->
+  if (lastServer = prelude.server.length - 1) >= 0
+    prelude.server[lastServer].close()
+    prelude.server.length -= 1
+
+
+# Interactive utilities
+#-----------------------
+
+# Display a data object to a given depth and optionally in colours.
+# `present` is MambaScript's own console.log; `show` differs in that
+# it can be told how deep to go into nested objects, whether to show
+# hidden properties, and it hands its argument back so it can be used
+# in the middle of an expression.
+prelude.show = (obj, depth = 2, showHidden = no, colors = useColors) ->
+  consider typeof obj
+    when 'string' then console.log obj
+    when 'function' then console.log obj.toString()
+    otherwise console.log util.inspect obj, showHidden, depth, colors
+  obj
+
+# Read one line from the keyboard
+readLine = ->
+  make Promise (resolve) ->
+    process.stdin.resume()
+    process.stdin.setEncoding 'utf8'
+    process.stdin.once 'data', (answer) ->
+      process.stdin.pause()
+      resolve answer
+
+# Is somebody there to answer questions?
+interactive = -> prelude.live and process.stdin.isTTY
+
+# Ask a yes/no question, the answer arrives as a promise:
+#   if waitForIt confirm 'Shall we?' then ...
+prelude.confirm = (message) ->
+  present message + ' (Y/n)'
+  unless interactive()
+    present '> Y'
+    return yes
+  answer = waitForIt readLine()
+  answer in ['\n', 'y\n', 'Y\n', 'y', 'Y']
+
+# Ask a question with a string answer, the answer arrives as a
+# promise:  answer = waitForIt prompt 'Your name?', 'Anonymous'
+prelude.prompt = (message, defaultAnswer = '') ->
+  present message + ' ' + defaultAnswer
+  unless interactive()
+    present "> #{defaultAnswer}"
+    return defaultAnswer
+  answer = waitForIt readLine()
+  if answer is '\n' then defaultAnswer else answer.trimEnd()
+
+# Import functions into the global namespace with globalize,
+# so that they do not need to be qualified each time.
+prelude.globalize = (ns, target = global) ->
+  target[name] = ns[name] for name of ns
+  return
+
+
+# External libraries
+#--------------------
+
+# Install underscore into `_` in the prelude
+grab _ from './underscore'
+prelude._ = _
+# The REPL uses `_` for the last result so create
+# a synonym for `_` to help resolve conflicts.
+prelude.underscore = prelude._
+
+# Install CoffeeKup in the kup namespace
+grab kup from './coffeekup'
+prelude.kup = kup
+
+# Install websocket in the ws namespace
+grab ws from './ws'
+prelude.ws = ws
+
+# Install quickcheck in the qc namespace
+grab qc from './qc'
+prelude.qc = qc
+
+
+# Additional test utilities
+#---------------------------
+
+# Node output for QuickCheck. Everything goes to standard output
+# so a chapter's transcript tells the whole story.
+blueprint NodeListener inheritsFrom qc.ConsoleListener
+  constructor: (maxCollected = 10, @onDone = ->) ->
+    super()
+    @maxCollected = maxCollected
+  log: (str) -> present String str
+  passed: (str) -> present String str
+  invalid: (str) -> present String str
+  failure: (str) -> present String str
+  done: ->
+    present 'Completed test.'
+    qc.resetProps() # Chain here if needed
+    @onDone()
+
+# Enhanced noteArg returning its argument
+# so it can be used inline.
+qc.Case::note = (a) -> @noteArg a; a
+# Same as Case::note but also logs the noted args.
+qc.Case::noteVerbose = (a) -> @noteArg a; present @args; a
+
+# Helper to declare a named test property for
+# a function func taking types as arguments.
+# Property is passed the testcase, the arguments
+# and the result of calling func, it must return
+# a boolean indicating success or failure.
+qc.testPure = (func, types, name, property) ->
+  qc.declare name, types, (c, a...) ->
+    c.assert property c, a..., c.note func a...
+
+# Default qc configuration with 100 pass and 1000 invalid tests
+prelude.qcConfig = make qc.Config 100, 1000
+
+# Test all known properties. QuickCheck reports one property per
+# tick, so the result is a promise that settles when the last
+# property has been reported:  waitForIt qc.test()
+qc.test = (msg, func) ->
+  present msg if msg?
+  func() if func?
+  make Promise (resolve) ->
+    qc.runAllProps prelude.qcConfig, make NodeListener 10, resolve
+
+
+# Shortcut to prelude definitions
+#---------------------------------
+
+# See comment at definition of useGlobal
+namespace = global
+if useGlobal
+  prelude.globalize prelude, namespace
+  # Uncomment this to get underscore functions in global
+  # prelude.globalize prelude.underscore, namespace
+else
+  namespace.prelude = prelude
+
+# In the REPL you can show definitions in the global namespace with: TAB.
+prelude.prelude = prelude
+share prelude

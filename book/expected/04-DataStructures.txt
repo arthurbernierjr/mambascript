@@ -1,0 +1,400 @@
+--- Properties ---
+11
+11
+--- No property ---
+Cannot read properties of null (reading 'length')
+--- Object properties ---
+47
+undefined
+{ colour: 'grey', name: 'Spot' }
+--- Property properties ---
+1000
+10
+20
+{ '5': 20 }
+8
+--- The of operator ---
+true
+true
+<ref *1> { content: [Circular *1] }
+--- Showing properties ---
+{ let: 1, us: { go: { deep: [Object] } } }
+{
+  let: 1,
+  us: { go: { deep: { down: 7 } } }
+}
+--- Exercise 10 ---
+false
+--- End of Exercise ---
+--- Mutability ---
+true
+false
+15
+10
+--- Data representation ---
+Processing e-mail #0: Dear nephew, ... (mail number 1)
+Processing e-mail #1: (mail number 2)
+Processing e-mail #2: (mail number 3)
+--- Arrays ---
+Processing e-mail #0: mail one
+Processing e-mail #1: mail two
+Processing e-mail #2: mail three
+--- Exercise 11 ---
+[ 0, 1, 2, 3, 4 ]
+[ 0, 1, 2, 3, 4 ]
+[ 0, 1, 2, 3, 4 ]
+--- End of Exercise ---
+--- forEvery expression ---
+[
+  0,  2,  4, 6,
+  8, 10, 12
+]
+--- Methods on objects ---
+function
+DOH
+Mack the Knife
+Knife
+[ 'Mack', 'the' ]
+--- Emails ---
+Processing e-mail #0 Nephew,
+
+I bough...
+Processing e-mail #1 Dear Nephew,
+
+Ve...
+Processing e-mail #2 [... and so on ....
+Processing e-mail #3 ...
+
+born 02/04/...
+Processing e-mail #4 ...
+
+died 12/12/...
+Processing e-mail #5 ...
+
+born 15/11/...
+Processing e-mail #6 ...
+
+born 10/04/...
+Processing e-mail #7 ...
+
+died 30/05/...
+Processing e-mail #8 ...
+
+born 01/06/...
+Processing e-mail #9 ...
+
+born 20/09/...
+Processing e-mail #10 ...
+
+born 15/01/...
+Processing e-mail #11 Dear nephew,
+
+Yo...
+Processing e-mail #12 ...
+
+born 22/07/...
+Processing e-mail #13 ...
+
+died 13/02/...
+Processing e-mail #14 ...
+
+born 05/02/...
+Processing e-mail #15 ...
+
+born 03/03/...
+--- Split ---
+[ 'Cities', 'of', 'the', 'Interior' ]
+--- Exercise 12 ---
+[ 'a', 'b', 'c', 'd' ]
+--- End of Exercise ---
+--- Splitting strings ---
+true
+true
+true
+--- Exercise 13 ---
+true
+--- End of Exercise ---
+--- String boundaries ---
+
+op
+in
+false
+--- Test of startsWith ---
+Pass: startsWith matches reference (pass=100, invalid=0)
+collected:
+93% : false
+7.000000000000001% : true
+Pass: startsWith matches substrings (pass=100, invalid=0)
+collected:
+100% : true
+fail: startsWith handles nothing/missing
+pass=6, invalid=0
+shrinkedArgs=,
+Failed case:
+,
+Completed test.
+--- Exercise 14 ---
+[ 'Doctor Hobbles the 2nd', 'Noog' ]
+--- End of Exercise ---
+--- Find living cats ---
+{
+  Bugeye: true,
+  'Miss Bushtail': true,
+  'White Fang': true,
+  'Yellow Bess': true,
+  Catharina: true,
+  'Fat Igor': true,
+  'Doctor Hobbles the 2nd': true,
+  Noog: true,
+  'The Moose': true,
+  'Red Lion': true,
+  'Doctor Hobbles the 3rd': true,
+  'Little Iroquois': true,
+  Goblin: true,
+  Reginald: true,
+  'Little Maggie': true,
+  'Long-ear Johnson': true,
+  Asoka: true,
+  'Dark Empress': true,
+  Rabbitface: true
+}
+Good old Spot, may she rest in peace.
+Bugeye
+Miss Bushtail
+White Fang
+Yellow Bess
+Catharina
+Fat Igor
+Doctor Hobbles the 2nd
+Noog
+The Moose
+Red Lion
+Doctor Hobbles the 3rd
+Little Iroquois
+Goblin
+Reginald
+Little Maggie
+Long-ear Johnson
+Asoka
+Dark Empress
+Rabbitface
+--- Set functions ---
+{
+  Bugeye: true,
+  'Miss Bushtail': true,
+  'White Fang': true,
+  'Yellow Bess': true,
+  Catharina: true,
+  'Fat Igor': true,
+  'Doctor Hobbles the 2nd': true,
+  Noog: true,
+  'The Moose': true,
+  'Red Lion': true,
+  'Doctor Hobbles the 3rd': true,
+  'Little Iroquois': true,
+  Goblin: true,
+  Reginald: true,
+  'Little Maggie': true,
+  'Long-ear Johnson': true,
+  Asoka: true,
+  'Dark Empress': true,
+  Rabbitface: true
+}
+--- Cat functions ---
+There are 19 cats.
+--- Dates ---
+{ year: 1980, month: 2, day: 1 }
+1980-02-01T00:00:00.000Z
+2011-07-14T10:20:30.000Z
+1980-02-01T00:00:00.000Z
+2007-03-30T08:20:30.000Z
+--- Date getters ---
+Year: 2011 month: 6 day: 14
+Hour: 10 minutes: 20 seconds: 30
+Day of week: 4
+1310638830000
+--- Comparing dates ---
+true
+true
+false
+true
+--- Timezones ---
+0
+--- Exercise 15 ---
+2006-04-27T00:00:00.000Z
+--- End of Exercise ---
+--- Record functions ---
+--- Extract function ---
+Spot
+--- Exercise 16 ---
+bah
+--- End of Exercise ---
+--- Shorter extract function ---
+Spot
+--- Improved cat-algorithm ---
+{
+  Spot: {
+    name: 'Spot',
+    birth: 1997-03-05T00:00:00.000Z,
+    mother: 'unknown',
+    death: 2007-02-13T00:00:00.000Z
+  },
+  Clementine: {
+    name: 'Clementine',
+    birth: 1999-02-15T00:00:00.000Z,
+    mother: 'Spot',
+    death: 2002-12-12T00:00:00.000Z
+  },
+  Fireball: {
+    name: 'Fireball',
+    birth: 1999-02-15T00:00:00.000Z,
+    mother: 'Spot',
+    death: 2007-02-21T00:00:00.000Z
+  },
+  'Yellow Emperor': {
+    name: 'Yellow Emperor',
+    birth: 2000-09-21T00:00:00.000Z,
+    mother: 'Spot',
+    death: 2004-05-30T00:00:00.000Z
+  },
+  'Black Leclère': {
+    name: 'Black Leclère',
+    birth: 2000-09-21T00:00:00.000Z,
+    mother: 'Spot',
+    death: 2006-04-27T00:00:00.000Z
+  },
+  Bugeye: {
+    name: 'Bugeye',
+    birth: 2001-04-02T00:00:00.000Z,
+    mother: 'Clementine'
+  },
+  Wolverine: {
+    name: 'Wolverine',
+    birth: 2001-04-02T00:00:00.000Z,
+    mother: 'Clementine',
+    death: 2002-12-15T00:00:00.000Z
+  },
+  'Miss Bushtail': {
+    name: 'Miss Bushtail',
+    birth: 2001-04-02T00:00:00.000Z,
+    mother: 'Clementine'
+  },
+  'White Fang': {
+    name: 'White Fang',
+    birth: 2003-11-15T00:00:00.000Z,
+    mother: 'Spot'
+  },
+  'Yellow Bess': {
+    name: 'Yellow Bess',
+    birth: 2003-04-10T00:00:00.000Z,
+    mother: 'Miss Bushtail'
+  },
+  Catharina: {
+    name: 'Catharina',
+    birth: 2004-06-01T00:00:00.000Z,
+    mother: 'Miss Bushtail'
+  },
+  'Fat Igor': {
+    name: 'Fat Igor',
+    birth: 2004-06-01T00:00:00.000Z,
+    mother: 'Miss Bushtail'
+  },
+  'Doctor Hobbles the 2nd': {
+    name: 'Doctor Hobbles the 2nd',
+    birth: 2004-09-20T00:00:00.000Z,
+    mother: 'Yellow Bess'
+  },
+  Noog: {
+    name: 'Noog',
+    birth: 2004-09-20T00:00:00.000Z,
+    mother: 'Yellow Bess'
+  },
+  'The Moose': {
+    name: 'The Moose',
+    birth: 2005-01-15T00:00:00.000Z,
+    mother: 'Yellow Bess'
+  },
+  Liger: {
+    name: 'Liger',
+    birth: 2005-01-15T00:00:00.000Z,
+    mother: 'Yellow Bess',
+    death: 2005-01-17T00:00:00.000Z
+  },
+  'Red Lion': {
+    name: 'Red Lion',
+    birth: 2006-04-05T00:00:00.000Z,
+    mother: 'Lady Penelope'
+  },
+  'Doctor Hobbles the 3rd': {
+    name: 'Doctor Hobbles the 3rd',
+    birth: 2006-04-05T00:00:00.000Z,
+    mother: 'Lady Penelope'
+  },
+  'Little Iroquois': {
+    name: 'Little Iroquois',
+    birth: 2006-04-05T00:00:00.000Z,
+    mother: 'Lady Penelope'
+  },
+  Goblin: { name: 'Goblin', birth: 2006-07-22T00:00:00.000Z, mother: 'Noog' },
+  Reginald: { name: 'Reginald', birth: 2006-07-22T00:00:00.000Z, mother: 'Noog' },
+  'Little Maggie': {
+    name: 'Little Maggie',
+    birth: 2006-07-22T00:00:00.000Z,
+    mother: 'Noog'
+  },
+  'Long-ear Johnson': {
+    name: 'Long-ear Johnson',
+    birth: 2007-02-05T00:00:00.000Z,
+    mother: 'Noog'
+  },
+  Asoka: {
+    name: 'Asoka',
+    birth: 2007-03-03T00:00:00.000Z,
+    mother: 'Catharina'
+  },
+  'Dark Empress': {
+    name: 'Dark Empress',
+    birth: 2007-03-03T00:00:00.000Z,
+    mother: 'Catharina'
+  },
+  Rabbitface: {
+    name: 'Rabbitface',
+    birth: 2007-03-03T00:00:00.000Z,
+    mother: 'Catharina'
+  }
+}
+--- Information functions ---
+Fat Igor, born 1/6/2004 from mother Miss Bushtail.
+--- Exercise 17 ---
+01/01/2000
+--- End of Exercise ---
+--- Exercise 18 ---
+Bugeye
+undefined
+--- End of Exercise ---
+--- Variable arguments ---
+You gave me 3 arguments.
+--- Print variable arguments ---
+From here to
+Infinity
+--- Optional arguments ---
+7
+10
+--- Exercise 19 ---
+[ 0, 1, 2, 3, 4 ]
+[ 2, 3, 4 ]
+--- End of Exercise ---
+--- Exercise 20 ---
+55
+55
+--- End of Exercise ---
+--- Hidden properties ---
+--- Hidden array properties ---
+0
+1
+2
+--- Show hidden properties ---
+[ 'E', 'PI', 'max', 'random' ]
+[ 'Huey', 'Dewey', 'Loui', [length]: 3 ]
+--- Watched properties ---
+[ 'Heaven', 'Earth' ]

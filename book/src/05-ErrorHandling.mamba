@@ -1,0 +1,128 @@
+# Error Handling
+# ==============
+# Returning special values, attempt/onFail/regardless, and panic.
+grab {prompt} from './prelude/prelude'
+
+# Error checking
+present '--- Error checking ---'
+between = (string, start, end) ->
+  startAt = string.indexOf start
+  if startAt is -1 then return
+  startAt += start.length
+  endAt = string.indexOf end, startAt
+  if endAt is -1 then return
+  string[startAt...endAt]
+
+present between 'bu ] boo [ bah ] gzz', '[ ', ' ]'
+present between 'bu [ boo bah gzz', '[ ', ' ]'
+
+answer = waitForIt prompt "Tell me something", "(nothing)"
+parenthesized = between answer, "(", ")"
+if parenthesized?
+  present "You parenthesized '#{parenthesized}'."
+
+# Mixed return value
+present '--- Mixed return value ---'
+lastElement = (array) ->
+  if array.length > 0
+    array[array.length - 1]
+  otherwise
+    missing
+present lastElement [1, 2, missing]
+
+# attempt/onFail sample
+present '--- attempt/onFail sample ---'
+# differs from JavaScript: `panic` with a piece of text throws an Error
+# that carries the text as its message, not the bare string.
+lastElement = (array) ->
+  if array.length > 0
+    array[array.length - 1]
+  otherwise
+    panic 'Can not take the last element of an empty array.'
+
+lastElementPlusTen = (array) ->
+  lastElement(array) + 10
+
+attempt
+  present lastElementPlusTen []
+onFail error
+  present 'Something went wrong: ' + error.message
+
+# Keyword regardless
+present '--- Keyword regardless ---'
+currentThing = nothing
+
+processThing = (thing) ->
+  if currentThing isnt nothing
+    panic 'Oh no! We are already processing a thing!'
+
+  currentThing = thing
+  # do complicated processing...
+  currentThing = nothing
+
+processThing = (thing) ->
+  if currentThing isnt nothing
+    panic 'Oh no! We are already processing a thing!'
+
+  currentThing = thing
+  attempt
+    # do complicated processing...
+    present "Processing #{thing}"
+  regardless
+    currentThing = nothing
+
+processThing 'the thing'
+present currentThing
+
+# System errors
+present '--- System errors ---'
+attempt
+  present Sasquatch
+onFail error
+  present 'Caught: ' + error.message
+
+# Throwing an error
+present '--- Throwing an error ---'
+attempt
+  panic make Error 'Fire!'
+onFail error
+  present String error
+
+# Seven Truths
+present '--- Seven Truths ---'
+FoundSeven = {}
+hasSevenTruths = (object) ->
+  counted = 0
+  count = (object) ->
+    forEvery name of object
+      if object[name] is yes
+        if (++counted) is 7
+          panic FoundSeven
+      if typeof object[name] is 'object'
+        count object[name]
+    return
+  attempt
+    count object
+    return no
+  onFail exception
+    if exception isnt FoundSeven
+      panic exception
+    return yes
+
+testdata =
+  a: yes
+  b: yes
+  c: no
+  d:
+    a: yes
+    b: no
+    c: yes
+    d:
+      a: yes
+      b:
+        a: yes
+    e:
+      a: no
+      b: yes
+      c: yes
+present hasSevenTruths testdata

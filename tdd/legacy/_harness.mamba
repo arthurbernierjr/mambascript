@@ -7,7 +7,7 @@ util   = require 'util'
 path   = require 'path'
 fs     = require 'fs'
 
-libDir = path.join __dirname, '..', '..', 'lib'
+libDir = if process.env.MAMBA_LIB then path.resolve(__dirname, '..', '..', process.env.MAMBA_LIB) else path.join __dirname, '..', '..', 'lib'
 MambaScript = require path.join(libDir, 'module')
 
 global.fs = fs

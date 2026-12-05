@@ -250,7 +250,7 @@ var CS = require("./nodes"),
 
   isValidRegExpFlags = function(flags) {
     if(!flags) return true;
-    if(flags.length > 4) return false;
+    if(flags.length > 8) return false;
     flags.sort();
     var flag = null;
     for(var i = 0, l = flags.length; i < l; ++i)
@@ -1219,7 +1219,7 @@ regexp
     ( [ \r\n]+ { return [rp(new CS.String('').g())]; }
     / s:[^\\/#[ \r\n]+ { return [rp(new CS.String(s.join('')).g())]; }
     / hereregexpData
-    )+ "///" flags:[gimy]* {
+    )+ "///" flags:[dgimsuvy]* {
       if(!isValidRegExpFlags(flags))
         throw new SyntaxError(['regular expression flags'], 'regular expression flags', offset(), line(), column());
       if(!flags) flags = [];
@@ -1227,7 +1227,7 @@ regexp
       if(interp instanceof CS.String) return p(new CS.RegExp(interp.data, flags));
       return rp(new CS.HeregExp(interp, flags));
     }
-  / "/" d:(regexpData / d:[^/\\[\n]+ { return d.join(''); })* "/" flags:[gimy]* {
+  / "/" d:(regexpData / d:[^/\\[\n]+ { return d.join(''); })* "/" flags:[dgimsuvy]* {
       if(!isValidRegExpFlags(flags))
         throw new SyntaxError(['regular expression flags'], 'regular expression flags', offset(), line(), column());
       return rp(new CS.RegExp(d.join(''), flags));

@@ -33,6 +33,27 @@
   `scripts/perf-gate.js` enforces the speed-up in CI; a nightly workflow fuzzes.
 - Known deviations are listed in `tdd/parser/parity-exceptions.txt`;
   pre-existing compiler bugs found along the way are in `todos.md`.
+- **Spreads accept any iterable** (2026-12-05): `[m.values()...]`, `Math.max set...` and `f iterator...`
+  lower to `Array.from(x)` instead of `[].slice.call(x)`, which returned `[]` for a Map's or Set's
+  views and for generators (array-likes such as `arguments` and strings still work). A written `by 1`
+  pins a range loop upwards (`forEvery i in [2..n] by 1` runs zero times when `n < 2`), while a loop
+  without `by` keeps following its bounds at run time.
+- **Fixes from the course and YDKJS corpus ports** (2026-12-05): a function whose inline body is an
+  object or array with a spread (`(o) -> {o..., k: 1}`) crashed the compiler (the body was taken for
+  a parameter pattern); the last expression of a `regardless` block was returned, overriding the
+  `attempt` body's value (JavaScript `finally` semantics: `regardless` only runs); regex literals and
+  heregexes accept the `s`, `u`, `d` and `v` flags; the fast parser accepts a spread of an object
+  written in place (`{{a: 1}..., b: 2}`, `{(f x)..., c: 3}`) as the PEG already did, and spreads a
+  value word (`{nothing..., a: 1}`) as the value, not as a bare name; `arguments` inside a collected
+  loop (`(arg * 2 for arg in arguments)`) means the enclosing function's arguments, not the
+  collecting helper's (the Smooth MambaScript book's `print` helper).
+- **REPL** (2026-12-05): Ctrl-V multiline mode works again (it threw `initialPrompt is not defined`;
+  the prompt text is read with `getPrompt()` as today's Node exposes it) and `.history` is a real REPL
+  command (it was registered under a key Node no longer reads). The legacy REPL tests only passed
+  because a `return` inside their `finally` swallowed the failures; they now test the REPL as it is.
+- **Cleaner output** (2026-12-05): a `struct` definition leaves no `0;` behind (it used to survive
+  in programs with a top-level `grab` or `waitForIt`); a `when not x` loop filter compiles to
+  `if (x) continue` instead of `if (!!x) continue`.
 - **Range loops count in the right direction** (2026-12-05): `forEvery i in [10..0]` and
   `for i in [a..b]` with `a > b` used to run zero times, `by -1` over a range or a list looped
   forever, and a `by step()` expression was re-evaluated every iteration. A range is now counted

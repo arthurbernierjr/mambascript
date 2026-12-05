@@ -1,0 +1,758 @@
+# Topics after "You Don't Know JS" by Kyle Simpson (https://github.com/getify/You-Dont-Know-JS), used under its CC BY-NC-ND 4.0 licence as a topic list only; all code and text here are original.
+# Books: this & Object Prototypes (1st edition) and Objects & Classes (2nd edition). Chapters of the second
+# edition that cover the same ground are linked next to the first-edition chapter they extend.
+# MambaScript output is sloppy-mode JavaScript, so the default `this` is the global object; every place where
+# that or another difference shows is marked "differs from JavaScript".
+
+describe 'ydkjs: this & Object Prototypes', ->
+
+  # Chapter 1: this Or That? — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/this%20%26%20object%20prototypes/ch1.md
+  # (2nd edition: Objects & Classes ch4 "This Works" — https://github.com/getify/You-Dont-Know-JS/blob/2nd-ed/objects-classes/ch4.md)
+  describe 'ch1 this or that', ->
+    it 'this is not the function itself: a bare call writes the counter onto the global object', ->
+      # differs from JavaScript in strict mode, where `this` would be undefined and the write would throw
+      tally = -> @calls = (@calls or 0) + 1
+      tally()
+      tally()
+      expect(tally.calls).toBe missing
+      expect(globalThis.calls).toBe 2
+      thanos globalThis.calls
+      return
+
+    it 'to count on the function itself, bind the call to the function object or use a closure', ->
+      tally = -> @calls = (@calls or 0) + 1
+      tally.call tally
+      tally.call tally
+      expect(tally.calls).toBe 2
+      count = 0
+      counted = -> count += 1
+      counted(); counted(); counted()
+      expect(count).toBe 3
+
+    it 'this is not the lexical scope: a method cannot reach its caller\'s variables through @', ->
+      show = -> @secret
+      caller = ->
+        secret = 'local to caller'
+        show()
+      expect(caller()).toBe missing
+
+    it 'this is bound per call: one function reports different owners depending on how it is called', ->
+      whoAmI = -> @name
+      alice = {name: 'alice', whoAmI}
+      bob = {name: 'bob', whoAmI}
+      expect([alice.whoAmI(), bob.whoAmI()]).toEqual ['alice', 'bob']
+      expect(alice.whoAmI).toBe bob.whoAmI
+
+    it 'this exists so that one function body serves many objects without passing the object around', ->
+      describeSelf = -> "#{@kind} with #{@legs} legs"
+      withContext = (animal) -> "#{animal.kind} with #{animal.legs} legs"
+      cat = {kind: 'cat', legs: 4, describeSelf}
+      expect(cat.describeSelf()).toBe 'cat with 4 legs'
+      expect(withContext cat).toBe 'cat with 4 legs'
+
+    it '@ is shorthand for this, in reads, writes and calls', ->
+      counter =
+        n: 0
+        bump: ->
+          @n += 1
+          @report()
+        report: -> "n is #{@n}"
+      expect(counter.bump()).toBe 'n is 1'
+      expect(counter.bump()).toBe 'n is 2'
+    return
+
+  # Chapter 2: this All Makes Sense Now! — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/this%20%26%20object%20prototypes/ch2.md
+  describe 'ch2 the four binding rules', ->
+    it 'default binding: a plain call binds this to the global object (sloppy mode)', ->
+      # differs from JavaScript under 'use strict', where a plain call has this undefined; MambaScript emits no 'use strict'
+      plain = -> this
+      expect(plain()).toBe globalThis
+      strictPlain = `(function () { 'use strict'; return this })`
+      expect(strictPlain()).toBe missing
+
+    it 'implicit binding: the object before the dot at the call site becomes this, and only the last one counts', ->
+      read = -> @label
+      inner = {label: 'inner', read}
+      outer = {label: 'outer', inner}
+      expect(outer.inner.read()).toBe 'inner'
+
+    it 'implicitly lost: a detached method falls back to the default binding', ->
+      widget = {label: 'widget', read: -> @label}
+      detached = widget.read
+      expect(detached()).toBe missing
+      # the same loss happens when the method is handed to a callback-taking API
+      run = (fn) -> fn()
+      expect(run widget.read).toBe missing
+      expect(run -> widget.read()).toBe 'widget'
+
+    it 'the => fix: a bound function keeps the this of the place where it was written', ->
+      blueprint Button
+        constructor: (@label) ->
+        plain: -> @label
+        bound: => @label
+      b = make Button 'ok'
+      plainDetached = b.plain
+      boundDetached = b.bound
+      expect(plainDetached()).toBe missing
+      expect(boundDetached()).toBe 'ok'
+      expect([1].map b.bound).toEqual ['ok']
+
+    it 'explicit binding: call and apply name the this; apply spreads an array of arguments', ->
+      sum = (a, b) -> @base + a + b
+      ctx = {base: 100}
+      expect(sum.call ctx, 1, 2).toBe 103
+      expect(sum.apply ctx, [3, 4]).toBe 107
+      expect(sum.call ctx, [1, 2]...).toBe 103
+
+    it 'hard binding: bind returns a new function whose this cannot be changed by the call site', ->
+      read = -> @label
+      hard = read.bind {label: 'hard'}
+      other = {label: 'other', hard}
+      expect(hard()).toBe 'hard'
+      expect(other.hard()).toBe 'hard'
+      expect(hard.call {label: 'ignored'}).toBe 'hard'
+      expect(hard.name).toBe 'bound read'
+
+    it 'a hand-made bind is a closure that forwards to apply', ->
+      myBind = (fn, ctx) -> (args...) -> fn.apply ctx, args
+      read = (suffix) -> @label + suffix
+      bound = myBind read, {label: 'closure'}
+      expect(bound '!').toBe 'closure!'
+
+    it 'API call-site contexts: forEach and friends accept a this argument', ->
+      out = []
+      prefixer = {prefix: '> '}
+      ['a', 'b'].forEach ((item) -> out.push @prefix + item), prefixer
+      expect(out).toEqual ['> a', '> b']
+      doubled = [1, 2].map ((n) -> n * @factor), {factor: 10}
+      expect(doubled).toEqual [10, 20]
+
+    it 'make binding: a constructor call creates a fresh object and binds this to it', ->
+      Point = (x, y) ->
+        @x = x
+        @y = y
+        return
+      p = make Point 1, 2
+      expect([p.x, p.y]).toEqual [1, 2]
+      expect(p areYouA Point).toBe yes
+      # a constructor that returns an object hands that object back instead
+      Replacer = ->
+        @ignored = yes
+        {replaced: yes}
+      expect(make Replacer).toEqual {replaced: yes}
+
+    it 'precedence: explicit beats implicit, and make beats a hard binding', ->
+      read = -> @label
+      a = {label: 'a', read}
+      b = {label: 'b', read}
+      expect(a.read.call b).toBe 'b'
+      Tagged = (@tag) -> return
+      boundTagged = Tagged.bind {tag: 'bound target'}
+      inst = make boundTagged 'from make'
+      expect(inst.tag).toBe 'from make'
+      expect(inst areYouA Tagged).toBe yes
+
+    it 'binding exceptions: null or undefined as this falls back to the default; an empty object is the safe stand-in', ->
+      whoIs = -> this
+      expect(whoIs.call nothing).toBe globalThis
+      expect(whoIs.call missing).toBe globalThis
+      empty = Object.create nothing
+      spread = (a, b) -> [a, b]
+      expect(spread.apply empty, [1, 2]).toEqual [1, 2]
+      expect(whoIs.apply empty).toBe empty
+
+    it 'indirect references: the value of an assignment expression is the bare function, so default binding applies', ->
+      read = -> @label
+      a = {label: 'a', read}
+      b = {label: 'b'}
+      viaAssignment = (b.read = a.read)()
+      expect(viaAssignment).toBe missing
+      expect(b.read()).toBe 'b'
+
+    it 'lexical this: => uses the this of its enclosing function, and call or bind cannot change it', ->
+      holder =
+        label: 'holder'
+        later: -> (=> @label)
+      fn = holder.later()
+      expect(fn()).toBe 'holder'
+      expect(fn.call {label: 'other'}).toBe 'holder'
+      expect(fn.bind({label: 'other'})()).toBe 'holder'
+
+    it 'the self = this idiom predates => and still works', ->
+      gadget =
+        label: 'gadget'
+        describe: ->
+          self = this
+          plain = -> self.label
+          plain()
+      expect(gadget.describe()).toBe 'gadget'
+    return
+
+  # Chapter 3: Objects — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/this%20%26%20object%20prototypes/ch3.md
+  # (2nd edition: Objects & Classes ch1 "Object Foundations" and ch2 "How Objects Work" —
+  #  https://github.com/getify/You-Dont-Know-JS/blob/2nd-ed/objects-classes/ch1.md, .../ch2.md)
+  describe 'ch3 objects', ->
+    it 'literal and constructed forms build the same kind of object', ->
+      literal = {a: 1}
+      constructed = make Object
+      constructed.a = 1
+      expect(constructed).toEqual literal
+      expect(Object.getPrototypeOf literal).toBe Object.prototype
+
+    it 'property names are strings or symbols: numbers are stringified, and a variable is a key only in brackets', ->
+      key = 'dynamic'
+      o = {[key]: 1, 7: 'seven', plain: 2}
+      expect(o.dynamic).toBe 1
+      expect(o['7']).toBe 'seven'
+      expect(o[7]).toBe 'seven'
+      expect(Object.keys o).toEqual ['7', 'dynamic', 'plain']
+      sym = Symbol 'hidden'
+      o[sym] = 'symbol value'
+      expect(o[sym]).toBe 'symbol value'
+      expect(Object.keys o).not.toContain sym
+
+    it 'enumeration order: integer-like keys first in numeric order, then the others in insertion order', ->
+      o = {b: 1, 10: 'ten', a: 2, 2: 'two'}
+      expect(Object.keys o).toEqual ['2', '10', 'b', 'a']
+
+    it 'arrays are objects: a named property does not count toward length, a numeric string does', ->
+      list = ['a', 'b']
+      list.note = 'extra'
+      expect(list.length).toBe 2
+      expect(list.note).toBe 'extra'
+      list['2'] = 'c'
+      expect(list.length).toBe 3
+
+    it 'duplicating: spread and Object.assign copy one level; JSON round-trips drop functions; structuredClone goes deep', ->
+      original = {n: 1, nested: {deep: yes}, fn: -> 1}
+      shallow = {original...}
+      expect(shallow).not.toBe original
+      expect(shallow.nested).toBe original.nested
+      assigned = Object.assign {}, original
+      expect(assigned.fn).toBe original.fn
+      viaJson = JSON.parse JSON.stringify original
+      expect(viaJson).toEqual {n: 1, nested: {deep: yes}}
+      deep = structuredClone {n: 1, nested: {deep: yes}}
+      expect(deep.nested).not.toBe original.nested
+      expect(deep.nested).toEqual {deep: yes}
+
+    it 'property descriptors: writable, enumerable and configurable default to true for literal members', ->
+      o = {a: 1}
+      expect(Object.getOwnPropertyDescriptor o, 'a').toEqual {value: 1, writable: yes, enumerable: yes, configurable: yes}
+      Object.defineProperty o, 'b', {value: 2}
+      expect(Object.getOwnPropertyDescriptor o, 'b').toEqual {value: 2, writable: no, enumerable: no, configurable: no}
+
+    it 'writable: false makes assignment fail silently in sloppy mode and throw in strict mode', ->
+      # differs from JavaScript modules and classes (strict): there the failed write throws a TypeError
+      o = {}
+      Object.defineProperty o, 'fixed', {value: 'set once', writable: no, configurable: yes, enumerable: yes}
+      o.fixed = 'changed'
+      expect(o.fixed).toBe 'set once'
+      strictWrite = `(function (target) { 'use strict'; target.fixed = 'changed' })`
+      expect(-> strictWrite o).toThrow TypeError
+
+    it 'configurable: false blocks delete and later redefinition, though writable may still go from true to false', ->
+      o = {}
+      Object.defineProperty o, 'locked', {value: 1, writable: yes, configurable: no, enumerable: yes}
+      thanos o.locked
+      expect(o.locked).toBe 1
+      o.locked = 2
+      expect(o.locked).toBe 2
+      expect(-> Object.defineProperty o, 'locked', {enumerable: no}).toThrow TypeError
+      Object.defineProperty o, 'locked', {writable: no}
+      o.locked = 3
+      expect(o.locked).toBe 2
+
+    it 'enumerable: false hides a property from keys, for … of and JSON, but not from direct access', ->
+      o = {shown: 1}
+      Object.defineProperty o, 'hidden', {value: 2, enumerable: no}
+      expect(Object.keys o).toEqual ['shown']
+      expect((k for k of o)).toEqual ['shown']
+      expect(JSON.stringify o).toBe '{"shown":1}'
+      expect(o.hidden).toBe 2
+      expect(o.propertyIsEnumerable 'hidden').toBe no
+      expect(Object.getOwnPropertyNames o).toEqual ['shown', 'hidden']
+
+    it 'immutability levels: constant property, preventExtensions, seal, freeze (all shallow)', ->
+      constantHolder = {}
+      Object.defineProperty constantHolder, 'PI', {value: 3.14, writable: no, configurable: no}
+      constantHolder.PI = 3
+      expect(constantHolder.PI).toBe 3.14
+      noNew = Object.preventExtensions {a: 1}
+      noNew.b = 2
+      noNew.a = 10
+      expect(noNew).toEqual {a: 10}
+      sealed = Object.seal {a: 1}
+      thanos sealed.a
+      sealed.a = 5
+      expect(sealed).toEqual {a: 5}
+      expect(Object.isSealed sealed).toBe yes
+      frozen = Object.freeze {a: 1, inner: {b: 2}}
+      frozen.a = 9
+      frozen.inner.b = 20
+      expect(frozen.a).toBe 1
+      expect(frozen.inner.b).toBe 20
+      expect(Object.isFrozen frozen).toBe yes
+
+    it '[[Get]]: a missing property reads as undefined, unlike an undeclared variable which throws', ->
+      o = {present: 1}
+      expect(o.absent).toBe missing
+      expect(-> o.absent.deeper).toThrow TypeError
+      expect(o.absent?.deeper).toBe missing
+      expect(-> absentVariableName).toThrow ReferenceError
+
+    it 'getters and setters are defined with Object.defineProperty, because MambaScript has no get/set syntax', ->
+      # differs from JavaScript: `get full() {}` in a literal or class is not MambaScript; use a descriptor (or a method)
+      person = {first: 'Ada', last: 'Lovelace'}
+      Object.defineProperty person, 'full',
+        enumerable: yes
+        get: -> "#{@first} #{@last}"
+        set: (value) -> [@first, @last] = value.split ' '
+      expect(person.full).toBe 'Ada Lovelace'
+      person.full = 'Grace Hopper'
+      expect(person.first).toBe 'Grace'
+      expect(person.last).toBe 'Hopper'
+      # a getter with no setter ignores assignment in sloppy mode
+      Object.defineProperty person, 'initials', {get: -> @first[0] + @last[0]}
+      person.initials = 'XX'
+      expect(person.initials).toBe 'GH'
+
+    it 'existence: of / has look up the whole chain, hasOwnProperty and Object.hasOwn only the object itself', ->
+      # differs from JavaScript: `'k' in o` is spelled `'k' of o` or `o has 'k'`; MambaScript's `x in list` is array membership
+      o = Object.create {inherited: yes}
+      o.own = yes
+      expect('inherited' of o).toBe yes
+      expect(o has 'inherited').toBe yes
+      expect(o.hasOwnProperty 'inherited').toBe no
+      expect(Object.hasOwn o, 'own').toBe yes
+      expect('toString' of o).toBe yes
+      expect(2 in [1, 2, 3]).toBe yes
+      expect(1 of [1]).toBe no
+      expect(0 of [1]).toBe yes
+
+    it 'iteration: forEvery k, v of walks keys, forEvery x in walks array values, forEvery x from drives an iterator', ->
+      o = {a: 1, b: 2}
+      pairs = ("#{k}=#{v}" for k, v of o)
+      expect(pairs).toEqual ['a=1', 'b=2']
+      expect(Object.entries o).toEqual [['a', 1], ['b', 2]]
+      values = []
+      forEvery x in [10, 20]
+        values.push x
+      expect(values).toEqual [10, 20]
+      indexed = ([i, x] for x, i in ['p', 'q'])
+      expect(indexed).toEqual [[0, 'p'], [1, 'q']]
+      fromIterator = (ch for ch from 'hey')
+      expect(fromIterator).toEqual ['h', 'e', 'y']
+
+    it 'a custom iterable: an object with Symbol.iterator is consumed by forEvery x from and by spread', ->
+      # a computed key needs the braced form of the object literal
+      countdown = {
+        from: 3
+        [Symbol.iterator]: ->
+          n = @from
+          next: ->
+            if n > 0 then {value: n--, done: no} otherwise {value: missing, done: yes}
+      }
+      seen = []
+      forEvery x from countdown
+        seen.push x
+      expect(seen).toEqual [3, 2, 1]
+      expect(Array.from countdown).toEqual [3, 2, 1]
+      # `[x...]` compiles to Array.from(x), so a custom iterable spreads like it does in JavaScript
+      expect([countdown...]).toEqual [3, 2, 1]
+      expect([[3, 2, 1]...]).toEqual [3, 2, 1]
+    return
+
+  # Chapter 4: Mixing (Up) "Class" Objects — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/this%20%26%20object%20prototypes/ch4.md
+  # (2nd edition: Objects & Classes ch3 "Classy Objects" — https://github.com/getify/You-Dont-Know-JS/blob/2nd-ed/objects-classes/ch3.md)
+  describe 'ch4 classes and mixins', ->
+    it 'a blueprint is a constructor function plus a prototype object', ->
+      blueprint Vehicle
+        constructor: (@wheels) ->
+        describe: -> "#{@wheels} wheels"
+      expect(typeof Vehicle).toBe 'function'
+      expect(typeof Vehicle.prototype.describe).toBe 'function'
+      car = make Vehicle 4
+      expect(car.describe()).toBe '4 wheels'
+      expect(Object.hasOwn car, 'describe').toBe no
+      expect(Object.getPrototypeOf car).toBe Vehicle.prototype
+
+    it 'instances share one copy of each method; a bound method (=>) is copied onto each instance', ->
+      blueprint Clicker
+        constructor: (@id) ->
+        shared: -> @id
+        own: => @id
+      a = make Clicker 1
+      b = make Clicker 2
+      expect(a.shared).toBe b.shared
+      expect(a.own).not.toBe b.own
+      expect(Object.hasOwn a, 'own').toBe yes
+      expect(Object.hasOwn a, 'shared').toBe no
+
+    it 'inheritsFrom and super: a child constructor calls the parent, and an overriding method extends it', ->
+      blueprint Animal
+        constructor: (@name) ->
+        speak: -> "#{@name} makes a sound"
+      blueprint Dog inheritsFrom Animal
+        constructor: (name, @trick) ->
+          super name
+        speak: -> super() + ' (woof)'
+      rex = make Dog 'Rex', 'sit'
+      expect(rex.speak()).toBe 'Rex makes a sound (woof)'
+      expect(rex.trick).toBe 'sit'
+      expect(rex areYouA Animal).toBe yes
+      expect(Object.getPrototypeOf Dog.prototype).toBe Animal.prototype
+
+    it 'relative polymorphism without super: calling the parent method explicitly through its prototype', ->
+      blueprint Base
+        greet: -> 'base'
+      blueprint Child inheritsFrom Base
+        greet: -> Base::greet.call(this) + '+child'
+      expect((make Child).greet()).toBe 'base+child'
+
+    it 'statics live on the constructor with @, and are inherited by child blueprints', ->
+      blueprint Shape
+        @registry = []
+        @register: (s) -> @registry.push s; s
+        constructor: -> Shape.register this
+      blueprint Circle inheritsFrom Shape
+      make Circle
+      make Shape
+      expect(Shape.registry.length).toBe 2
+      expect(typeof Circle.register).toBe 'function'
+      expect((make Circle).registry).toBe missing
+
+    it 'class fields: @x = v in the blueprint body is static; per-instance state goes in the constructor', ->
+      # differs from JavaScript: `count = 0` as a class field is not MambaScript; `@count = 0` in the body sets a static
+      blueprint Tally
+        @created = 0
+        constructor: ->
+          @count = 0
+          Tally.created += 1
+      t = make Tally
+      make Tally
+      expect(Tally.created).toBe 2
+      expect(t.count).toBe 0
+      expect(t.created).toBe missing
+
+    it 'there are no private fields: the convention is an underscore, the guarantee is a closure', ->
+      # differs from JavaScript: `#secret` is not MambaScript syntax
+      blueprint Wallet
+        constructor: (amount) ->
+          @_balance = amount
+          @balance = -> amount
+          @spend = (n) -> amount -= n
+      w = make Wallet 10
+      w.spend 3
+      expect(w.balance()).toBe 7
+      expect(w._balance).toBe 10
+      expect(Object.keys(w)).toEqual ['_balance', 'balance', 'spend']
+
+    it 'getters on a blueprint go through Object.defineProperty on the prototype', ->
+      blueprint Temperature
+        constructor: (@celsius) ->
+      Object.defineProperty Temperature.prototype, 'fahrenheit',
+        get: -> @celsius * 9 / 5 + 32
+        set: (f) -> @celsius = (f - 32) * 5 / 9
+      t = make Temperature 100
+      expect(t.fahrenheit).toBe 212
+      t.fahrenheit = 32
+      expect(t.celsius).toBe 0
+
+    it 'explicit mixin: Object.assign copies method references, so the two objects share the same functions', ->
+      Serializable =
+        serialize: -> JSON.stringify @data
+      Comparable =
+        equals: (other) -> @serialize() is other.serialize()
+      blueprint Record
+        constructor: (@data) ->
+      Object.assign Record.prototype, Serializable, Comparable
+      a = make Record {x: 1}
+      b = make Record {x: 1}
+      expect(a.serialize()).toBe '{"x":1}'
+      expect(a.equals b).toBe yes
+      expect(Record::serialize).toBe Serializable.serialize
+
+    it 'a mixin copy is shallow: shared nested objects are shared, not duplicated', ->
+      defaults = {settings: {theme: 'dark'}}
+      mixed = Object.assign {}, defaults
+      mixed.settings.theme = 'light'
+      expect(defaults.settings.theme).toBe 'light'
+
+    it 'implicit mixin: borrowing a method with call, without copying it', ->
+      Greeter =
+        greet: -> "hello from #{@name}"
+      visitor = {name: 'visitor'}
+      expect(Greeter.greet.call visitor).toBe 'hello from visitor'
+      expect(visitor.greet).toBe missing
+
+    it 'the blueprint body runs as code: methods can be generated in a loop', ->
+      blueprint Colours
+        forEvery name in ['red', 'green']
+          @::[name] = do (name) -> -> "<#{name}>"
+      c = make Colours
+      expect([c.red(), c.green()]).toEqual ['<red>', '<green>']
+
+    it 'class is an alias of blueprint and extends of inheritsFrom', ->
+      class A
+        v: -> 'a'
+      class B extends A
+        w: -> @v() + 'b'
+      expect((new B).w()).toBe 'ab'
+    return
+
+  # Chapter 5: Prototypes — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/this%20%26%20object%20prototypes/ch5.md
+  describe 'ch5 prototypes', ->
+    it 'Object.create links an object to another; lookups that miss walk up the chain', ->
+      base = {greeting: 'hi', hello: -> "#{@greeting} from #{@name}"}
+      derived = Object.create base
+      derived.name = 'derived'
+      expect(derived.greeting).toBe 'hi'
+      expect(derived.hello()).toBe 'hi from derived'
+      expect(Object.getPrototypeOf derived).toBe base
+      expect(derived.__proto__).toBe base
+
+    it 'the chain ends at Object.prototype, which is where toString and hasOwnProperty come from', ->
+      o = {}
+      expect(Object.getPrototypeOf Object.prototype).toBe nothing
+      expect(o.toString).toBe Object.prototype.toString
+      bare = Object.create nothing
+      expect(bare.toString).toBe missing
+      expect(Object.getPrototypeOf bare).toBe nothing
+
+    it 'assignment shadows: writing a property that exists up the chain creates an own property', ->
+      proto = {level: 'proto'}
+      child = Object.create proto
+      child.level = 'child'
+      expect(child.level).toBe 'child'
+      expect(proto.level).toBe 'proto'
+      expect(Object.hasOwn child, 'level').toBe yes
+
+    it 'implicit shadowing: child.count += 1 reads from the chain and writes an own copy', ->
+      proto = {count: 1}
+      child = Object.create proto
+      child.count += 1
+      expect(child.count).toBe 2
+      expect(proto.count).toBe 1
+      expect(Object.hasOwn child, 'count').toBe yes
+
+    it 'shadowing is refused when the inherited property is read-only, and redirected when it is a setter', ->
+      proto = {}
+      Object.defineProperty proto, 'fixed', {value: 'proto value', writable: no}
+      received = []
+      Object.defineProperty proto, 'tracked', {set: (v) -> received.push v}
+      child = Object.create proto
+      child.fixed = 'attempt'
+      child.tracked = 'sent up'
+      expect(child.fixed).toBe 'proto value'
+      expect(Object.hasOwn child, 'fixed').toBe no
+      expect(Object.hasOwn child, 'tracked').toBe no
+      expect(received).toEqual ['sent up']
+
+    it 'every function has a prototype object whose constructor property points back; make links new objects to it', ->
+      Thing = -> return
+      expect(typeof Thing.prototype).toBe 'object'
+      expect(Thing.prototype.constructor).toBe Thing
+      t = make Thing
+      expect(Object.getPrototypeOf t).toBe Thing.prototype
+      expect(t.constructor).toBe Thing
+      expect(Object.hasOwn t, 'constructor').toBe no
+
+    it 'constructor is just an inherited property: replacing the prototype object breaks it unless restored', ->
+      Thing = -> return
+      Thing.prototype = {describe: -> 'replaced'}
+      t = make Thing
+      expect(t.constructor).toBe Object
+      Object.defineProperty Thing.prototype, 'constructor', {value: Thing, enumerable: no}
+      expect(t.constructor).toBe Thing
+
+    it ':: is the shorthand for .prototype. and must be followed by a member', ->
+      blueprint Stack
+        constructor: -> @items = []
+      Stack::push = (x) -> @items.push x; this
+      Stack::peek = -> @items[@items.length - 1]
+      expect(Stack::push).toBe Stack.prototype.push
+      s = (make Stack).push(1).push 2
+      expect(s.peek()).toBe 2
+
+    it 'inheritance by hand: Object.create the parent prototype, then restore constructor', ->
+      Parent = (@name) -> return
+      Parent::hello = -> "hello #{@name}"
+      Kid = (name) ->
+        Parent.call this, name
+        return
+      Kid.prototype = Object.create Parent.prototype
+      Kid.prototype.constructor = Kid
+      Kid::shout = -> @hello().toUpperCase()
+      k = make Kid 'kid'
+      expect(k.shout()).toBe 'HELLO KID'
+      expect(k areYouA Parent).toBe yes
+      expect(k.constructor).toBe Kid
+
+    it 'Object.setPrototypeOf relinks an existing object; a cycle is refused', ->
+      a = {fromA: 1}
+      b = {fromB: 2}
+      c = Object.create a
+      Object.setPrototypeOf c, b
+      expect(c.fromA).toBe missing
+      expect(c.fromB).toBe 2
+      expect(-> Object.setPrototypeOf b, c).toThrow TypeError
+
+    it 'introspection: areYouA follows the chain from a constructor, isPrototypeOf from an object', ->
+      blueprint Animal
+      blueprint Cat inheritsFrom Animal
+      kitty = make Cat
+      expect(kitty areYouA Cat).toBe yes
+      expect(kitty areYouA Animal).toBe yes
+      expect(kitty areYouA Array).toBe no
+      expect(Animal.prototype.isPrototypeOf kitty).toBe yes
+      plainProto = {}
+      linked = Object.create plainProto
+      expect(plainProto.isPrototypeOf linked).toBe yes
+      expect(Object.prototype.isPrototypeOf linked).toBe yes
+
+    it 'forEvery k of walks inherited enumerable keys; own filters them; Object.keys is own only', ->
+      proto = {inherited: 1}
+      child = Object.create proto
+      child.mine = 2
+      expect((k for k of child)).toEqual ['mine', 'inherited']
+      expect((k for own k of child)).toEqual ['mine']
+      expect(Object.keys child).toEqual ['mine']
+      ownPairs = ([k, v] for own k, v of child)
+      expect(ownPairs).toEqual [['mine', 2]]
+
+    it 'Object.create with descriptors, and a dictionary with no prototype for untrusted keys', ->
+      configured = Object.create {}, {fixed: {value: 'f', enumerable: yes}}
+      expect(configured.fixed).toBe 'f'
+      expect(Object.getOwnPropertyDescriptor(configured, 'fixed').writable).toBe no
+      dict = Object.create nothing
+      dict['constructor'] = 'safe to use as a key'
+      dict['hasOwnProperty'] = 'this too'
+      expect(dict.constructor).toBe 'safe to use as a key'
+      expect(dict has 'toString').toBe no
+      expect(Object.keys dict).toEqual ['constructor', 'hasOwnProperty']
+
+    it 'instances see methods added to the prototype after they were created', ->
+      blueprint Late
+      instance = make Late
+      Late::added = -> 'added later'
+      expect(instance.added()).toBe 'added later'
+    return
+
+  # Chapter 6: Behavior Delegation — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/this%20%26%20object%20prototypes/ch6.md
+  # (2nd edition: Objects & Classes ch5 "Delegation" — https://github.com/getify/You-Dont-Know-JS/blob/2nd-ed/objects-classes/ch5.md)
+  describe 'ch6 behaviour delegation', ->
+    it 'OLOO: plain objects linked with Object.create, with distinct method names instead of overriding', ->
+      Task =
+        setId: (id) -> @id = id; this
+        describe: -> "task #{@id}"
+      UrgentTask = Object.create Task
+      UrgentTask.prepare = (id) -> @setId(id).priority = 'high'; this
+      UrgentTask.describeUrgent = -> @describe() + ' (urgent)'
+      job = Object.create UrgentTask
+      job.prepare 7
+      expect(job.describeUrgent()).toBe 'task 7 (urgent)'
+      expect(job.priority).toBe 'high'
+      expect(Object.hasOwn job, 'describe').toBe no
+
+    it 'the same design as a blueprint hierarchy gives the same observable results', ->
+      blueprint Widget
+        constructor: (@width, @height) ->
+        render: -> "#{@width}x#{@height}"
+      blueprint LabelledWidget inheritsFrom Widget
+        constructor: (width, height, @label) ->
+          super width, height
+        render: -> super() + " '#{@label}'"
+      classy = (make LabelledWidget 10, 20, 'ok').render()
+      WidgetProto =
+        init: (@width, @height) -> this
+        size: -> "#{@width}x#{@height}"
+      LabelledProto = Object.create WidgetProto
+      LabelledProto.setup = (w, h, @label) -> @init w, h
+      LabelledProto.render = -> @size() + " '#{@label}'"
+      delegating = Object.create(LabelledProto).setup(10, 20, 'ok').render()
+      expect(delegating).toBe classy
+      expect(classy).toBe "10x20 'ok'"
+
+    it 'state lives on the delegating object; this is the receiver even when the method is found up the chain', ->
+      Counter =
+        bump: -> @n = (@n or 0) + 1; @n
+      a = Object.create Counter
+      b = Object.create Counter
+      a.bump(); a.bump(); b.bump()
+      expect([a.n, b.n, Counter.n]).toEqual [2, 1, missing]
+
+    it 'introspection for delegation: isPrototypeOf and getPrototypeOf instead of areYouA', ->
+      Base = {}
+      Derived = Object.create Base
+      leaf = Object.create Derived
+      expect(Base.isPrototypeOf leaf).toBe yes
+      expect(Derived.isPrototypeOf leaf).toBe yes
+      expect(Object.getPrototypeOf leaf).toBe Derived
+      expect(Object.getPrototypeOf Object.getPrototypeOf leaf).toBe Base
+
+    it 'duck typing: checking for a capability instead of a lineage', ->
+      isThenable = (v) -> v? and typeof v.then is 'function'
+      expect(isThenable Promise.resolve 1).toBe yes
+      expect(isThenable {then: -> 1}).toBe yes
+      expect(isThenable {}).toBe no
+      expect(isThenable nothing).toBe no
+      quack = (o) -> if typeof o.quack is 'function' then o.quack() otherwise 'silent'
+      expect(quack {quack: -> 'quack!'}).toBe 'quack!'
+      expect(quack {}).toBe 'silent'
+
+    it 'composition: behaviours from several sources assembled onto one delegating object', ->
+      CanWalk = {walk: -> "#{@name} walks"}
+      CanSwim = {swim: -> "#{@name} swims"}
+      Duck = Object.assign Object.create({name: 'generic'}), CanWalk, CanSwim
+      donald = Object.create Duck
+      donald.name = 'Donald'
+      expect([donald.walk(), donald.swim()]).toEqual ['Donald walks', 'Donald swims']
+      expect(Object.getPrototypeOf(Duck).name).toBe 'generic'
+
+    it 'toString and valueOf hooks decide how an object coerces; Symbol.toPrimitive overrides both', ->
+      money = {amount: 5, toString: -> "$#{@amount}", valueOf: -> @amount}
+      expect(String money).toBe '$5'
+      expect(money + 1).toBe 6
+      expect(money * 2).toBe 10
+      primitive = {[Symbol.toPrimitive]: (hint) -> if hint is 'number' then 42 otherwise 'forty-two'}
+      expect(+primitive).toBe 42
+      expect(String primitive).toBe 'forty-two'
+      expect(primitive + '').toBe 'forty-two'
+
+    it 'Symbol.iterator with a generator makes a delegating object iterable with forEvery x from', ->
+      Range = {
+        init: (@lo, @hi) -> this
+        [Symbol.iterator]: ->
+          n = @lo
+          while n <= @hi
+            yield n
+            n += 1
+          return
+      }
+      r = Object.create(Range).init 1, 4
+      collected = []
+      forEvery x from r
+        collected.push x
+      expect(collected).toEqual [1, 2, 3, 4]
+      expect((x * 10 for x from Object.create(Range).init 1, 2)).toEqual [10, 20]
+
+    it 'a blueprint can also be made iterable by assigning Symbol.iterator on its prototype', ->
+      blueprint Deck
+        constructor: (@cards) ->
+      Deck::[Symbol.iterator] = -> @cards.values()
+      d = make Deck ['A', 'K']
+      expect(Array.from d).toEqual ['A', 'K']
+      expect((card for card from d)).toEqual ['A', 'K']
+
+    it 'delegation keeps the parent object live: changing it changes what the children see', ->
+      Settings = {theme: 'dark'}
+      page = Object.create Settings
+      expect(page.theme).toBe 'dark'
+      Settings.theme = 'light'
+      expect(page.theme).toBe 'light'
+      page.theme = 'custom'
+      Settings.theme = 'dark'
+      expect(page.theme).toBe 'custom'
+    return
+  return

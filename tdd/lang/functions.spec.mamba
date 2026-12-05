@@ -49,6 +49,10 @@ describe.each(parsers) 'functions (%s)', (parser) ->
       src = "f = ({a, b = 2, rest...}, [x, y...]) -> [a, b, rest, x, y]\npresent f {a: 1, c: 3}, [9, 8, 7]"
       expect(first src, parser).toEqual [1, 2, {c: 3}, 9, [8, 7]]
 
+    it 'arguments inside a collected loop is the enclosing function\'s', ->
+      src = "doubled = -> (arg * 2 for arg in arguments)\nbig = -> (a for a in arguments when a > 1)\npresent [doubled(1, 2), big(1, 2, 3)]"
+      expect(first src, parser).toEqual [[2, 4], [2, 3]]
+
     it 'arguments inside => is the bound function\'s own (=> compiles to a function with this captured, not to an arrow)', ->
       src = "f = -> (=> arguments.length)()\npresent f 1, 2"
       expect(first src, parser).toBe 0
