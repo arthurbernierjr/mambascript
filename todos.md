@@ -21,3 +21,7 @@ self-hosted fixpoint build. What comes next, roughly in order:
 - PEG parser keeps only the first access after `super(...)` (grammar.pegjs:630): `super('x').length` compiles as `super('x')`. The fast parser keeps the chain.
 - PEG parser rejects a file whose last line is whitespace with no final newline (`x = 1\n `: "unexpected end of input"); the fast parser accepts it. Listed in scripts/parity.js KNOWN.
 - Fuzzing (scripts/parity.js --fuzz) found one mutant the PEG parser accepts and the fast parser rejects: an array literal whose second member is a more-indented `switch` block on the next line (`[a\n    switch ...`). PEG's acceptance comes from backtracking into an unrelated rule; real code never does this. Not mirrored.
+
+## Found while writing ../mamba-cookout (2026-12-05)
+- Compiler crash (both parsers): a comprehension whose iterable is a parenthesised comprehension, `x = (h r for r in (g i for i in v))`, dies in escodegen with "Unknown expression type: ForStatement". The inner comprehension is compiled as a statement where an expression is required. Workaround: bind the inner comprehension to a variable first.
+- Type checker: a declared return type is ignored when the function body is a comprehension. `f = (v :: String) :: String[] -> (p for p in v.split ',' when p)` then `c :: C = {names: f 'a,b'}` (struct C has `names :: String[]`) fails with "required: C, assignee: [struct]". The same with `v.split ','` as the body passes. The comprehension's inferred type should defer to the annotation.

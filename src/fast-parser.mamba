@@ -381,8 +381,14 @@ class Parser
       j++
     no
 
+  # a keyword directly followed by `:` is an object key (`f for: 1`, `label then: x`)
+  isKeywordObjectKey: (t) ->
+    k = @kindAt t
+    k isnt IDENT and isWordKind(k) and @kindAt(t + 1) is T.COLON
+
   canStartExpression: (t) ->
     k = @kindAt t
+    return yes if @isKeywordObjectKey t
     return no unless CAN_START[k] is 1
     if CONTROL_FLOW[k] is 1 then return @controlFlowArgPossible t
     yes
@@ -398,6 +404,7 @@ class Parser
         nk = @kindAt t + 1
         return not (nk is T.IN or nk is T.OF or nk is T.INSTANCEOF or nk is T.AREYOUA)
       when T.DCOLON then return no
+    return not noObj if @isKeywordObjectKey t
     return no unless CAN_START[k] is 1
     if CONTROL_FLOW[k] is 1 then return @controlFlowArgPossible t
     yes
@@ -1063,7 +1070,7 @@ class Parser
   # keyword is tried speculatively (it needs a body to parse as a value)
   implicitArgumentsOrNull: (t, noObj) ->
     return null unless @canStartImplicitArg t, noObj
-    if CONTROL_FLOW[@kindAt t] is 1
+    if CONTROL_FLOW[@kindAt t] is 1 and not @isObjectKeyStart t
       return @speculate => @parseImplicitArguments noObj
     @parseImplicitArguments noObj
 

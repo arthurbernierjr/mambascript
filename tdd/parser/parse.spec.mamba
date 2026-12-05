@@ -25,6 +25,14 @@ describe.each([['fast'], ['peg']]) 'parser: %s', (parser) ->
     shouldParse '++++++++++++++++++++0'
     shouldParse 'if test\r\n  fn a\r\n\r\n  fn b'
 
+  it 'accepts keywords as implicit object keys, like the PEG parser', ->
+    shouldParse "label for: 'email', 'Email'"
+    shouldParse 'f if: 1, b: 2'
+    shouldParse 'f then: 1'
+    shouldParse 'f when: 1, else: 2, switch: 3'
+    shouldParse 'x = if a then f for: 1 else 2'
+    shouldParse 'f a, class: 1'
+
   it 'rejects broken input', ->
     shouldNotParse '0+'
     shouldNotParse '''
