@@ -78,6 +78,9 @@ nodeData = [
   ['TryStatement'         , yes, ['block', 'handlers', 'finalizer']]
   ['UnaryExpression'      , no , ['operator', 'argument']]
   ['YieldExpression'      , no , ['argument']]
+  ['TaggedTemplateExpression', no , ['tag', 'quasi']]
+  ['TemplateLiteral'      , no , ['quasis', 'expressions']]
+  ['TemplateElement'      , no , []]
   ['UpdateExpression'     , no , ['operator', 'prefix', 'argument']]
   ['VariableDeclaration'  , yes, ['kind', 'declarations']]
   ['VariableDeclarator'   , yes, ['id', 'init']]
@@ -92,7 +95,7 @@ for [node, isStatement, params] in nodeData
 
 
 {
-  Program, BlockStatement, Literal, BigIntLiteral, Identifier, YieldExpression, ForOfStatement, FunctionExpression,
+  Program, BlockStatement, Literal, BigIntLiteral, Identifier, YieldExpression, ForOfStatement, TaggedTemplateExpression, TemplateLiteral, TemplateElement, FunctionExpression,
   CallExpression, SequenceExpression, ArrayExpression, BinaryExpression,
   UnaryExpression, NewExpression, VariableDeclaration, ObjectExpression,
   MemberExpression, UpdateExpression, AssignmentExpression, LogicalExpression,
@@ -124,6 +127,7 @@ handlePrimitives VariableDeclaration, ['kind']
 handlePrimitives FunctionDeclaration, ['async', 'generator']
 handlePrimitives FunctionExpression, ['async', 'generator']
 handlePrimitives YieldExpression, ['delegate']
+handlePrimitives TemplateElement, ['value', 'tail']
 handlePrimitives ForOfStatement, ['await']
 
 ## Nodes that contain list properties
@@ -131,6 +135,7 @@ handlePrimitives ForOfStatement, ['await']
 handleLists = (ctor, listProps) -> ctor::listMembers = listProps
 
 handleLists ArrayExpression, ['elements']
+handleLists TemplateLiteral, ['quasis', 'expressions']
 handleLists BlockStatement, ['body']
 handleLists CallExpression, ['arguments']
 handleLists FunctionDeclaration, ['params']

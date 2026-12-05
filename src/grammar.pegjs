@@ -221,6 +221,22 @@ var CS = require("./nodes"),
     }, init, es);
   },
 
+  templateParts = function(pieces){
+    var quasis = [], expressions = [], current = null;
+    for(var i = 0; i < pieces.length; ++i){
+      var piece = pieces[i];
+      if(piece instanceof CS.String){
+        if(current) current.data += piece.data; else current = piece;
+      } else {
+        quasis.push(current || new CS.String('').g());
+        expressions.push(piece.expr || piece);
+        current = null;
+      }
+    }
+    quasis.push(current || new CS.String('').g());
+    return [quasis, expressions];
+  },
+
   createMemberExpression = function(e, accesses){
     return foldl(function(left, access){
       var F = function(){};
@@ -654,14 +670,14 @@ callExpression
     }
   callExpressionAccesses
     = TERMINDENT as:callExpressionAccesses DEDENT { return as; }
-    / as:(argumentList / MemberAccessOps)+ bs:callExpressionAccesses? { return as.concat(bs || []); }
+    / as:(argumentList / MemberAccessOps / taggedTemplate)+ bs:callExpressionAccesses? { return as.concat(bs || []); }
 callExpressionNoImplicitObjectCall
   = SUPER accesses:callExpressionAccesses? secondaryArgs:secondaryArgumentList?{
       if(accesses)
         return rp(new CS.Super(accesses[0].operands[0]));
       return rp(new CS.Super(secondaryArgs || [] ));
     }
-  / fn:memberExpressionNoImplicitObjectCall accesses:(argumentList / MemberAccessOps)* secondaryArgs:("?"? secondaryArgumentListNoImplicitObjectCall)? {
+  / fn:memberExpressionNoImplicitObjectCall accesses:(argumentList / MemberAccessOps / taggedTemplate)* secondaryArgs:("?"? secondaryArgumentListNoImplicitObjectCall)? {
       if(accesses) fn = createMemberExpression(fn, accesses);
       var soaked, secondaryCtor;
       if(secondaryArgs) {
@@ -1180,6 +1196,22 @@ interpolation
       return rp(createInterpolation(es));
     }
 
+
+// tag"…" / tag'…' / tag"""…""": a tagged template; the string must touch the tag
+taggedTemplate
+  = "\"\"\"" es:
+    ( d:(stringData / "'" / s:$("\"" "\""? !"\""))+ { return rp(new CS.String(d.join(''))); }
+    / "#{" _ e:expression _ "}" { return {expr: e}; }
+    )* "\"\"\"" {
+      return rp({op: CS.TaggedTemplate, operands: templateParts(stripLeadingWhitespaceInterpolation(es))});
+    }
+  / "\"" es:
+    ( d:(stringData / "'")+ { return rp(new CS.String(d.join(''))); }
+    / "#{" _ e:expression _ "}" { return {expr: e}; }
+    )* "\"" {
+      return rp({op: CS.TaggedTemplate, operands: templateParts(es)});
+    }
+  / s:string { return rp({op: CS.TaggedTemplate, operands: templateParts([s])}); }
 
 regexp
   = "///" es:

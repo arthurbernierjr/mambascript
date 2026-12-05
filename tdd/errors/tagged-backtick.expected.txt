@@ -1,0 +1,10 @@
+tagged-backtick.mamba:1:8  SyntaxError  backticks are embedded JavaScript, not a template
+
+> 1 | x = tag`abc`
+    |        ^^^^^
+
+  In MambaScript a backtick string is raw JavaScript pasted into the output; a tagged template is written with an ordinary string glued to the tag.
+
+  Fix: write tag"…" for a tagged template, or put a space before the backtick to pass raw JavaScript to a call.
+
+  See https://mambascript.org/docs/reference/errors#ms1132
