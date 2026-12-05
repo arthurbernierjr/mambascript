@@ -1,0 +1,11 @@
+dangling-operator-in-block.mamba:2:5  SyntaxError  the right side of + is missing
+
+  1 | f = (a) ->
+> 2 |   a +
+    |     ^
+
+  + needs a value on both sides; the line ends right after it.
+
+  Fix: add the right operand after +, or remove the operator.
+
+  See https://mambascript.org/docs/reference/errors#ms1107

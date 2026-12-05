@@ -33,6 +33,22 @@
   `scripts/perf-gate.js` enforces the speed-up in CI; a nightly workflow fuzzes.
 - Known deviations are listed in `tdd/parser/parity-exceptions.txt`;
   pre-existing compiler bugs found along the way are in `todos.md`.
+- **Error messages rewritten** (2026-12-05). Every diagnostic now renders as
+  `file:line:col  Kind  headline`, a code frame with the whole span underlined, a
+  paragraph on why the rule exists, a `Fix:` with a concrete rewrite, and a `See`
+  link to a stable code (`MS1101`…) on the errors reference. Syntax errors name
+  the construct (`the right side of + is missing`, `this line is indented but
+  nothing opened a block`, `import is JavaScript; MambaScript spells it grab`), a
+  failed speculative parse no longer hides the real error (`if x` without a body
+  says so), unclosed brackets show where they were opened, keyword assignments
+  (`missing = …`) are explained, and `__NAME__` is reserved for macros. Type
+  errors read `x is declared as Int, but this value is String` instead of
+  `required:/assignee:` blocks; `mamba --json` prints diagnostics for editors.
+  `src/diagnostics.mamba` holds the renderer and the catalogue;
+  `tdd/errors/*.expected.txt` snapshot every rendering and
+  `tdd/lang/error-messages.spec.mamba` checks that each code has a test whose
+  `Fix:` compiles. The parity gate now treats "both parsers reject" as agreement
+  and pins error positions to the fast parser's (`tdd/parser/errors/`).
 - **The 0.x test suites run again** (2026-12-05): 25 legacy suites (695 tests written for the
   CoffeeScript-Redux `suite`/`test`/`eq` harness) were never picked up by jest. They now live in
   `tdd/legacy/*.spec.mamba` behind a small adapter (`tdd/legacy/_harness.mamba`) and run under both

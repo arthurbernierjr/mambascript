@@ -411,6 +411,7 @@ share Counter
 | `mamba init my-app` | scaffold a project |
 | `mamba` | REPL (`present`, `complain` and `stdlib` are predefined; `_` holds the last result) |
 | `--strict`, `--no-typecheck`, `--bare`, `--debug`, `--csast`, `-v`, `-h` | |
+| `--json` | print compile errors as one JSON array on stderr (code, file, line, column, endColumn, headline, why, fix, see), for editors |
 
 `mambascript` is the fine-grained compiler, happy on stdin/stdout:
 

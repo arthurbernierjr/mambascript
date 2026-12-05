@@ -1,0 +1,10 @@
+stray-closer.mamba:1:6  SyntaxError  ) closes nothing: no bracket is open here
+
+> 1 | x = 1)
+    |      ^
+
+  Every closing bracket needs an opening one before it.
+
+  Fix: remove this ), or add the matching ( earlier.
+
+  See https://mambascript.org/docs/reference/errors#ms1023

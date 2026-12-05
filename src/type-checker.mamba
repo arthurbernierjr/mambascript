@@ -181,7 +181,7 @@ isAcceptable = (scope, left, right) ->
     else
       return false
   # Unknown pattern: assume compatible, but say so (fatal under --strict).
-  reporter.add_warning node, 'type checker: unknown type pattern, assuming compatible'
+  reporter.add_warning node, 'the type checker does not know this type pattern and assumed it is compatible', {code: 'MS2004', why: 'Neither side of this check is a primitive, array, function, struct or class type the checker understands, so it let the value through.', fix: 'write the type with the forms the checker knows (Int, String[], (Int) -> String, struct names), or remove the annotation.'}
   true
 
 
@@ -212,6 +212,50 @@ formatType = (node, prefix = '') ->
   else
     util.inspect node, false, null
 
+# One-line rendering of a type annotation, as the user would write it.
+inlineType = (t) ->
+  return 'Any' unless t?
+  switch t.nodeType
+    when 'primitiveIdentifier'
+      t.identifier.typeRef
+    when 'identifier'
+      suffix = (if t.identifier.isArray then '[]' else '') + (if t.identifier.nullable then '?' else '')
+      if t.identifier.typeArguments?.length
+        "#{t.identifier.typeRef}<#{(inlineType a for a in t.identifier.typeArguments).join ', '}>#{suffix}"
+      else
+        t.identifier.typeRef + suffix
+    when 'functionType'
+      "(#{(inlineType a for a in t.arguments).join ', '}) -> #{inlineType t.returnType}"
+    when 'members'
+      "{#{("#{p.identifier.typeRef} :: #{inlineType p.typeAnnotation}" for p in t.properties).join ', '}}"
+    else
+      formatType(t, '').replace(/\s+/g, ' ').trim()
+
+# The name being assigned, when the node is an assignment to a plain variable or property.
+targetName = (node) ->
+  a = node?.assignee ? node?.param
+  return a.data if a?.data? and typeof a.data is 'string'
+  return "@#{a.memberName}" if a?.memberName? and a.expression?.className is 'This'
+  return a.memberName if a?.memberName?
+  undefined
+
+# A type mismatch as a diagnostic: headline, why and fix in the user's own words.
+typeMismatch = (node, left, right) ->
+  l = inlineType left
+  r = inlineType right
+  name = targetName node
+  if name?
+    headline: "#{name} is declared as #{l}, but this value is #{r}"
+    why: "#{name} :: #{l} means every value assigned to #{name} must be #{l}. The value on this line is #{r}."
+    fix: "make the value #{l}, or change the annotation to #{name} :: #{r} if #{r} is what you meant."
+    code: 'MS2001'
+  else
+    headline: "expected #{l}, but this value is #{r}"
+    why: "The declared type here is #{l}; the value is #{r}, and #{r} is not accepted where #{l} is required."
+    fix: "make the value #{l}, or change the declaration to #{r} if that is what you meant."
+    code: 'MS2001'
+
+# Kept for callers that still want the two-block text.
 typeErrorText = (left, right) ->
   l = formatType left, '  '
   r = formatType right, '  '
@@ -222,17 +266,21 @@ typeErrorText = (left, right) ->
   #{r}
   """
 
+# `warnOnly`: both sides were inferred (never written by the user), so this is a warning.
+reportMismatch = (node, left, right, warnOnly) ->
+  {headline, why, fix, code} = typeMismatch node, left, right
+  if warnOnly
+    reporter.add_warning node, headline, {why, fix, code}
+  else
+    reporter.add_error node, headline, {why, fix, code}
+
 # checkType :: Scope * Node * Type * Type -> ()
 checkType = (scope, node, left, right) ->
   ret = isAcceptable scope, left.typeAnnotation, right.typeAnnotation
   if ret
     return true
   else
-    err = typeErrorText left.typeAnnotation, right.typeAnnotation
-    if left.implicit and right.implicit
-      reporter.add_warning node, err
-    else
-      reporter.add_error node, err
+    reportMismatch node, left.typeAnnotation, right.typeAnnotation, (left.implicit and right.implicit)
     return false
 
 # checkTypeAnnotation :: Scope * Node * Type * Type -> ()
@@ -241,11 +289,7 @@ checkTypeAnnotation = (scope, node, left, right) ->
   if ret
     return true
   else
-    err = typeErrorText left, right
-    if left.implicit and right.implicit
-      reporter.add_warning node, err
-    else
-      reporter.add_error node, err
+    reportMismatch node, left, right, (left.implicit and right.implicit)
     return false
 
 module.exports = {

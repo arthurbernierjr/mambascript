@@ -1,0 +1,10 @@
+unclosed-string.mamba:1:5  SyntaxError  unclosed string: the " on line 1, column 5 is never closed
+
+> 1 | s = "unclosed
+    |     ^
+
+  A string ends with the same quote it started with, on the same line; a string that spans lines needs triple quotes.
+
+  Fix: add the closing ", or use """ for a string that spans lines.
+
+  See https://mambascript.org/docs/reference/errors#ms1010

@@ -1,0 +1,10 @@
+js-const.mamba:1:1  SyntaxError  const is JavaScript; MambaScript spells it differently
+
+> 1 | const x = 1
+    | ^^^^^
+
+  MambaScript declares variables for you the first time you assign them; there is no const.
+
+  Fix: drop the keyword: x = 1 (and do not reassign it).
+
+  See https://mambascript.org/docs/reference/errors#ms1124

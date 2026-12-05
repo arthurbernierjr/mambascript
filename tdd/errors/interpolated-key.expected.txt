@@ -1,0 +1,10 @@
+interpolated-key.mamba:1:6  SyntaxError  an object key cannot be an interpolated string
+
+> 1 | o = {"#{k}": 1}
+    |      ^
+
+  Object keys are names, plain strings or numbers; an interpolated string is computed at run time.
+
+  Fix: build the object first and assign the computed key afterwards: obj["#{key}"] = value.
+
+  See https://mambascript.org/docs/reference/errors#ms1114

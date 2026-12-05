@@ -1,0 +1,10 @@
+regex-flags.mamba:1:11  SyntaxError  'q' is not a regular expression flag
+
+> 1 | r = /abc/gq
+    |           ^
+
+  The flags after a regular expression are chosen from g, i, m, s, u and y.
+
+  Fix: remove 'q', or put a space before it if it is code.
+
+  See https://mambascript.org/docs/reference/errors#ms1017

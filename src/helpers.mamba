@@ -26,7 +26,7 @@ SUPPORTS_COLOUR =
     "#{pad}#{currLine} : #{lines[i]}"
   numbered.join '\n'
 
-cleanMarkers = (str) -> str.replace /[\uEFEF\uEFFE\uEFFF]/g, ''
+@cleanMarkers = cleanMarkers = (str) -> str.replace /[\uEFEF\uEFFE\uEFFF]/g, ''
 
 @humanReadable = humanReadable = (str) ->
   ((str.replace /\uEFEF/g, '(INDENT)').replace /\uEFFE/g, '(DEDENT)').replace /\uEFFF/g, '(TERM)'

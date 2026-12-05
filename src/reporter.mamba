@@ -1,7 +1,7 @@
 # The Reporter collects type errors and warnings while the type walker runs,
 # then formats them with a file:line:column header and the same code frame
 # that parse errors get (see `pointToErrorLocation` in helpers).
-{pointToErrorLocation, colourise} = require './helpers'
+Diagnostics = require './diagnostics'
 
 class Reporter
   constructor: ->
@@ -14,29 +14,41 @@ class Reporter
   has_errors: -> @errors.length > 0
   has_warnings: -> @warnings.length > 0
 
-  add_error: (node, text) =>
-    @errors.push @entry node, text
+  # `text` is the headline; `extra` carries code, why, fix, endColumn (see src/diagnostics.mamba).
+  add_error: (node, text, extra = {}) =>
+    @errors.push @entry node, text, extra
 
-  add_warning: (node, ws...) =>
-    @warnings.push @entry node, ws.join ''
+  add_warning: (node, text, extra = {}) =>
+    @warnings.push @entry node, text, extra
 
-  entry: (node, text) ->
-    {node, text, line: node?.line, column: node?.column, raw: node?.raw}
+  entry: (node, text, extra = {}) ->
+    endColumn = extra.endColumn
+    if not endColumn? and node?.column? and typeof node.raw is 'string' and node.raw.indexOf('\n') < 0
+      endColumn = node.column + Math.max 1, node.raw.length
+    {node, text, line: node?.line, column: node?.column, raw: node?.raw, code: extra.code, why: extra.why, fix: extra.fix, endColumn}
 
-  # Format one entry. `ctx.file` names the source file, `ctx.source` is the
+  # The diagnostic for one entry. `ctx.file` names the source file, `ctx.source` is the
   # (preprocessed) source text used for the code frame.
-  format: (e, ctx = {}, label = 'TypeError') ->
-    file = ctx.file ? '<input>'
-    where = "#{file}:#{e.line ? '?'}:#{e.column ? '?'}"
-    colour = if label is 'TypeError' then 'red' else 'yellow'
-    header = "#{colourise 'bold', where} #{colourise colour, label} #{e.text.trim()}"
-    frame =
-      if ctx.source? and e.line?
-        try pointToErrorLocation ctx.source, e.line, (e.column ? 1)
-        catch err then (e.raw ? '')
-      else
-        e.raw ? ''
-    if frame then "#{header}\n#{frame}" else header
+  diagnostic: (e, ctx = {}, kind = 'TypeError') ->
+    lines = e.text.trim().split '\n'
+    headline = lines[0]
+    why = e.why ? (if lines.length > 1 then lines[1..].join('\n').trim() else undefined)
+    d =
+      kind: kind
+      code: e.code
+      file: ctx.file ? '<input>'
+      line: e.line
+      column: e.column
+      endColumn: e.endColumn
+      headline: headline
+      why: why
+      fix: e.fix
+      source: ctx.source
+    d.why = "#{e.raw}" if not d.why? and not ctx.source? and e.raw?
+    d
+
+  format: (e, ctx = {}, kind = 'TypeError') ->
+    Diagnostics.render @diagnostic e, ctx, kind
 
   # () -> String
   report: (ctx) ->
@@ -44,6 +56,11 @@ class Reporter
 
   reportWarnings: (ctx) ->
     (@format w, ctx, 'TypeWarning' for w in @warnings).join '\n\n'
+
+  # Editor-friendly form of every error and warning (mamba --json).
+  toJSON: (ctx) ->
+    (Diagnostics.toJSON @diagnostic e, ctx, 'TypeError' for e in @errors).concat(
+      Diagnostics.toJSON @diagnostic w, ctx, 'TypeWarning' for w in @warnings)
 
   # for debug
   dump: (node, prefix = '') ->

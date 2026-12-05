@@ -1,0 +1,11 @@
+type-mismatch-function.mamba:2:19  TypeError  expected Int, but this value is String
+
+  1 | # typecheck
+> 2 | f :: Int -> Int = (n) -> "nope"
+    |                   ^^^^^^^^^^^^^
+
+  The declared type here is Int; the value is String, and String is not accepted where Int is required.
+
+  Fix: make the value Int, or change the declaration to String if that is what you meant.
+
+  See https://mambascript.org/docs/reference/errors#ms2001

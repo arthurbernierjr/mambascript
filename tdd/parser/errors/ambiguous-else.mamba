@@ -1,4 +1,4 @@
-# expect: 5:6
+# expect: 5:3
 f = ->
     if something
       1

@@ -1,0 +1,12 @@
+else-without-body.mamba:3:1  SyntaxError  expected a statement after else
+
+  1 | unless done
+  2 |   go()
+> 3 | else
+    | ^^^^
+
+  else is not complete on its own; the line ends right after it.
+
+  Fix: add a statement after else.
+
+  See https://mambascript.org/docs/reference/errors#ms1107

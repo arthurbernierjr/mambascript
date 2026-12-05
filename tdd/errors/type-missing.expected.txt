@@ -1,0 +1,10 @@
+type-missing.mamba:1:14  SyntaxError  expected a type after ::, found ')'
+
+> 1 | f = (name :: ) -> 1
+    |              ^
+
+  After :: comes a type: Int, Float, Number, String, Boolean, Any, a struct or blueprint name, T[] for an array, T? for a nullable value, or (A) -> B for a function.
+
+  Fix: write the type, or remove the :: to leave the value untyped.
+
+  See https://mambascript.org/docs/reference/errors#ms1123

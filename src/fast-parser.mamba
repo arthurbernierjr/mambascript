@@ -38,6 +38,38 @@ LAST_WORD = T.RESERVED
 
 isWordKind = (k) -> k is IDENT or (k >= FIRST_WORD and k <= LAST_WORD)
 
+# Words that need something after them; used by `unexpected` when a line ends right after one.
+NEEDS_MORE =
+  else: 'a statement', otherwise: 'a statement', then: 'a statement', by: 'the step value'
+  when: 'a value', in: 'the list to loop over', of: 'the object to loop over', from: 'the module name in quotes'
+  if: 'a condition', unless: 'a condition', while: 'a condition', until: 'a condition'
+  make: 'a blueprint or constructor name', new: 'a blueprint or constructor name', not: 'a value', typeof: 'a value'
+  thanos: 'the property to delete', delete: 'the property to delete', panic: 'an error or a message', waitForIt: 'a promise or a call'
+  grab: 'a name or a module in quotes', share: 'a value or a {list of names}', consider: 'the value to compare', switch: 'the value to compare'
+  forEvery: 'the loop variables', for: 'the loop variables', inheritsFrom: 'the parent blueprint', extends: 'the parent class'
+  blueprint: 'a name', class: 'a name', struct: 'a name', module: 'a name', attempt: 'an indented block', try: 'an indented block'
+  onFail: 'an indented block', catch: 'an indented block', regardless: 'an indented block', finally: 'an indented block'
+
+# Words that are JavaScript syntax with a MambaScript spelling; used by `unexpected` for a pointed hint.
+JS_HINTS =
+  import: {why: "import is how JavaScript loads a module; MambaScript spells it grab.", fix: "grab express from 'express' for a default export, grab {join} from 'path' for named exports, grab * as fs from 'fs' for a namespace."}
+  export: {why: 'export is how JavaScript publishes from a module; MambaScript spells it share.', fix: 'share {a, b} publishes names; share Thing alone is the default export.'}
+  function: {why: 'MambaScript has no function keyword; a function is an arrow.', fix: 'write (a, b) -> a + b, or name it with greet = (name) -> "Hi #{name}".'}
+  var: {why: 'MambaScript declares variables for you the first time you assign them.', fix: 'drop the keyword: x = 1.'}
+  let: {why: 'MambaScript declares variables for you the first time you assign them.', fix: 'drop the keyword: x = 1.'}
+  const: {why: 'MambaScript declares variables for you the first time you assign them; there is no const.', fix: 'drop the keyword: x = 1 (and do not reassign it).'}
+  switch: {why: 'switch is spelled consider in MambaScript (switch still works as an alias when it starts a statement).', fix: 'consider value, then indented when branches and otherwise.'}
+  case: {why: 'A branch of consider is written with when.', fix: "when 'a' followed by the branch body."}
+  default: {why: 'The fallback branch of consider is written otherwise.', fix: 'otherwise followed by the branch body.'}
+  static: {why: 'Static members are written with @ inside a blueprint.', fix: '@count = 0 for a static property, @create: -> for a static method.'}
+  void: {why: 'There is no void operator; use missing (undefined).', fix: 'write missing where you had void 0.'}
+  with: {why: 'with is not supported.', fix: 'read the properties you need into variables, or use destructuring: {a, b} = obj.'}
+  enum: {why: 'enum is not supported.', fix: 'use a struct or an object of constants: Color = {red: 0, green: 1}.'}
+  interface: {why: 'An interface is written as a struct.', fix: 'struct Point then indented name :: Type members; a blueprint can then implements Point.'}
+  typeof: {why: 'typeof works in MambaScript, but not as a bare statement.', fix: 'use it in an expression: kind = typeof value.'}
+  yield: {why: 'Generators are not part of the language yet.', fix: 'return an array or use a callback for now.'}
+  null: {why: 'null is a value, not a statement.', fix: 'use it in an expression, or write nothing.'}
+
 # token kinds that can begin an expression (used for optional operands and
 # inline bodies); control-flow keywords are included and refined by
 # `controlFlowArgPossible` where the grammar would need a body to succeed
@@ -254,8 +286,59 @@ class Parser
 
   expect: (k, what) ->
     unless @kinds[@i] is k
-      @fail "expected #{what}, found #{@describe @i}"
+      @fail "expected #{what}, found #{@describe @i}", null, {code: 'MS1103', why: "The parser needed #{what} to continue the construct it was reading and found #{@describe @i} instead.", fix: 'check the construct around this point: a missing bracket, comma or keyword usually explains it.'}
     @next()
+
+  # The generic "this token cannot be here" error, worded by what was found.
+  unexpected: (t = @i) ->
+    k = @kindAt t
+    if @furthest? and @furthestMark <= @starts[t] <= @furthest.offset
+      throw @furthest
+    if k is IDENT and t > 0 and not @spaceBefore(t)
+      # `/abc/gq`, `12abc`: letters glued to the token before them
+      pk = @kindAt t - 1
+      if pk is T.REGEX
+        @fail "'#{@text t}' is not a regular expression flag", t, {code: 'MS1017', why: 'The flags after a regular expression are chosen from g, i, m, s, u and y.', fix: "remove '#{@text t}', or put a space before it if it is code."}
+      if pk is T.NUMBER_INT or pk is T.NUMBER_FLOAT
+        @fail "'#{@text t - 1}#{@text t}' is not a valid number", t - 1, {code: 'MS1002', endColumn: @cols[t] + (@ends[t] - @starts[t]), why: 'A number is digits with an optional decimal point or exponent (1.5e3), or 0x, 0b, 0o followed by digits of that base.', fix: 'fix the digits, or put a space between the number and the word after it.'}
+    if t > 0 and k isnt EOF and k isnt NEWLINE and k isnt DEDENT and k isnt INDENT and not @canStartExpression(t)
+      # `if = 1`: a word that needs an operand got something that cannot start one
+      pk = @kindAt t - 1
+      if isWordKind(pk) and (needs = NEEDS_MORE[@text t - 1])?
+        word = @text t - 1
+        @fail "expected #{needs} after #{word}, found #{@describe t}", t, {code: 'MS1107', why: "#{word} must be followed by #{needs}.", fix: "add #{needs} after #{word}."}
+    if k is EOF or k is NEWLINE or k is DEDENT or k is INDENT
+      # the last real token before the line/block/file ended: an operator or keyword that needs more
+      p = t - 1
+      while p > 0 and (@kindAt(p) is NEWLINE or @kindAt(p) is DEDENT or @kindAt(p) is INDENT)
+        p--
+      pk = @kindAt p
+      op = BINARY_OP_OF_KIND[pk]
+      if op?
+        @fail "the right side of #{op} is missing", p, {code: 'MS1107', why: "#{op} needs a value on both sides; the line ends right after it.", fix: "add the right operand after #{op}, or remove the operator."}
+      if pk is T.ASSIGN
+        @fail 'the value after = is missing', p, {code: 'MS1107', why: 'An assignment needs a value after the =.', fix: 'add the value after =, or put it on the next line, indented.'}
+      if isWordKind(pk) and (needs = NEEDS_MORE[@text p])?
+        word = @text p
+        @fail "expected #{needs} after #{word}", p, {code: 'MS1107', why: "#{word} is not complete on its own; the line ends right after it.", fix: "add #{needs} after #{word}."}
+    switch k
+      when INDENT
+        @fail 'this line is indented but nothing opened a block', t, {code: 'MS1101', why: 'Only a line that opens a block (a function body, if, forEvery, blueprint, an object literal, …) may be followed by a deeper indentation. The line above this one does not.', fix: 'outdent this line to match the line above, or end the line above with something that opens a block (->, then, :).'}
+      when EOF
+        @fail 'the file ended before this statement was complete', t, {code: 'MS1102', why: 'The last construct in the file is missing its end: an operand, a closing bracket, a block body or a quote.', fix: 'finish the last line, or remove the unfinished part.'}
+      when NEWLINE
+        @fail 'the line ended before this statement was complete', t, {code: 'MS1107', why: 'Something on this line expects more input: an operator with no right side, or a construct that is missing its end.', fix: 'finish the expression on this line, or continue it on the next line at the same indentation.'}
+      when DEDENT
+        @fail 'the block ended before this statement was complete', t, {code: 'MS1102', why: 'The last line of the block expects more input: an operator with no right side, or a construct that is missing its end.', fix: 'finish the last line of the block.'}
+      else
+        text = @text t
+        hint = JS_HINTS[text]
+        if hint?
+          @fail "#{text} is JavaScript; MambaScript spells it differently", t, {code: 'MS1124', why: hint.why, fix: hint.fix}
+        else if k isnt IDENT and isWordKind(k)
+          @fail "#{text} cannot be used here", t, {code: 'MS1124', why: "#{text} is a keyword: it starts a statement and does not produce a value, so it cannot appear in the middle of an expression.", fix: "put #{text} at the start of its own line, or choose a different name if you meant a variable."}
+        else
+          @fail "unexpected #{@describe t}", t, {code: 'MS1125', why: 'This token cannot start or continue a statement here.', fix: 'check the line above for an unfinished expression: an operator at the end of a line, or an unclosed bracket or string.'}
 
   # NEWLINE? DEDENT (every DEDENT is followed by a NEWLINE in the token stream).
   # The grammar's DEDENT rule consumes the newline (and any comment lines)
@@ -263,7 +346,7 @@ class Parser
   expectDedent: ->
     @skipNewline()
     unless @at DEDENT
-      @fail "expected the end of the indented block, found #{@describe @i}"
+      @fail "expected the indented block to end here, found #{@describe @i}", null, {code: 'MS1103', why: 'A block ends when a line is indented less than its first line; this token cannot continue the block.', fix: 'check the indentation of this line against the first line of the block.'}
     @lastEnd = @starts[@i]
     @skip()
 
@@ -276,16 +359,36 @@ class Parser
       when T.STRING_START, T.STRING_PIECE, T.STRING_END then 'a string'
       else "'#{@text t}'"
 
-  fail: (message, t) ->
+  # `extra`: {code, why, fix, endColumn, opener, openerLabel} — see src/diagnostics.mamba.
+  # `opener` is a token index whose span is shown as a second frame ("opened here").
+  fail: (message, t, extra = {}) ->
     t = @i unless t?
     t = @n - 1 if t >= @n
-    found = switch @kindAt t
+    # a failed guess that got further than this point already knows the real problem
+    if @furthest? and @furthestMark <= @starts[t] < @furthest.offset
+      throw @furthest
+    k = @kindAt t
+    found = switch k
       when EOF then null
       when NEWLINE then '\n'
       when INDENT then '(INDENT)'
       when DEDENT then '(DEDENT)'
       else @text t
-    throw new MambaSyntaxError message, @lines[t], @cols[t], @starts[t], found
+    if extra.atNode?
+      # report at an already-parsed node instead of the current token
+      node = extra.atNode
+      delete extra.atNode
+      if node.line? and node.column?
+        extra.endColumn ?= node.column + (if typeof node.raw is 'string' and node.raw.indexOf('\n') < 0 then Math.max(1, node.raw.length) else 1)
+        throw new MambaSyntaxError message, node.line, node.column, (node.offset ? @starts[t]), found, extra
+    unless extra.endColumn?
+      extra.endColumn = if k is EOF or k is NEWLINE or k is INDENT or k is DEDENT then @cols[t] + 1 else @cols[t] + Math.max(1, @ends[t] - @starts[t])
+    if extra.opener?
+      o = extra.opener
+      extra.related = [{line: @lines[o], column: @cols[o], endColumn: @cols[o] + Math.max(1, @ends[o] - @starts[o]), label: extra.openerLabel ? 'opened here'}]
+      delete extra.opener
+      delete extra.openerLabel
+    throw new MambaSyntaxError message, @lines[t], @cols[t], @starts[t], found, extra
 
   # ---- positions ----------------------------------------------------------
 
@@ -321,6 +424,11 @@ class Parser
       fn()
     catch e
       throw e unless e instanceof MambaSyntaxError
+      # remember the error from the deepest failed guess: when the ordinary parse then fails
+      # inside the same span, that inner error names the real problem (`unexpected` rethrows it)
+      if e.offset? and e.offset > @starts[mark] and (not @furthest? or e.offset > @furthest.offset)
+        @furthest = e
+        @furthestMark = @starts[mark]
       @i = mark
       @lastEnd = le
       @splitGt = sg
@@ -419,7 +527,7 @@ class Parser
       body = @parseBlock yes
       @skipNewline()
       unless @at EOF
-        @fail "unexpected #{@describe @i}"
+        @unexpected @i
       prog = new CS.Program body
     if @raw
       prog.line = 1
@@ -434,7 +542,8 @@ class Parser
     loop
       k = @kind()
       if toplevel and (k is T.RETURN or k is T.BREAK or k is T.CONTINUE)
-        @fail "#{@text @i} is not allowed at the top level of a program; it must be inside a function or loop"
+        word = @text @i
+        @fail "#{word} is not allowed at the top level of a program", null, {code: 'MS1104', why: (if word is 'return' then 'return leaves a function; there is no function to leave at the top level.' else "#{word} controls a loop; there is no loop here."), fix: (if word is 'return' then 'move it inside a function, or remove it.' else "move it inside a forEvery, while, until or loop, or remove it.")}
       statements.push @parseStatement()
       if @at NEWLINE
         @skip()
@@ -583,7 +692,7 @@ class Parser
       return @rp new CS.AssignOp(left, right), start
     if k is T.COMPOUND_ASSIGN or k is T.EXISTS_ASSIGN
       unless @isCompoundAssignable left
-        @fail 'the left side of a compound assignment must be a variable or a property', start
+        @fail 'the left side of a compound assignment must be a variable or a property', start, {code: 'MS1105', why: 'a += 1 reads the current value and writes it back, so the left side must be a place that can hold a value.', fix: 'assign to a variable or a property, e.g. total += price.'}
       op = if k is T.EXISTS_ASSIGN then '?' else @vals[@i]
       @next()
       right = @parseAssignmentRhs noObj
@@ -613,7 +722,7 @@ class Parser
   toAssignable: (node) ->
     if node instanceof CS.Identifier
       if node.data is 'arguments' or node.data is 'eval'
-        @fail "#{node.data} cannot be assigned to"
+        @fail "#{node.data} cannot be assigned to", null, {code: 'MS1106', why: "#{node.data} is a keyword or a literal value; it cannot hold a value.", fix: 'choose a name that is not a keyword (the reserved words are listed in the docs).'}
       node.typeAnnotation = null unless node.typeAnnotation?
       return node
     for klass in MEMBER_ACCESS
@@ -645,7 +754,17 @@ class Parser
         else
           @toAssignable m.expression
       return node
-    @fail 'the left side of = is not something that can be assigned to (expected a variable, property or destructuring pattern)'
+    if node?.className in ['Null', 'Undefined', 'Bool']
+      word = switch node.className
+        when 'Null' then 'nothing'
+        when 'Undefined' then 'missing'
+        else (if node.data then 'yes' else 'no')
+      meaning = switch node.className
+        when 'Null' then 'null'
+        when 'Undefined' then 'undefined'
+        else "#{node.data}"
+      @fail "#{word} is a keyword and cannot be assigned to", null, {code: 'MS1106', atNode: node, why: "#{word} is MambaScript's spelling of the value #{meaning}; it cannot hold a value of its own.", fix: "choose another name, e.g. #{word}Items or is#{word[0].toUpperCase() + word[1..]}."}
+    @fail 'the left side of = is not something that can be assigned to', null, {code: 'MS1105', why: 'The left side of = must be a variable, a property (a.b or a[i]) or a destructuring pattern ({a, b} or [x, y]).', fix: 'swap the sides if the value is on the left, or assign to a variable.'}
 
   # vardef (grammar.pegjs:1433): `name :: Type` without `=`
   vardefNode: (left, type, start) ->
@@ -694,7 +813,7 @@ class Parser
       @next() if op.length > 4 and op.slice(0, 4) is 'not '
       if @at NEWLINE
         if @kindAt(@i + 1) is INDENT
-          @fail "unexpected indentation after the operator #{op}; the right operand must be on the same line or the next line at the same indentation", @i + 1
+          @fail "the right side of #{op} is indented", @i + 1, {code: 'MS1107', why: "After an operator at the end of a line, the right operand may follow on the next line only at the same indentation; an indented line starts a block, and #{op} does not take a block.", fix: 'put the right operand on the same line, or outdent it to match the start of this line.'}
         @skip()
       right = null
       right = @parseExpressionworthyOrNull noObj if @startsExpressionworthy @i
@@ -746,9 +865,9 @@ class Parser
   # nfe: `do f = -> ...` (a named function expression)
   parseNfe: (start) ->
     a = @parseAssignable()
-    @fail 'expected = in the named function expression' unless @at T.ASSIGN
+    @fail 'expected = in the named function expression', null, {code: 'MS1116', why: 'A named function is written name = (args) -> body.', fix: 'add the = between the name and the function.'} unless @at T.ASSIGN
     @next()
-    @fail 'expected a function literal' unless @isFunctionStart @i
+    @fail 'expected a function literal', null, {code: 'MS1116', why: 'A function is written (args) -> body or (args) => body; -> alone is a function with no parameters.', fix: 'write the function with -> or =>.'} unless @isFunctionStart @i
     f = @parseFunctionLiteral()
     @rp new CS.AssignOp(a, f), start
 
@@ -790,7 +909,7 @@ class Parser
         node = @rp new CS.Super(args), start
         return @parseChain node, start, noObj, yes
       if (@at(T.DOT) or @at(T.LBRACKET) or @at(T.DCOLON)) and not @spaceBefore(@i)
-        @fail 'super followed by a property access is not supported; call super(...) or use the parent class directly'
+        @fail 'super followed by a property access is not supported', null, {code: 'MS1117', why: 'super(...) calls the parent constructor or the parent version of the current method; its result is not meant to be chained.', fix: 'call super(...) on its own line, then work with the result through this (@), or call the parent class directly: Parent::method.call this, args.'}
       args = @implicitArgumentsOrNull @i, noObj
       return @rp new CS.Super(args), start if args?
       return @rp new CS.Super([]), start
@@ -809,7 +928,7 @@ class Parser
       e = @parseExpressionworthyOrNull noObj
       return @rp new CS.NewOp(e, []), start if e?
     unless CAN_START[k] is 1
-      @fail "expected a class or constructor after new, found #{@describe @i}"
+      @fail "expected a class or constructor after make, found #{@describe @i}", null, {code: 'MS1118', why: 'make (new) creates an instance, so it must be followed by the blueprint or constructor to instantiate.', fix: 'write make ClassName or make ClassName(arguments).'}
     if PREFIX_OP_CLASS[k]? or k is T.WAITFORALL or k is T.DO
       e = @parsePrefix noObj
       return @rp new CS.NewOp(e, []), start
@@ -1016,7 +1135,7 @@ class Parser
   parseMemberName: ->
     k = @kind()
     unless isWordKind k
-      @fail "expected a property name, found #{@describe @i}"
+      @fail "expected a property name after the dot, found #{@describe @i}", null, {code: 'MS1112', why: 'After a dot comes the name of a property (user.name) or a keyword used as a name (user.class).', fix: 'add the property name, or remove the dot.'}
     @text @next()
 
   # `[ ... ]` after an expression: dynamic member access or slice
@@ -1065,7 +1184,7 @@ class Parser
       @expectDedent()
       @skipNewline()
     unless @at T.RPAREN
-      @fail "expected ) to close the call that started on line #{@lines[open]}, column #{@cols[open]}, found #{@describe @i}"
+      @fail "expected ) to close the call that started on line #{@lines[open]}, column #{@cols[open]}, found #{@describe @i}", null, {code: 'MS1111', opener: open, openerLabel: 'the call was opened here', why: 'The parentheses of a call must be closed on the same expression.', fix: 'add the closing ), or check the arguments for an unclosed bracket or string.'}
     @next()
     args
 
@@ -1194,13 +1313,15 @@ class Parser
           e = @parseExpression()
           @skipNewline()
         unless @at T.RPAREN
-          @fail "expected ) to close the ( on line #{@lines[t]}, column #{@cols[t]}, found #{@describe @i}"
+          if @at T.COMMA
+            @fail "expected ) to close the ( on line #{@lines[t]}, column #{@cols[t]}, found ','", null, {code: 'MS1108', opener: t, openerLabel: 'the ( was opened here', why: 'Parentheses group one expression; a comma inside them only makes sense in a parameter list that is followed by -> or =>, or in a call.', fix: 'for a function write (a, b) -> body; for a list write [a, b]; for a call put the function name before the (.'}
+          @fail "expected ) to close the ( on line #{@lines[t]}, column #{@cols[t]}, found #{@describe @i}", null, {code: 'MS1108', opener: t, openerLabel: 'the ( was opened here', why: 'Parentheses must be balanced; this ( is still open.', fix: 'add the closing ), or check the expression inside for an unclosed bracket or string.'}
         @next()
         return @r e.clone(), t
       when T.ARROW, T.FAT_ARROW, T.DCOLON then return @parseFunctionLiteral()
     if CAN_START_STATEMENT[k] is 1
-      @fail "#{@text @i} cannot be used as a value here"
-    @fail "unexpected #{@describe @i}"
+      @unexpected @i
+    @unexpected @i
 
   parseMacro: ->
     t = @i
@@ -1212,7 +1333,7 @@ class Parser
       when '__TIME__' then @rp new CS.String((new Date).toTimeString().slice 0, 8), t
       when '__DATETIMEMS__' then @rp new CS.Int(+new Date), t
       when '__MAMBA_VERSION__' then @rp new CS.String(pkg.version), t
-      else @fail "unknown macro #{name}", t
+      else @fail "#{name} is not a macro", t, {code: 'MS1115', why: 'The macros are __LINE__, __FILENAME__, __DATE__, __TIME__, __DATETIMEMS__ and __MAMBA_VERSION__.', fix: 'check the spelling, or use a plain variable name without double underscores.'}
 
   # ---- array literals and ranges (grammar.pegjs:986-1012) -------------------
 
@@ -1246,7 +1367,7 @@ class Parser
           @next()
           right = @parseSecondaryExpression no
           unless @at T.RBRACKET
-            @fail "expected ] to close the range that started on line #{@lines[t]}, found #{@describe @i}"
+            @fail "expected ] to close the range that started on line #{@lines[t]}, found #{@describe @i}", null, {code: 'MS1127', opener: t, openerLabel: 'the range was opened here', why: 'A range is [start..end] (inclusive) or [start...end] (exclusive), with one expression on each side.', fix: 'add the closing ], or check the two bounds.'}
           @next()
           return @rp new CS.Range(inclusive, e, right), t
         if @at(T.ELLIPSIS) and not @spaceBefore(@i)
@@ -1268,7 +1389,7 @@ class Parser
       @expectDedent()
     @skipNewline()
     unless @at T.RBRACKET
-      @fail "expected ] to close the [ on line #{@lines[t]}, column #{@cols[t]}, found #{@describe @i}"
+      @fail "expected ] to close the [ on line #{@lines[t]}, column #{@cols[t]}, found #{@describe @i}", null, {code: 'MS1109', opener: t, openerLabel: 'the [ was opened here', why: 'Brackets must be balanced; this [ is still open.', fix: 'add the closing ], or separate the array members with commas or newlines.'}
     @next()
     @rp new CS.ArrayInitialiser(members), t
 
@@ -1286,9 +1407,9 @@ class Parser
     if k is T.STRING_START
       node = @parseString()
       unless node instanceof CS.String
-        @fail 'an object key cannot be an interpolated string', t
+        @fail 'an object key cannot be an interpolated string', t, {code: 'MS1114', why: 'Object keys are names, plain strings or numbers; an interpolated string is computed at run time.', fix: 'build the object first and assign the computed key afterwards: obj["#{key}"] = value.'}
       return node
-    @fail "expected an object key, found #{@describe @i}"
+    @fail "expected an object key, found #{@describe @i}", null, {code: 'MS1113', why: 'Inside {…} each member is key: value or a shorthand name.', fix: 'add a key before the colon, or remove the stray comma.'}
 
   parseObjectLiteral: ->
     t = @i
@@ -1319,7 +1440,7 @@ class Parser
       @expectDedent()
     @skipNewline()
     unless @at T.RBRACE
-      @fail "expected } to close the { on line #{@lines[t]}, column #{@cols[t]}, found #{@describe @i}"
+      @fail "expected } to close the { on line #{@lines[t]}, column #{@cols[t]}, found #{@describe @i}", null, {code: 'MS1110', opener: t, openerLabel: 'the { was opened here', why: 'Braces must be balanced; this { is still open.', fix: 'add the closing }, or separate the members with commas or newlines.'}
     @next()
     @rp new CS.ObjectInitialiser(members), t
 
@@ -1400,7 +1521,7 @@ class Parser
         pieces.push @parseExpression()
         @expect T.INTERP_END, '} to close the interpolation'
       else
-        @fail "unexpected #{@describe @i} inside a string"
+        @fail "unexpected #{@describe @i} inside a string interpolation", null, {code: 'MS1011', why: 'Inside #{…} there is exactly one expression, then the closing }.', fix: 'close the interpolation with }, or check the expression inside it.'}
     @next()
     if pieces.length is 0
       return @rp new CS.String(''), t
@@ -1440,7 +1561,7 @@ class Parser
         pieces.push @parseExpression()
         @expect T.INTERP_END, '} to close the interpolation'
       else
-        @fail "unexpected #{@describe @i} inside a heregex"
+        @fail "unexpected #{@describe @i} inside a heregex interpolation", null, {code: 'MS1018', why: 'Inside #{…} in a heregex there is exactly one expression, then the closing }.', fix: 'close the interpolation with }, or check the expression inside it.'}
     endTok = @next()
     flags = @vals[endTok].split ''
     interp = if pieces.length is 0 then new CS.String('') else createInterpolationIn(pieces, @raw)
@@ -1465,7 +1586,7 @@ class Parser
         else
           params = @parseParameterList()
       unless @at T.RPAREN
-        @fail "expected ) to close the parameter list that started on line #{@lines[t]}, found #{@describe @i}"
+        @fail "expected ) to close the parameter list that started on line #{@lines[t]}, found #{@describe @i}", null, {code: 'MS1108', opener: t, openerLabel: 'the parameter list was opened here', why: 'A parameter list is (a, b = 1, rest...) followed by -> or =>.', fix: 'add the closing ), or separate the parameters with commas.'}
       @next()
     returnType = null
     if @at T.DCOLON
@@ -1474,7 +1595,7 @@ class Parser
         returnType = @parseReturnTypeExpr()
     k = @kind()
     unless k is T.ARROW or k is T.FAT_ARROW
-      @fail "expected -> or => to start the function body, found #{@describe @i}"
+      @fail "expected -> or => after the parameter list, found #{@describe @i}", null, {code: 'MS1116', why: 'A parameter list in parentheses must be followed by -> or => to make a function; otherwise the parentheses are just a grouped expression.', fix: 'add -> after the ), or remove the parentheses if you meant a value.'}
     @next()
     body = null
     if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
@@ -1524,12 +1645,12 @@ class Parser
       node = @parsePrimary yes
       return @toAssignable node
     unless k is IDENT or k is T.AT or k is T.THIS or isWordKind(k) or CAN_START[k] is 1
-      @fail "expected a variable, property or destructuring pattern, found #{@describe @i}"
+      @fail "expected a variable, property or destructuring pattern, found #{@describe @i}", null, {code: 'MS1105', why: 'This position names where a value goes: a variable, a property (a.b or a[i]) or a pattern ({a, b} or [x, y]).', fix: 'write a name here.'}
     node = @parsePrimary yes
     node = @parseChain node, t, yes, no
     if node instanceof CS.Identifier
       if node.data is 'arguments' or node.data is 'eval'
-        @fail "#{node.data} cannot be used as an assignment target", t
+        @fail "#{node.data} cannot be used as an assignment target", t, {code: 'MS1106', why: "#{node.data} is a keyword or a literal value; it cannot hold a value.", fix: 'choose a name that is not a keyword (the reserved words are listed in the docs).'}
       if @at(T.DCOLON) and @spaceBefore(@i)
         dcolon = @next()
         type = @parseTypeExpr()
@@ -1556,7 +1677,7 @@ class Parser
       if @canStartExpression(@i) or CAN_START_STATEMENT[@kind()] is 1
         return @parseStatement()
       return null
-    @fail "expected an indented block or `then`, found #{@describe @i}"
+    @fail "expected an indented block or then, found #{@describe @i}", null, {code: 'MS1119', why: 'if, unless, while, until, forEvery and consider need a body: an indented block on the next line, or then followed by one statement on the same line.', fix: 'indent the body on the next line, or write then and the statement on this line.'}
 
   # functionBody: TERMINDENT block DEDENT / statement
   parseFunctionBody: ->
@@ -1646,7 +1767,7 @@ class Parser
           @next()
           alt = @parseFunctionBody()
         else
-          @fail "expected `when` or `else` inside the switch, found #{@describe @i}"
+          @fail "expected when or otherwise inside the consider block, found #{@describe @i}", null, {code: 'MS1120', why: 'Inside consider every branch starts with when value (one or more values, comma separated) or otherwise.', fix: 'start this line with when, or outdent it to leave the consider block.'}
         if @at(NEWLINE) and (@kindAt(@i + 1) is T.WHEN or @kindAt(@i + 1) is T.ELSE)
           @skip()
           continue
@@ -1656,7 +1777,7 @@ class Parser
       @next()
       cases.push @parseCase() if @at T.WHEN
     else
-      @fail "expected an indented block of `when` cases, found #{@describe @i}"
+      @fail "expected an indented block of when branches, found #{@describe @i}", null, {code: 'MS1120', why: 'consider needs at least one when branch, indented under it.', fix: 'add an indented when value line with its body.'}
     @rp new CS.Switch(e, cases, alt), t
 
   parseCase: ->
@@ -1687,7 +1808,7 @@ class Parser
         @next()
         second = @parseAssignable()
     if @at T.IN
-      @fail 'own can only be used with `of`' if own
+      @fail 'own can only be used with of', null, {code: 'MS1121', why: 'own keeps only the keys an object owns (forEvery own key, value of obj); arrays and iterables have no own keys to filter.', fix: 'remove own, or loop with of over an object.'} if own
       @next()
       target = @parseAssignment prefix
       step = null
@@ -1702,8 +1823,8 @@ class Parser
       return {isIn: yes, val: first, key: second, target, step, filter}
     if @at T.OF
       if isEvery and not prefix
-        @fail 'forEvery ... of is only available as a statement, not as a postfix'
-      @fail 'expected a variable before `of`' unless first?
+        @fail 'a key-value loop (of) cannot be written in postfix form', null, {code: 'MS1121', why: 'present k for k, v of obj is ambiguous with a comprehension over values, so the of form is a statement only.', fix: 'write the loop as a statement with an indented body.'}
+      @fail 'expected a variable before of', null, {code: 'MS1121', why: 'A key-value loop names at least the key: forEvery key of obj, or forEvery key, value of obj.', fix: 'add the variable name before of.'} unless first?
       @next()
       target = @parseAssignment prefix
       filter = null
@@ -1711,7 +1832,7 @@ class Parser
         @next()
         filter = @parseAssignment prefix
       return {isIn: no, own, key: first, val: second, target, filter}
-    @fail "expected `in` or `of` in the loop header, found #{@describe @i}"
+    @fail "expected in or of in the loop header, found #{@describe @i}", null, {code: 'MS1121', why: 'A loop header is forEvery item in list (values), or forEvery key, value of object (keys).', fix: 'add in or of after the loop variables.'}
 
   parseFor: ->
     t = @i
@@ -1845,10 +1966,10 @@ class Parser
       return @rp new CS.FunctionApplication(req, [s]), t
     a = @parseAssignable()
     unless @at(IDENT) and @text(@i) is 'from'
-      @fail "expected `from` after the name in a grab statement, found #{@describe @i}"
+      @fail "expected from after the name in a grab statement, found #{@describe @i}", null, {code: 'MS1122', why: "grab x from 'module' binds the module's export to x; grab 'module' alone just loads the module.", fix: "add from 'module-name' after the name."}
     @next()
     unless @at T.STRING_START
-      @fail "expected a module name in quotes after `from`, found #{@describe @i}"
+      @fail "expected a module name in quotes after from, found #{@describe @i}", null, {code: 'MS1122', why: 'The module name is a string, exactly as you would pass it to require.', fix: "write it in quotes: grab join from 'path'."}
     s = @parseString()
     req = @c new CS.FunctionApplication(@c(new CS.Identifier('require'), s), [s]), s
     @rp new CS.AssignOp(a, req), t
@@ -1877,7 +1998,7 @@ class Parser
     ident = @parsePrimary yes
     ident = @parseChain ident, identStart, yes, no
     unless @at(NEWLINE) and @kindAt(@i + 1) is INDENT
-      @fail 'expected an indented block after the module name'
+      @fail 'expected an indented block after the module name', null, {code: 'MS1123', why: 'module Name opens a namespace whose members are declared in an indented block.', fix: 'indent the members on the lines below, or remove the module line.'}
     @skip()
     @skip()
     block = @parseBlock no
@@ -1918,7 +2039,7 @@ class Parser
       @expectDedent() if indented
       @skipNewline()
       unless @at T.RBRACE
-        @fail "expected } to close the type block opened on line #{@lines[open]}, found #{@describe @i}"
+        @fail "expected } to close the type block opened on line #{@lines[open]}, found #{@describe @i}", null, {code: 'MS1123', opener: open, openerLabel: 'the type block was opened here', why: 'An inline struct type is {name :: Type, other :: Type}.', fix: 'add the closing }, or separate the members with commas or newlines.'}
       @next()
     else if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
       @skip()
@@ -1976,7 +2097,7 @@ class Parser
         returnType = @parseTypeExpr()
         return {arguments: args, returnType, nodeType: 'functionType'}
       if args.length > 1
-        @fail 'expected -> after the argument types of a function type'
+        @fail 'expected -> after the argument types of a function type', null, {code: 'MS1123', why: 'A function type lists its argument types, then -> and the return type: (Int, String) -> Boolean, or Int * String -> Boolean.', fix: 'add -> and the return type.'}
       return @parseTypeFunctionTail [first]
     id = @parseTypeIdentifier()
     @parseTypeFunctionTail [id]
@@ -1991,7 +2112,7 @@ class Parser
       returnType = @parseTypeExpr()
       return {arguments: args, returnType, nodeType: 'functionType'}
     if args.length > 1
-      @fail 'expected -> after the argument types of a function type'
+      @fail 'expected -> after the argument types of a function type', null, {code: 'MS1123', why: 'A function type lists its argument types, then -> and the return type: (Int, String) -> Boolean, or Int * String -> Boolean.', fix: 'add -> and the return type.'}
     args[0]
 
   # returnTypeExpr = typeBlock / "(" typeFunction ")" / typeIdentifier
@@ -2023,7 +2144,7 @@ class Parser
         inner = @parseTypeIdentifier()
         @expect T.RPAREN, ')'
         return @rp inner, t
-      @fail "expected a type name, found #{@describe @i}"
+      @fail "expected a type after ::, found #{@describe @i}", null, {code: 'MS1123', why: 'After :: comes a type: Int, Float, Number, String, Boolean, Any, a struct or blueprint name, T[] for an array, T? for a nullable value, or (A) -> B for a function.', fix: 'write the type, or remove the :: to leave the value untyped.'}
     ref = @text @next()
     while @at(T.DOT) and isWordKind(@kindAt @i + 1)
       @next()
@@ -2068,7 +2189,7 @@ class Parser
       @splitGt = 0
       @next()
     else
-      @fail "expected > to close the type arguments, found #{@describe @i}"
+      @fail "expected > to close the type arguments, found #{@describe @i}", null, {code: 'MS1123', why: 'Type arguments are written between angle brackets: Box<Int>, Pair<String, Int>.', fix: 'add the closing >, or separate the type arguments with commas.'}
     return
 
 # ---------------------------------------------------------------------------
