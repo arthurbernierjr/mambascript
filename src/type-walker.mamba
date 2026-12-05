@@ -462,6 +462,14 @@ walkAssignOp = (node, scope) ->
       return unless checkType scope, node, left, right
 
     for member in left.members
+      if member.computed
+        walk member.key, scope
+        if member.expression instanceof MS.Identifier and not scope.getVarInScope(member.expression.data)
+          scope.addVar
+            nodeType: 'variable'
+            identifier: createIdentifier(left)
+            typeAnnotation: ImplicitAny
+        continue
       if member instanceof MS.Rest
         symbol = member.expression.data
         unless scope.getVarInScope(symbol)
@@ -671,9 +679,10 @@ walkObjectInitializer = (node, scope) ->
 
   props = []
 
-  for member in node.members when not member.key?
+  for member in node.members when not member.key? or member.computed
+    walk member.key, nextScope if member.computed
     walk member.expression, nextScope
-  for {expression, key} in node.members when key?
+  for {expression, key, computed} in node.members when key? and not computed
     walk expression, nextScope
     props.push
       implicit: true
