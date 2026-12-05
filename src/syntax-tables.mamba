@@ -1,0 +1,207 @@
+# Shared tables for the hand-written lexer (src/lexer.mamba) and parser
+# (src/fast-parser.mamba). Everything here mirrors src/grammar.pegjs, which
+# remains the reference grammar; tdd/parser/tables.spec.mamba checks that the
+# operator tables and reserved words still match it.
+
+# ---------------------------------------------------------------------------
+# Token kinds. One small integer per kind; `names[kind]` gives the name back.
+# Keyword aliases that the grammar treats identically share a kind
+# (`bail` is BREAK, `otherwise` is ELSE, ...). Words whose spelling matters
+# downstream keep their own kind (`class` vs `blueprint`, `is` vs `==`).
+# ---------------------------------------------------------------------------
+KIND_NAMES = [
+  'EOF', 'NEWLINE', 'INDENT', 'DEDENT'
+  'IDENT', 'NUMBER_INT', 'NUMBER_FLOAT'
+  'STRING_START', 'STRING_PIECE', 'STRING_END', 'INTERP_START', 'INTERP_END'
+  'REGEX', 'HEREGEX_START', 'HEREGEX_PIECE', 'HEREGEX_END', 'JSLITERAL', 'MACRO'
+  # keywords
+  'AND', 'ALSO', 'OR', 'NOT', 'IS', 'ISNT', 'AINT', 'IN', 'OF', 'HAS'
+  'INSTANCEOF', 'AREYOUA', 'EXTENDS', 'INHERITSFROM', 'ORELSE', 'EXISTS'
+  'NEW', 'DELETE', 'TYPEOF', 'DO', 'WAITFORIT', 'WAITFORALL'
+  'IF', 'UNLESS', 'ELSE', 'THEN', 'WHILE', 'UNTIL', 'LOOP', 'FOR', 'FOREVERY'
+  'OWN', 'BY', 'WHEN', 'SWITCH', 'TRY', 'CATCH', 'FINALLY'
+  'CLASS', 'BLUEPRINT', 'IMPLEMENTS', 'SUPER', 'STRUCT'
+  'RETURN', 'BREAK', 'CONTINUE', 'THROW', 'PANIC', 'DEBUGGER', 'GRAB', 'SHARE'
+  'TRUE', 'FALSE', 'NULL', 'UNDEFINED', 'THIS', 'RESERVED'
+  # punctuation
+  'AT', 'DOT', 'DCOLON', 'LBRACKET', 'RBRACKET', 'LPAREN', 'RPAREN', 'LBRACE', 'RBRACE'
+  'COMMA', 'SEMI', 'COLON', 'ASSIGN', 'COMPOUND_ASSIGN', 'EXISTS_ASSIGN'
+  'ARROW', 'FAT_ARROW', 'DOTDOT', 'ELLIPSIS', 'QUESTION'
+  'PLUSPLUS', 'MINUSMINUS', 'PLUS', 'MINUS', 'STAR', 'SLASH', 'PERCENT', 'STARSTAR'
+  'LT', 'GT', 'LTE', 'GTE', 'EQEQ', 'NEQ', 'SHL', 'SHR', 'USHR'
+  'AMP', 'PIPE', 'CARET', 'AMPAMP', 'PIPEPIPE', 'TILDE', 'BANG'
+]
+
+T = {}
+for name, i in KIND_NAMES
+  T[name] = i
+
+# Token flags (bit set in the `flags` array)
+FLAG_SPACE_BEFORE = 1       # whitespace, comment or `\`-newline precedes the token on its line (the grammar's `__`)
+FLAG_NL_BEFORE_INDENT = 2   # on a NEWLINE token that is directly followed by INDENT
+FLAG_HEREDOC = 4            # on STRING_START: """ or ''' string
+FLAG_DOUBLE_QUOTE = 8       # on STRING_START: " or """ (interpolating) string
+FLAG_NEWLINE_BEFORE = 16    # a newline (possibly with blank lines) precedes the token; set on the first token of a line
+# HEREGEX_PIECE sub kinds, stored in the flags byte above the shared bits
+HEREGEX_WS = 32
+HEREGEX_TEXT = 64
+HEREGEX_CLASS = 96          # characters inside a `[...]` class: positioned (with `p`) at the class's `[`, not generated
+HEREGEX_ESCAPE = 128        # `\x` escapes and the `/` `//` pieces: rp, not generated
+HEREGEX_CLASS_OPEN = 160    # the `[` of a class
+HEREGEX_CLASS_CLOSE = 192   # the `]` of a class
+HEREGEX_SUBKIND_MASK = 224
+
+# ---------------------------------------------------------------------------
+# Reserved words (grammar.pegjs SharedKeywords / CSKeywords / JSKeywords) and
+# the token kind each one produces.
+# ---------------------------------------------------------------------------
+KEYWORD_KIND =
+  # SharedKeywords
+  'true': T.TRUE, 'false': T.FALSE, 'null': T.NULL, 'this': T.THIS, 'new': T.NEW
+  'delete': T.DELETE, 'typeof': T.TYPEOF, 'instanceof': T.INSTANCEOF, 'in': T.IN
+  'return': T.RETURN, 'throw': T.THROW, 'break': T.BREAK, 'continue': T.CONTINUE
+  'debugger': T.DEBUGGER, 'if': T.IF, 'else': T.ELSE, 'switch': T.SWITCH, 'for': T.FOR
+  'while': T.WHILE, 'do': T.DO, 'try': T.TRY, 'catch': T.CATCH, 'finally': T.FINALLY
+  'class': T.CLASS, 'extends': T.EXTENDS, 'super': T.SUPER
+  # CSKeywords
+  'waitForIt': T.WAITFORIT, 'waitForAll': T.WAITFORALL, 'panic': T.PANIC
+  'attempt': T.TRY, 'onFail': T.CATCH, 'regardless': T.FINALLY, 'otherwise': T.ELSE
+  'keepGoing': T.CONTINUE, 'bail': T.BREAK, 'consider': T.SWITCH, 'exists': T.EXISTS
+  'orElse': T.ORELSE, 'aint': T.AINT, 'nothing': T.NULL, 'missing': T.UNDEFINED
+  'has': T.HAS, 'grab': T.GRAB, 'share': T.SHARE, 'make': T.NEW
+  'undefined': T.UNDEFINED, 'then': T.THEN, 'unless': T.UNLESS, 'until': T.UNTIL
+  'loop': T.LOOP, 'off': T.FALSE, 'by': T.BY, 'when': T.WHEN, 'thanos': T.DELETE
+  'areYouA': T.AREYOUA, 'and': T.AND, 'also': T.ALSO, 'or': T.OR, 'isnt': T.ISNT
+  'is': T.IS, 'not': T.NOT, 'yes': T.TRUE, 'no': T.FALSE, 'on': T.TRUE, 'of': T.OF
+  'struct': T.STRUCT, 'inheritsFrom': T.INHERITSFROM, 'forEvery': T.FOREVERY
+  'blueprint': T.BLUEPRINT
+  # JSKeywords: reserved, usable only as member names and object keys
+  'case': T.RESERVED, 'default': T.RESERVED, 'function': T.RESERVED, 'var': T.RESERVED
+  'void': T.RESERVED, 'with': T.RESERVED, 'const': T.RESERVED, 'let': T.RESERVED
+  'enum': T.RESERVED, 'export': T.RESERVED, 'import': T.RESERVED, 'native': T.RESERVED
+  'implements': T.IMPLEMENTS, 'interface': T.RESERVED, 'package': T.RESERVED
+  'private': T.RESERVED, 'protected': T.RESERVED, 'public': T.RESERVED
+  'static': T.RESERVED, 'yield': T.RESERVED
+
+# Words the grammar recognises but does not reserve (they stay identifiers;
+# the parser checks the identifier text where the grammar uses them).
+CONTEXTUAL_WORDS = ['own', 'from', 'module']
+
+# Compile-time macros (grammar.pegjs `macro`). Any identifier that STARTS with
+# one of these is reserved by the grammar (`$(macro)` has no `!identifierPart`).
+MACRO_NAMES = ['__LINE__', '__FILENAME__', '__DATE__', '__TIME__', '__DATETIMEMS__', '__MAMBA_VERSION__']
+
+# The grammar's SharedKeywords + CSKeywords + JSKeywords, for the tables spec.
+RESERVED_WORDS = (word for own word of KEYWORD_KIND)
+
+# ---------------------------------------------------------------------------
+# Operators (grammar.pegjs lines 4-60). The parser works with the operator's
+# source spelling ("or", "||", "+", ...) exactly as the PEG actions did.
+# ---------------------------------------------------------------------------
+
+# operator spelling -> CS node class name (constructorLookup)
+BINARY_OP_CLASS =
+  '||': 'LogicalOrOp', 'or': 'LogicalOrOp'
+  '&&': 'LogicalAndOp', 'and': 'LogicalAndOp', 'also': 'LogicalAndOp'
+  '|': 'BitOrOp', '^': 'BitXorOp', '&': 'BitAndOp'
+  '?': 'ExistsOp', 'orElse': 'ExistsOp'
+  '==': 'EQOp', 'is': 'EQOp', '!=': 'NEQOp', 'isnt': 'NEQOp', 'aint': 'NEQOp'
+  '<=': 'LTEOp', '>=': 'GTEOp', '<': 'LTOp', '>': 'GTOp'
+  'extends': 'ExtendsOp', 'inheritsFrom': 'ExtendsOp'
+  'instanceof': 'InstanceofOp', 'areYouA': 'InstanceofOp'
+  'in': 'InOp', 'of': 'OfOp', 'has': 'OfOp'   # `a has b` builds OfOp(b, a): operands swapped
+  '<<': 'LeftShiftOp', '>>': 'SignedRightShiftOp', '>>>': 'UnsignedRightShiftOp'
+  '+': 'PlusOp', '-': 'SubtractOp', '*': 'MultiplyOp', '/': 'DivideOp', '%': 'RemOp'
+  '**': 'ExpOp'
+
+SWAPPED_OPS = ['has']
+NEGATABLE_OPS = ['instanceof', 'areYouA', 'in', 'of']
+CHAINABLE_COMPARISON_OPS = ['<=', '>=', '<', '>', '==', 'is', '!=', 'isnt']
+RIGHT_ASSOC_OPS = [';', '=', '?', 'orElse', '**']
+PRECEDENCE_HIERARCHY = [
+  ['or', '||']
+  ['and', '&&', 'also']
+  ['|']
+  ['^']
+  ['&']
+  ['?', 'orElse']
+  ['is', '==', 'isnt', '!=', 'aint']
+  ['instanceof', 'areYouA', 'in', 'of', 'has', '<=', '>=', '<', '>']
+  ['<<', '>>', '>>>']
+  ['+', '-']
+  ['*', '/', '%']
+  ['**']
+]
+
+# operator spelling -> precedence level (higher binds tighter), as foldBinaryExpr computes it
+PRECEDENCE = {}
+for level, i in PRECEDENCE_HIERARCHY
+  for op in level
+    PRECEDENCE[op] = i
+for op in NEGATABLE_OPS
+  PRECEDENCE['not ' + op] = PRECEDENCE[op]
+
+# token kind -> binary operator spelling (word operators and symbols)
+BINARY_OP_OF_KIND = {}
+BINARY_OP_OF_KIND[T.OR] = 'or'
+BINARY_OP_OF_KIND[T.PIPEPIPE] = '||'
+BINARY_OP_OF_KIND[T.AND] = 'and'
+BINARY_OP_OF_KIND[T.ALSO] = 'also'
+BINARY_OP_OF_KIND[T.AMPAMP] = '&&'
+BINARY_OP_OF_KIND[T.PIPE] = '|'
+BINARY_OP_OF_KIND[T.CARET] = '^'
+BINARY_OP_OF_KIND[T.AMP] = '&'
+BINARY_OP_OF_KIND[T.QUESTION] = '?'
+BINARY_OP_OF_KIND[T.ORELSE] = 'orElse'
+BINARY_OP_OF_KIND[T.EQEQ] = '=='
+BINARY_OP_OF_KIND[T.IS] = 'is'
+BINARY_OP_OF_KIND[T.NEQ] = '!='
+BINARY_OP_OF_KIND[T.ISNT] = 'isnt'
+BINARY_OP_OF_KIND[T.AINT] = 'aint'
+BINARY_OP_OF_KIND[T.LTE] = '<='
+BINARY_OP_OF_KIND[T.GTE] = '>='
+BINARY_OP_OF_KIND[T.LT] = '<'
+BINARY_OP_OF_KIND[T.GT] = '>'
+BINARY_OP_OF_KIND[T.EXTENDS] = 'extends'
+BINARY_OP_OF_KIND[T.INHERITSFROM] = 'inheritsFrom'
+BINARY_OP_OF_KIND[T.INSTANCEOF] = 'instanceof'
+BINARY_OP_OF_KIND[T.AREYOUA] = 'areYouA'
+BINARY_OP_OF_KIND[T.IN] = 'in'
+BINARY_OP_OF_KIND[T.OF] = 'of'
+BINARY_OP_OF_KIND[T.HAS] = 'has'
+BINARY_OP_OF_KIND[T.SHL] = '<<'
+BINARY_OP_OF_KIND[T.SHR] = '>>'
+BINARY_OP_OF_KIND[T.USHR] = '>>>'
+BINARY_OP_OF_KIND[T.PLUS] = '+'
+BINARY_OP_OF_KIND[T.MINUS] = '-'
+BINARY_OP_OF_KIND[T.STAR] = '*'
+BINARY_OP_OF_KIND[T.SLASH] = '/'
+BINARY_OP_OF_KIND[T.PERCENT] = '%'
+BINARY_OP_OF_KIND[T.STARSTAR] = '**'
+
+# Compound assignment: spelling of the operator part (grammar.pegjs CompoundAssignmentOperators).
+# The lexer stores the spelling in `vals`; the parser maps it with BINARY_OP_CLASS.
+COMPOUND_ASSIGN_OPS = ['&&', 'and', 'also', '||', 'or', '**', '?', '&', '^', '|', '*', '/', '%', '+', '-', '<<', '>>>', '>>']
+
+# Prefix operators (grammar.pegjs prefixConstructorLookup): token kind -> CS class name.
+PREFIX_OP_CLASS = {}
+PREFIX_OP_CLASS[T.PLUSPLUS] = 'PreIncrementOp'
+PREFIX_OP_CLASS[T.MINUSMINUS] = 'PreDecrementOp'
+PREFIX_OP_CLASS[T.PLUS] = 'UnaryPlusOp'
+PREFIX_OP_CLASS[T.MINUS] = 'UnaryNegateOp'
+PREFIX_OP_CLASS[T.BANG] = 'LogicalNotOp'
+PREFIX_OP_CLASS[T.NOT] = 'LogicalNotOp'
+PREFIX_OP_CLASS[T.TILDE] = 'BitNotOp'
+PREFIX_OP_CLASS[T.TYPEOF] = 'TypeofOp'
+PREFIX_OP_CLASS[T.DELETE] = 'DeleteOp'
+PREFIX_OP_CLASS[T.WAITFORIT] = 'AwaitOp'
+# DO and WAITFORALL are prefix operators with special construction in the parser.
+
+module.exports = {
+  KIND_NAMES, T
+  FLAG_SPACE_BEFORE, FLAG_NL_BEFORE_INDENT, FLAG_HEREDOC, FLAG_DOUBLE_QUOTE, FLAG_NEWLINE_BEFORE
+  HEREGEX_WS, HEREGEX_TEXT, HEREGEX_CLASS, HEREGEX_ESCAPE, HEREGEX_CLASS_OPEN, HEREGEX_CLASS_CLOSE, HEREGEX_SUBKIND_MASK
+  KEYWORD_KIND, CONTEXTUAL_WORDS, MACRO_NAMES, RESERVED_WORDS
+  BINARY_OP_CLASS, SWAPPED_OPS, NEGATABLE_OPS, CHAINABLE_COMPARISON_OPS, RIGHT_ASSOC_OPS
+  PRECEDENCE_HIERARCHY, PRECEDENCE, BINARY_OP_OF_KIND, COMPOUND_ASSIGN_OPS, PREFIX_OP_CLASS
+}

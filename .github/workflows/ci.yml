@@ -23,9 +23,24 @@ jobs:
         run: npm run vendor:verify
       - name: Shipped code has no npm runtime dependencies
         run: npm run check:deps
-      - name: Self-hosting fixpoint build (no swap)
+      - name: Self-hosting fixpoint build (no swap; includes the parser parity gate)
         run: node scripts/build.js --no-swap --strict
       - name: lib/ matches src/
         run: npm run check:sync
-      - name: Tests
+      - name: Parser parity (repo corpus and error fixtures)
+        run: node scripts/parity.js --dir src --dir examples --dir tdd --dir scripts/smoke --errors
+      - name: Tests (default parser)
         run: npm test
+      - name: Tests (PEG parser)
+        run: MAMBA_PARSER=peg npm test
+  perf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Parser performance gate
+        run: node scripts/perf-gate.js

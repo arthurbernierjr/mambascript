@@ -33,6 +33,8 @@ SWITCHES = [
   [      '--source-map-file [FILE]', 'file used as output for source map when using --js']
   [      '--typecheck',        'type check the input (default: on, warnings only; --no-typecheck to disable)']
   [      '--strict',           'fail compilation on type errors']
+  [      '--parser [NAME]',    'parser to use: fast (hand-written) or peg (the previous PEG.js parser)']
+  [      '--tokens',           'output the token stream of the input (fast parser) and exit']
 ]
 
 BANNER = """
@@ -68,7 +70,7 @@ typeCheckMode =
 
 # input validation
 
-unless options.compile or options.js or options.sourceMap or options.parse or options.eval or options.mscodegen or options.help or options.version
+unless options.compile or options.js or options.sourceMap or options.parse or options.eval or options.mscodegen or options.tokens or options.help or options.version
   if positionalArgs.length
     options.eval = on
     options.input = positionalArgs.shift()
@@ -79,8 +81,8 @@ unless options.compile or options.js or options.sourceMap or options.parse or op
 # mutual exclusions
 # - p (parse), c (compile), j (js), source-map, e (eval), mscodegen, repl
 count = (opts...) -> (1 for o in opts when o).length
-if (count options.parse, options.compile, options.js, options.sourceMap, options.eval, options.mscodegen, options.repl) > 1
-  console.error "Error: At most one of --parse (-p), --compile (-c), --js (-j), --source-map, --eval (-e), --mscodegen, or --repl may be used."
+if (count options.parse, options.compile, options.js, options.sourceMap, options.eval, options.mscodegen, options.tokens, options.repl) > 1
+  console.error "Error: At most one of --parse (-p), --compile (-c), --js (-j), --source-map, --eval (-e), --mscodegen, --tokens, or --repl may be used."
   process.exit 1
 
 # - i (input), cli
@@ -138,6 +140,8 @@ if options.help
     Type checking: on by default and reports warnings; --strict turns type errors
     into a failed compile (exit 1); --no-typecheck turns the checker off.
     Environment: MAMBA_TYPECHECK=off|warn|error sets the default for `require` hooks.
+    Parser: --parser peg selects the previous PEG.js parser; MAMBA_PARSER=peg does
+    the same for the `require` hook and jest.
   """
 
 else if options.version
@@ -166,12 +170,20 @@ else
     # strip UTF BOM
     if 0xFEFF is input.charCodeAt 0 then input = input[1..]
 
-    # preprocess
+    if options.tokens
+      process.stdout.write (require './lexer').dumpTokens(input) + '\n'
+      process.exit 0
+
+    # preprocess (PEG parser) or tokenise (fast parser)
     if options.debug
       try
-        console.error '### PREPROCESSED CS ###'
-        preprocessed = Preprocessor.process input, literate: options.literate
-        console.error numberLines humanReadable preprocessed
+        if (options.parser ? process.env.MAMBA_PARSER ? MambaScript.defaultParser) is 'peg'
+          console.error '### PREPROCESSED CS ###'
+          preprocessed = Preprocessor.process input, literate: options.literate
+          console.error numberLines humanReadable preprocessed
+        else
+          console.error '### TOKENS ###'
+          console.error (require './lexer').dumpTokens input
 
     # parse (+ type check)
     try
@@ -182,6 +194,7 @@ else
         filename: inputName
         literate: options.literate
         typeCheck: typeCheckMode
+        parser: options.parser
         warn: (msg) -> console.error msg
     catch e
       console.error e.message

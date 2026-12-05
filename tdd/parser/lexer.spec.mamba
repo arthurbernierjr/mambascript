@@ -1,0 +1,115 @@
+# Token-level checks for src/lexer.mamba: the layout tokens the parser relies
+# on, the string and regex modes, and the spacing flags behind implicit calls.
+lexer = require '../../lib/lexer'
+{T, KIND_NAMES, FLAG_SPACE_BEFORE} = require '../../lib/syntax-tables'
+
+kinds = (src) ->
+  lx = lexer.tokenize src
+  (KIND_NAMES[lx.kinds[i]] for i in [0...lx.n])
+# kinds with the layout tokens made short: `n` newline, `>` indent, `<` dedent
+layout = (src) ->
+  (kinds src).map((k) -> switch k
+    when 'NEWLINE' then 'n'
+    when 'INDENT' then '>'
+    when 'DEDENT' then '<'
+    else k).join ' '
+tokens = (src) ->
+  lx = lexer.tokenize src
+  for i in [0...lx.n]
+    {kind: KIND_NAMES[lx.kinds[i]], text: src.slice(lx.starts[i], lx.ends[i]), line: lx.lines[i], col: lx.cols[i], space: (lx.flags[i] & FLAG_SPACE_BEFORE) isnt 0, val: lx.vals[i]}
+
+describe 'lexer: indentation', ->
+  it 'turns indentation into INDENT / DEDENT pairs with a NEWLINE after each DEDENT', ->
+    expect(layout 'a\n  b\n  c\nd\n').toBe 'IDENT n > IDENT n IDENT n < n IDENT n EOF'
+    return
+
+  it 'closes several levels at once and at the end of input', ->
+    expect(layout 'a\n  b\n    c\n').toBe 'IDENT n > IDENT n > IDENT n < n < n EOF'
+    return
+
+  it 'ignores blank lines and comment-only lines', ->
+    expect(layout 'a\n\n  # note\n  b\n\n').toBe 'IDENT n > IDENT n < n EOF'
+    return
+
+  it 'rejects ambiguous dedents with the line and column', ->
+    err = null
+    try
+      lexer.tokenize 'f = ->\n    a\n  b\n'
+    catch e
+      err = e
+    expect(err.name).toBe 'SyntaxError'
+    expect(err.message).toMatch /ambiguous/
+    expect(err.line).toBe 3
+    return
+
+  it 'closes open indentation before a closing bracket', ->
+    expect(layout 'x = (\n  1\n)\n').toBe 'IDENT ASSIGN LPAREN n > NUMBER_INT n < n RPAREN n EOF'
+    return
+
+  it 'treats CRLF like LF and keeps columns', ->
+    a = tokens 'if x\r\n  y\r\n'
+    b = tokens 'if x\n  y\n'
+    real = (list) -> ("#{t.kind}@#{t.line}:#{t.col}" for t in list when t.kind isnt 'NEWLINE')
+    expect(real a).toEqual real b
+    return
+
+describe 'lexer: strings and interpolation', ->
+  it 'splits an interpolated string into pieces and nested expressions', ->
+    expect(kinds '"a#{"b#{c}"}d"').toEqual ['STRING_START', 'STRING_PIECE', 'INTERP_START', 'STRING_START', 'STRING_PIECE', 'INTERP_START', 'IDENT', 'INTERP_END', 'STRING_END', 'INTERP_END', 'STRING_PIECE', 'STRING_END', 'NEWLINE', 'EOF']
+    return
+
+  it 'decodes escapes and leaves #{ in single-quoted strings alone', ->
+    t = tokens '\'a\\n#{b}\\x41\''
+    expect(t[1].val).toBe 'a\n#{b}A'
+    return
+
+  it 'keeps heredoc data for the parser to strip', ->
+    t = tokens '"""\n  a\n    b\n"""'
+    expect(t[0].kind).toBe 'STRING_START'
+    expect(t[1].val).toBe '\n  a\n    b\n'
+    return
+
+describe 'lexer: regex versus division', ->
+  it 'reads a regex at the start of an expression', ->
+    expect(kinds 'x = /a[/]b/gi').toEqual ['IDENT', 'ASSIGN', 'REGEX', 'NEWLINE', 'EOF']
+    expect((tokens 'x = /a[/]b/gi')[2].val).toEqual {data: 'a[/]b', flags: 'gi'}
+    return
+
+  it 'reads division after a value', ->
+    expect(kinds 'a / b').toEqual ['IDENT', 'SLASH', 'IDENT', 'NEWLINE', 'EOF']
+    expect(kinds 'a[1]/ 1').toEqual ['IDENT', 'LBRACKET', 'NUMBER_INT', 'RBRACKET', 'SLASH', 'NUMBER_INT', 'NEWLINE', 'EOF']
+    expect(kinds 'f(a /b)').toEqual ['IDENT', 'LPAREN', 'IDENT', 'SLASH', 'IDENT', 'RPAREN', 'NEWLINE', 'EOF']
+    return
+
+  it 'reads a regex argument of an implicit call', ->
+    expect(kinds 'a /b/ c').toEqual ['IDENT', 'REGEX', 'IDENT', 'NEWLINE', 'EOF']
+    return
+
+  it 'reads heregexes with comments removed and classes kept', ->
+    t = tokens '/// a  # comment\n  [b] ///g'
+    expect(t[0].kind).toBe 'HEREGEX_START'
+    expect((p.val for p in t when p.kind is 'HEREGEX_PIECE' and p.val isnt '')).toEqual ['a', '[', 'b', ']']
+    expect(t[t.length - 3].val).toBe 'g'
+    return
+
+describe 'lexer: spacing flags', ->
+  it 'records whether a token had whitespace before it', ->
+    expect((t.space for t in tokens 'a -b')[0...3]).toEqual [no, yes, no]
+    expect((t.space for t in tokens 'a - b')[0...3]).toEqual [no, yes, yes]
+    expect((t.space for t in tokens 'a-b')[0...3]).toEqual [no, no, no]
+    return
+
+  it 'reserves the 2.0 keywords and keeps contextual words as identifiers', ->
+    expect(kinds 'consider own from module').toEqual ['SWITCH', 'IDENT', 'IDENT', 'IDENT', 'NEWLINE', 'EOF']
+    expect(kinds 'orElse or onFail on nothing no').toEqual ['ORELSE', 'OR', 'CATCH', 'TRUE', 'NULL', 'FALSE', 'NEWLINE', 'EOF']
+    return
+
+  it 'reports unclosed brackets with the opener', ->
+    err = null
+    try
+      lexer.tokenize 'f = (1,\n'
+    catch e
+      err = e
+    expect(err.message).toMatch /never closed/
+    expect(err.line).toBe 1
+    return
