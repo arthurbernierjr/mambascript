@@ -10,7 +10,7 @@ and ES-module output with a Node loader. What comes next, roughly in order:
 1. PEG fallback: an implicit call on a leading-dot continuation line (`x = list\n  .join ', '`) is rejected (grammar.pegjs:736 allows only member accesses there); the fast parser accepts it. Fix the rule or retire the PEG.
 1. PEG fallback: a statement that starts with `(` (`(f)()`, `(d) = 4`) fails with an internal "v is not defined" in the generated grammar; the fast parser compiles both.
 1. A default on an `@` target in an object pattern (`{@name, @level = 1} = options`) does not parse in either parser; `{@name, @level} = options` does.
-1. `??` and native `?.` output (ES2020) behind an output-target option; `let`/`const` emission; native `**` (so BigInt exponents work).
+1. `??` and native `?.` output (ES2020) behind an output-target option; `let`/`const` emission; native `**` (so BigInt exponents work); native `class` output, so `blueprint X inheritsFrom <an ES6 class>` can call `super()` (ES5 constructors cannot invoke a class constructor without `new`: mamba-sites).
 1. `mamba --watch` for compile-on-save.
 1. Fold the `mambascript` low-level CLI into `mamba` (one command, sub-commands).
 1. Use the 2.0 keywords inside `src/` itself (needs one more bootstrap), then port `vendor/` to MambaScript file by file.
@@ -70,6 +70,12 @@ Still open:
   rejected while `Box<Int>` works);
 - a typed `@` parameter (`constructor: (@name :: String) ->`) parses and compiles (2026-12-05) but the
   checker does not check the call against it (`make G 5` passes under `--strict`);
+- a struct member typed `T[]?` is treated as required (`struct Day` with `chips :: String[]?`, then
+  `d :: Day = {id: 'c'}` is rejected; `Boolean?`/`Any?` members may be missing): the nullable flag on
+  an array member must mean optional too;
+- nested array types `String[][]` are a syntax error in both parsers (the type model has a boolean
+  `isArray`, not an element type), and the checker infers `[['a']]` as `String[]`: give arrays an
+  element type (mamba-sites used `Any[]`);
 - generics: a generic function called without type arguments crashes the checker (`reading
   'identifier'`), a generic function type with a structural return crashes (`reading 'typeRef'`), a
   generic struct return type is not instantiated (`Box<T>` vs `Box<Int>`), `make Cell 5` on

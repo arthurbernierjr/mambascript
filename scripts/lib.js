@@ -107,6 +107,9 @@ const SISTERS = [
   { dir: '../mamba-cookout', tests: true, parsers: ['fast', 'peg'] },
   // the full-stack standard (Express 5 API + Decision/React client), with its supertest/jsdom/Playwright suite
   { dir: '../mamba-goat-cafe', tests: true },
+  // the static standard (three gift sites, MambaView pages + browser scripts): compile-only here, its
+  // own `npm test` includes a ten-minute visual parity run
+  { dir: '../mamba-sites' },
   // the original private reference API (0.5.x code, 43 files): compile-only
   { dir: '../private-reference-api' }
 ];
