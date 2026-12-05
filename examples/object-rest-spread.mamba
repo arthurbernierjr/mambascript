@@ -14,3 +14,10 @@ present clone isnt user            # true: a shallow copy
 
 publicUser = ({password, rest...}) -> rest
 present publicUser user
+
+# computed keys: the key is an expression in brackets
+field = 'score'
+stats = {[field]: 10, ["#{field}Max"]: 100, total: 1}
+present stats
+{[field]: current} = stats
+present current

@@ -204,7 +204,7 @@ createNodes
 
 
 {
-  Nodes, Primitives, CompoundAssignOp, StaticMemberAccessOps, Range,
+  Nodes, Primitives, CompoundAssignOp, StaticMemberAccessOps, Range, ObjectInitialiserMember, Break, Continue,
   ArrayInitialiser, ObjectInitialiser, NegatedConditional, Conditional,
   Identifier, ForOf, Functions, While, Class, Block, NewOp, Bool,
   FunctionApplications, RegExps, RegExp, HeregExp, Super, Slice, Switch,
@@ -281,6 +281,7 @@ handlePrimitives = (ctor, primitives...) ->
     obj
 
 handlePrimitives Class, 'boundMembers'
+handlePrimitives ObjectInitialiserMember, 'computed'
 handlePrimitives CompoundAssignOp, 'op'
 handlePrimitives ForOf, 'isOwn'
 handlePrimitives HeregExp, 'flags'
