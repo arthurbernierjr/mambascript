@@ -643,10 +643,14 @@ class Parser
         @rp new CS.Return(e), start
       when T.CONTINUE
         @next()
-        @rp new CS.Continue(), start
+        node = @rp new CS.Continue(), start
+        node.label = @parseLoopLabel 'keepGoing'
+        node
       when T.BREAK
         @next()
-        @rp new CS.Break(), start
+        node = @rp new CS.Break(), start
+        node.label = @parseLoopLabel 'bail'
+        node
       when T.DEBUGGER
         @next()
         @rp new CS.Debugger(), start
@@ -798,6 +802,14 @@ class Parser
     d.offset = assign.offset
     d.raw = assign.raw
     d
+
+  # an optional loop label after bail / keepGoing (`bail outer`); the compiler checks that an
+  # enclosing loop carries it (`outer: forEvery …`)
+  parseLoopLabel: (word) ->
+    return null unless @at(IDENT) and @spaceBefore(@i) and @lines[@i] is @lines[@i - 1]
+    label = @text @i
+    @next()
+    label
 
   # vardef (grammar.pegjs:1433): `name :: Type` without `=`
   vardefNode: (left, type, start) ->

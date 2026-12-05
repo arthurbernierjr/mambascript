@@ -94,8 +94,8 @@ createNodes
 
     Statements: [
       []
-      Break: null # :: Break
-      Continue: null # :: Continue
+      Break: null # :: Break (label: Maybe string)
+      Continue: null # :: Continue (label: Maybe string)
       Debugger: null # :: Debugger
       Return: [['expression']] # :: Maybe Exprs -> Return
       Throw: [['expression']] # :: Exprs -> Throw
@@ -282,6 +282,8 @@ handlePrimitives = (ctor, primitives...) ->
 
 handlePrimitives Class, 'boundMembers'
 handlePrimitives ObjectInitialiserMember, 'computed'
+handlePrimitives Break, 'label'
+handlePrimitives Continue, 'label'
 handlePrimitives CompoundAssignOp, 'op'
 handlePrimitives ForOf, 'isOwn'
 handlePrimitives HeregExp, 'flags'
