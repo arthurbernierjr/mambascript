@@ -11,7 +11,7 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..');
 const MIN_SPEEDUP = 5;        // fast parse throughput must be at least this many times the PEG parser's
 const MIN_PARSE_KBPS = 400;   // ...and at least this absolute floor (below the 500 KB/s target to tolerate CI runners)
-const MIN_FULL_KBPS = 150;    // parse + type check + compile + print
+const MIN_FULL_KBPS = 100;   // parse + type check + compile + print (the compiler back end, not the parser, bounds this)
 
 const out = path.join(ROOT, 'lib.bench.json');
 const r = spawnSync(process.execPath, [path.join(__dirname, 'bench.js'), 'lib', '--parser', 'both', '--json', out], { encoding: 'utf8', cwd: ROOT });

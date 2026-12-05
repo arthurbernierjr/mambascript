@@ -1,5 +1,42 @@
 # Changelog
 
+## 2.0.0 — parser update, 2026-12-04 (before the release)
+
+- **Hand-written lexer and parser are now the default.** `src/lexer.mamba` and
+  `src/fast-parser.mamba` replace the preprocessor + PEG.js pipeline. They build
+  the same syntax tree with the same positions, so the type checker, optimiser,
+  compiler and source maps are unchanged. Parsing is about 150x faster
+  (15 MB/s against 100 KB/s of source on the repository corpus); a full compile
+  with type checking is 2.8x faster (160 KB/s against 58 KB/s), and the
+  compiler's own 67 KB source compiles in 0.7 s instead of 1.5 s. The parse
+  stage is no longer the bottleneck; the compiler back end is.
+- **`--parser peg`** on both CLIs and **`MAMBA_PARSER=peg`** (require hook,
+  jest) select the previous PEG.js parser, kept for one release as a fallback
+  and as the oracle for `scripts/parity.js`. `mambascript --tokens` prints the
+  token stream.
+- **Behaviour differences, all improvements**: line numbers after a
+  backslash-newline inside a string are correct (the preprocessor used to
+  delete it, so every later line was one too low); `offset` and
+  `toBasicObject().range` are offsets into the original file; indented member
+  chains such as `x = o\n  .a\n  .b` keep every access (the PEG grammar
+  silently dropped all but the first when the chain had no call); `super(...)`
+  can be followed by accesses; `f (a)` with a space no longer crashes the
+  parser; syntax errors name the construct and the opener (`unclosed "(": the
+  ( on line 2, column 11 is never closed`) with the same line:column and code
+  frame as before.
+- **Verification**: `scripts/parity.js` compares both parsers on every
+  `.mamba` file (positions, raw text the compiler reads, generated JavaScript,
+  source maps, type warnings, error positions), with `--fuzz` mutation testing
+  and `tdd/parser/errors/` fixtures. `scripts/build.js` refuses to swap `lib/`
+  unless `src/` compiled with both parsers is byte-identical and the
+  differential test is clean; the compat gate runs with both parsers;
+  `scripts/perf-gate.js` enforces the speed-up in CI; a nightly workflow fuzzes.
+- Known deviations are listed in `tdd/parser/parity-exceptions.txt`;
+  pre-existing compiler bugs found along the way are in `todos.md`.
+- Deprecated: the PEG parser, `src/preprocessor.mamba` and `tools/pegjs/`;
+  removed in the next release. `src/grammar.pegjs` stays as the reference
+  grammar (`tdd/parser/tables.spec.mamba` checks the tables against it).
+
 ## 2.0.0 — 2026-12-03
 
 MambaScript 2.0 is the "final form" release: the language reads like a sentence,

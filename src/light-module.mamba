@@ -34,7 +34,7 @@ TYPE_CHECK_MODES = ['off', 'warn', 'error']
 # or the PEG.js one ('peg', src/grammar.pegjs via the preprocessor). The option
 # `parser`, then the MAMBA_PARSER environment variable, then the default.
 PARSERS = ['peg', 'fast']
-DEFAULT_PARSER = 'peg'
+DEFAULT_PARSER = 'fast'
 parserChoice = (options) ->
   name = options.parser ? process.env.MAMBA_PARSER ? DEFAULT_PARSER
   unless name in PARSERS

@@ -720,6 +720,27 @@ on load), `mambascript/register` (the hook alone, for `node -r`),
 `mambascript/stdlib`, `mambascript/mambaview`, `mambascript/decision`,
 `mambascript/jest` (a jest transform).
 
+### Parsers
+
+MambaScript ships two parsers that build the same syntax tree. The default is
+the hand-written one (`src/lexer.mamba` + `src/fast-parser.mamba`); the
+previous PEG.js parser is kept for one release as a fallback and as the test
+oracle.
+
+| | |
+|---|---|
+| `mamba --parser peg file.mamba`, `mambascript --parser peg ...` | use the PEG parser for one run |
+| `MAMBA_PARSER=peg` | the same for the `require` hook, jest and any `parse` call without a `parser` option |
+| `MambaScript.parse src, parser: 'fast' \| 'peg'` | from the API; `MambaScript.parsers` and `MambaScript.defaultParser` |
+| `mambascript --tokens -i file.mamba` | print the token stream |
+
+Differences you may notice, all on the fast side: correct line numbers after a
+backslash-newline inside a string, `offset`/`range` measured in the original
+file, indented member chains keeping every access, `super(...)` followed by
+accesses, and syntax errors that name the construct and where it was opened
+(same line:column and code frame as before). To report a difference between
+the two parsers: `node scripts/parity.js --only path/to/file.mamba --diff`.
+
 ## Command line
 
 ### `mamba`

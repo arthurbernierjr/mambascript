@@ -139,10 +139,10 @@ async function and run immediately.
 `bail if n > 10`. `panic 'no config'`. The words were picked to be remembered,
 not abbreviated.
 
-**Fast enough to not think about.** The compiler loads in about 20 ms and
-compiles its own 66 KB source in under a second, twice as fast as 0.5.5.
-Single files, scripts and test runs finish before `tsc` has loaded its
-standard library.
+**Fast enough to not think about.** The compiler loads in about 20 ms, the
+hand-written parser reads 15 MB of source per second, and the compiler's own
+67 KB source compiles in 0.7 s, four times faster than 0.5.5. Single files,
+scripts and test runs finish before `tsc` has loaded its standard library.
 
 **Types that warn, not nag.** Annotate what you want checked. Mistakes print a
 `file:line:col` message with a code frame and the build keeps going; pass
@@ -461,7 +461,7 @@ stack traces back to `.mamba` lines.
 The compiler is written in MambaScript and compiles itself. `src/` holds the
 source, `lib/` the committed compiled compiler, `vendor/` the vendored
 JavaScript printer and source-map libraries (patched in-house, see
-`vendor/README.md`), `tools/pegjs/` the parser generator, `tdd/` the jest
+`vendor/README.md`), `tools/pegjs/` the generator for the fallback PEG parser, `tdd/` the jest
 suites, `examples/` runnable programs, `docs/` the reference.
 
 ```
@@ -475,8 +475,15 @@ npm run check:sync       # lib/ matches compile(src/)
 npm run check:deps       # nothing requires a package outside Node's builtins
 npm run vendor:verify    # vendored trees match their recorded versions and patches
 npm run compat           # compile the sister projects with the current compiler
-npm run bench            # load time and compile throughput; `node scripts/bench.js lib lib.prev` compares two builds
+npm run bench            # load, parse and compile throughput per parser; `node scripts/bench.js lib lib.prev` compares builds
+node scripts/parity.js   # both parsers over every .mamba file: positions, JS, source maps, warnings must match
+node scripts/perf-gate.js  # the fast parser must stay >= 5x the PEG parser
 ```
+
+The parser is hand-written (`src/lexer.mamba`, `src/fast-parser.mamba`);
+`src/grammar.pegjs` is the reference grammar and still generates the fallback
+parser (`--parser peg`). `npm run build` refuses to swap `lib/` unless `src/`
+compiles identically with both parsers and `scripts/parity.js` is clean.
 
 One rule: `src/*.mamba` is compiled by the compiler already in `lib/`, so new
 syntax may only be used inside `src/` after a build containing it has shipped.

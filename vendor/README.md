@@ -16,7 +16,7 @@ re-downloads the originals and diffs them against `patches/`.
 | `vendor/mambacodegen` | mambacodegen | 0.1.1 | `sha512-Z8J+VxgZh5NbDWLCoRuuDjfih+mt0yS7fhYLcqF3zXihe2CrZEEIO3kmwOhvwCXBZaURkxVdqt+qMk1gOmyoqA==` | https://registry.npmjs.org/mambacodegen/-/mambacodegen-0.1.1.tgz | BSD-3-Clause |
 | `tools/pegjs` | pegjs | 0.7.0 (commit `bea6b1fde74c8aebf802f9bcc3380c65b241e1b7`) | git commit | https://codeload.github.com/pegjs/pegjs/tar.gz/bea6b1fde74c8aebf802f9bcc3380c65b241e1b7 | MIT |
 
-pegjs must stay on that exact commit: the grammar uses `$()`/`text()` (not in npm 0.7.0)
+pegjs now only generates the fallback parser (`lib/parser.js`, selected with `--parser peg`); the default parser is hand-written in `src/`. pegjs must stay on that exact commit: the grammar uses `$()`/`text()` (not in npm 0.7.0)
 and the 5-argument `SyntaxError` constructor (changed in 0.8.0).
 
 ## In-house patches (`patches/<name>.diff`, pristine → vendored)
