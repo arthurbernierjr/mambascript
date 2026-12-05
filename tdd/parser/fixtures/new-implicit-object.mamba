@@ -1,0 +1,11 @@
+# `new` / `make` with an indented implicit object as the only argument, the
+# way the models build their schemas.
+linkSchema = make Schema
+  title: String
+  url: String
+  order: {type: Number, required: yes}
+x = new Schema
+  a: 1
+  b: 2
+y = make Schema {a: 1}, {timestamps: yes}
+w = make Fruit 'kiwis', 5
