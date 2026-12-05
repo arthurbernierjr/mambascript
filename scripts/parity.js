@@ -168,6 +168,8 @@ function checkFile(MS, file, src, options) {
   if (pegErr && !fastErr) {
     const pegIsSyntax = pegErr.name === 'SyntaxError' || /^Syntax error|Unclosed|indentation|Unexpected/.test(pegErr.message);
     if (!pegIsSyntax && KNOWN.pegCrashIsBug) { result.status = 'peg-bug'; result.detail = `peg crashed (${firstLine(pegErr)}), fast accepted`; return result; }
+    // KNOWN: the PEG parser rejects a file whose last line is whitespace without a final newline
+    if (/unexpected end of input/.test(pegErr.message) && /\n[ \t]+$/.test(src)) { result.status = 'peg-bug'; result.detail = 'peg rejects a whitespace-only last line without a newline; fast accepts'; return result; }
     result.status = 'fail'; result.kind = 'accept'; result.detail = `peg rejected (${errorPosition(pegErr)} ${firstLine(pegErr)}), fast accepted`; return result;
   }
   if (!pegErr && fastErr) {
@@ -290,7 +292,10 @@ function run(options) {
       const rnd = xorshift((options.seed || 1) * 7919 + results.length);
       for (let m = 0; m < options.fuzz; m++) {
         const mutant = mutate(src, rnd);
-        const r = checkFile(MS, file, mutant, Object.assign({}, options, { quick: true, lenientPositions: false }));
+        // mutants: both parsers must accept or both reject (and agree on accepted output); the PEG
+        // parser reports its furthest failure, which after backtracking can be far from the real
+        // problem, so error positions are not compared on random garbage
+        const r = checkFile(MS, file, mutant, Object.assign({}, options, { quick: true, lenientPositions: true }));
         if (r.status === 'fail') {
           r.file += ` [mutant ${m}]`;
           if (options.saveFailures) {
