@@ -12,6 +12,10 @@ describe.each(parsers) 'operators (%s)', (parser) ->
     it '== and != are also strict', ->
       expect(code "x = a == b\ny = a != b", parser).toMatch /a === b;\s*\n\s*y = a !== b/
 
+    it '=== and !== are errors with a hint', ->
+      rejects "x = a === b", parser, /=== is JavaScript; MambaScript spells it is/
+      rejects "x = a !== b", parser, /!== is JavaScript; MambaScript spells it isnt/
+
     it 'and / also / or / not', ->
       expect(evaluate "[yes and no, yes also yes, no or 2, not yes, not not 3]", parser).toEqual [no, yes, 2, no, yes]
 

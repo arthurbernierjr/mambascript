@@ -86,3 +86,10 @@ describe.each([['fast'], ['peg']]) 'spreads in awkward places (%s)', (parser) ->
   it 'a spread of an object written in place, of a parenthesised expression, or of a value word', ->
     expect(first "pick = (o) -> o\npresent {{a: 1, b: 2}..., {b: 3}..., (pick c: 4)..., nothing..., missing...}", parser).toEqual {a: 1, b: 3, c: 4}
   return
+
+describe.each([['fast'], ['peg']]) 'spreading members of this (%s)', (parser) ->
+  {first} = require './_support'
+  it '{@state...} and {@props.style...} spread a member of this', ->
+    src = "blueprint W\n  constructor: -> @state = {a: 1}; @props = {style: {b: 2}}\n  next: -> {@state..., c: 3}\n  styled: -> {@props.style..., d: 4}\nw = make W\npresent [w.next(), w.styled()]"
+    expect(first src, parser).toEqual [{a: 1, c: 3}, {b: 2, d: 4}]
+  return

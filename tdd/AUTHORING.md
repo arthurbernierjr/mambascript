@@ -88,7 +88,7 @@ only where they read as one sentence. Do not add tests the source does not have.
   without parentheses (`.map (x) -> x * 2`) the next `.filter` attaches to `x * 2`. Wrap the callback:
   `.map((x) -> x * 2)` then `\n  .filter((x) -> x > 2)`.
 - `f 1,\n  2`: a trailing comma does not continue an implicit call; use `f(\n  1\n  2\n)` or one line.
-- `x ?= v` and `x or= v` need `x` assigned earlier in the file.
+- `x or= v` and `x and= v` need `x` assigned earlier in the file (`x ?= v` declares it).
 - `arguments` inside `=>` is the bound function's own; use `(args...) ->` instead.
 - Variables are function scoped and hoisted (`var`): closures created in a loop share the variable;
   use `do (x) -> ...` to capture per iteration. There is no block scope and no temporal dead zone.

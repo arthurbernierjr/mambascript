@@ -53,7 +53,16 @@ Still open:
 - destructuring an instance of a blueprint whose fields are assigned in the constructor (`{x, y} = pt`
   with `constructor: (@x, @y) ->`) is rejected with MS2001 "expected {x :: Any, y :: Any}, but this value
   is {}" under `--strict`; the instance type should carry the `@` assignments, or the pattern should be
-  accepted gradually (`book/src/A1-LanguageExtras.mamba`).
+  accepted gradually (`book/src/A1-LanguageExtras.mamba`);
+- `@` inside a plain `->` callback (and inside blueprint methods passed as callbacks) is typed as the
+  enclosing scope's object, so `s.get -> f @` reports "expected OS, but this value is {}"
+  (`mamba-goat-cafe/models/order.mamba`): `this` in a `->` should be `Any` unless the function is a
+  method of a known blueprint;
+- generics: a generic function called without type arguments crashes the checker (`reading
+  'identifier'`), a generic function type with a structural return crashes (`reading 'typeRef'`), a
+  generic struct return type is not instantiated (`Box<T>` vs `Box<Int>`), `make Cell 5` on
+  `blueprint Cell<A>` without `<Int>` reports "expected A, but this value is Int" (docs agent,
+  2026-12-05): infer or default the type arguments to `Any` instead of crashing.
 The tenth case (`f :: Int -> Int = (@n) -> n`, an untyped `Any` body) is accepted on purpose: 2.0 types are gradual.
 
 ## Output target (2026-12-05)

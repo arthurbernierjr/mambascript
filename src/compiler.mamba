@@ -285,17 +285,21 @@ declarationsNeededRecursiveMemo = (node) ->
   declarationsNeededCache.set node, result
   result
 
-variableDeclarations = (node) ->
+# `inner`: below a generated IIFE (a blueprint's wrapper, a collected loop) a function declaration
+# belongs to that IIFE, not to the scope being declared (the blueprint's name still needs its var)
+variableDeclarations = (node, inner = no) ->
   return [] unless node?
   # don't cross scope boundaries
-  if node.instanceof JS.FunctionDeclaration then [node.id]
+  if node.instanceof JS.FunctionDeclaration then (if inner then [] else [node.id])
   else if (node.instanceof JS.FunctionExpression) and not node.generated then []
   else if node.instanceof JS.VariableDeclarator then [node.id]
-  else concatMap node.childNodes, (childName) ->
-    # TODO: this should make use of an fmap method
-    return [] unless node[childName]?
-    if childName in node.listMembers then concatMap node[childName], variableDeclarations
-    else variableDeclarations node[childName]
+  else
+    inner = inner or node.instanceof JS.FunctionExpression
+    concatMap node.childNodes, (childName) ->
+      # TODO: this should make use of an fmap method
+      return [] unless node[childName]?
+      if childName in node.listMembers then concatMap node[childName], (c) -> variableDeclarations c, inner
+      else variableDeclarations node[childName], inner
 
 collectIdentifiers = (node) -> nub switch
   when !node? then []
@@ -1266,7 +1270,8 @@ class exports.Compiler
 
       # if assignee is an identifier, fail unless assignee is in scope
       if op in ['&&', '||'] and (assignee.instanceof JS.Identifier) and assignee.name not in inScope
-        throw new Error "the variable \"#{assignee.name}\" can't be assigned with ?= because it has not been defined."
+        spelling = if op is '||' then 'or=' else 'and='
+        throw new Error "the variable \"#{assignee.name}\" can't be assigned with #{spelling} because it has not been assigned yet; assign it first (#{assignee.name} = …), or use ?= which declares it."
 
       # or=, and= and ?= mention the target twice: a target with a call in it (o[key()] or= 1) is
       # evaluated once, into temporaries
