@@ -159,6 +159,32 @@ there whenever you use it. MambaView renders HTML from nested tag functions.
 Decision builds React elements without JSX. All of it in a package with zero
 runtime dependencies.
 
+**Where it comes from.** I have been coding since I was fourteen, in a class
+at Brooklyn Tech where paying attention suddenly made everything make sense.
+Years later I saw Michael Ficarra's CoffeeScript Redux and wanted to build a
+language the way he had; Jeff Nelson, who built Concourse DB and its query
+language from scratch, showed me how to think about it. I forked a fork of the
+scrapped Redux and kept going until it was a language with its own principles,
+used in production at my startup, for clients, with my students, and at the
+space company I worked for. It was going to be KofuScript; when Kobe Bryant
+died as I was finishing it, it became MambaScript: Python's and Ruby's feel
+without the braces, the JavaScript of it all, and a type system that is strict
+when you ask and flexible when you do not. I built it for students who struggle
+with syntax before they struggle with ideas: read it, and you get it. The whole
+story is at [mambascript.org/story](https://mambascript.org/story/).
+
+**Tested like it matters.** Both parsers run every suite: the conformance
+suites under `tdd/lang`, the 0.x legacy suites, the Super Coder course corpus
+(`tdd/course`: arrays, strings, linked lists, stacks and queues, hash maps,
+trees, heaps, tries, graphs, dynamic programming and more), an original suite
+covering every topic of You Don't Know JS (`tdd/ydkjs`), the Smooth MambaScript
+book run chapter by chapter against its expected output (`book/`, `tdd/book`),
+golden JavaScript baselines (`tdd/golden`), rendered error snapshots
+(`tdd/errors`), the CLI through child processes, and a coverage matrix
+(`docs/coverage.md`) that fails the build when a feature lacks its page, its
+test or its example. The agent skill in `skills/mambascript` teaches Claude Code
+and other editors to write it the readable way.
+
 ## Keywords
 
 Every MambaScript word and the JavaScript it becomes. The full list with

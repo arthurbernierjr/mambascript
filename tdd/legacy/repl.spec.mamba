@@ -46,8 +46,8 @@ suite 'REPL', ->
   ctrlV = { ctrl: true, name: 'v'}
 
 
-  testRepl 'starts with coffee prompt', (input, output) ->
-    eq 'mambaScript🐐>> ', output.lastWrite 1
+  testRepl 'starts with the mamba prompt', (input, output) ->
+    eq 'mambaScript🐐>> ', output.lastWrite 0
 
   testRepl 'writes eval to output', (input, output) ->
     input.emitLine '1+1'
@@ -68,19 +68,18 @@ suite 'REPL', ->
   testRepl 'empty command evaluates to undefined', (input, output) ->
     input.emitLine ''
     eq 'mambaScript🐐>> ', output.lastWrite 0
-    eq 'mambaScript🐐>> ', output.lastWrite 2
+    eq 'mambaScript🐐>> ', output.lastWrite 1
 
   testRepl 'ctrl-v toggles multiline prompt', (input, output) ->
     input.emit 'keypress', null, ctrlV
-    # eq '------> ', output.lastWrite 0 # FIX LATER
-
+    eq '------------->> ', output.lastWrite 0
     input.emit 'keypress', null, ctrlV
     eq 'mambaScript🐐>> ', output.lastWrite 0
 
   testRepl 'multiline continuation changes prompt', (input, output) ->
     input.emit 'keypress', null, ctrlV
     input.emitLine ''
-    # eq '...... ', output.lastWrite 0 # FIX LATER
+    eq '..............> ', output.lastWrite 0
 
   testRepl 'evaluates multiline', (input, output) ->
     # Stubs. Could assert on their use.

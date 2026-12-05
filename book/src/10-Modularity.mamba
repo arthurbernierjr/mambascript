@@ -1,0 +1,71 @@
+# Modularity
+# ==========
+# The top level environment, pollution of it, interfaces, and running
+# code that arrives as text.
+grab {globalize} from './prelude/prelude'
+
+# Top level environment
+present '--- Top level environment ---'
+# `global` is the object that holds everything at the top level: the
+# process, the console and global itself.
+present typeof global.process.argv[0]
+present global.console.log is console.log
+present global.global.global.global.global.console is console
+
+# Pollution
+present '--- Pollution ---'
+HTML =
+  tag: (name, content, properties) ->
+    name: name
+    properties: properties
+    content: content
+  link: (target, text) ->
+    HTML.tag 'a', [text], {href: target}
+  # ... many more HTML-producing functions ...
+
+globalize HTML
+paper = 'http://citeseerx.ist.psu.edu/viewdoc/download?doi=10.1.1.102.244&rep=rep1&type=pdf'
+present link paper, 'What Every Computer Scientist Should Know About Floating-Point Arithmetic'
+
+# Unfriendly function
+present '--- Unfriendly function ---'
+range = (start, end, stepSize, length) ->
+  if stepSize is missing
+    stepSize = 1
+  if end is missing
+    end = start + stepSize * (length - 1)
+  result = []
+  while start <= end
+    result.push start
+    start += stepSize
+  result
+present range 0, missing, 4, 5
+
+# Object argument
+present '--- Object argument ---'
+defaultTo = (object, values) ->
+  forEvery name, value of values
+    unless object.hasOwnProperty name
+      object[name] = value
+  return
+
+range = (args) ->
+  defaultTo args, {start: 0, stepSize: 1}
+  if args.end is missing
+    args.end = args.start + args.stepSize * (args.length - 1)
+  result = []
+  while args.start <= args.end
+    result.push args.start
+    args.start += args.stepSize
+  result
+present range {stepSize: 4, length: 5}
+
+# MambaScript eval
+present '--- MambaScript eval ---'
+# `eval` runs JavaScript that arrives as text ...
+eval 'function IamJavaScript() { console.log("Repeat after me: Give me more {();};."); }; IamJavaScript();'
+
+# ... and the compiler turns MambaScript text into JavaScript text.
+# (In your own project: MambaScript = require 'mambascript')
+MambaScript = require '../../lib/module'
+eval MambaScript.cs2js 'present ((a, b) -> a + b) 3, 4', bare: yes

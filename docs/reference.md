@@ -234,7 +234,8 @@ for (var i$ = 0; i$ <= 10; i$ += 2) {
 ```
 
 A range counts in the direction its bounds say (`[10..0]` counts down, `[a..b]` decides at run
-time); a `by` step overrides that: a negative step counts down (`[10..0] by -5` is 10, 5, 0) and
+time, so `forEvery i in [1...n]` with `n = 0` visits 1 once: write `by 1` when the count must only
+go up); a `by` step overrides that: a negative step counts down (`[10..0] by -5` is 10, 5, 0) and
 a step with the wrong sign gives no iterations (`[1..5] by -1` is empty, never an endless loop).
 Over a list, a negative step walks from the end (`forEvery x in list by -1` visits the last element
 first). The step expression is evaluated once, before the loop; a variable step picks the direction
@@ -246,7 +247,7 @@ walk = (s) -> (i for i in [6..0] by s)      # walk(-2) is [6, 4, 2, 0], walk(3) 
 ```js
 walk = function (s) {
   return function (accum$) {
-    for (var i$ = 6; s > 0 ? i$ <= 0 : i$ >= 0; i$ += s) {
+    for (var step$ = s, i$ = 6; step$ > 0 ? i$ <= 0 : i$ >= 0; i$ += step$) {
       i = i$;
       accum$.push(i);
     }
@@ -484,12 +485,14 @@ Double-quoted strings interpolate with `#{…}` (any expression, nested strings
 included); single-quoted strings do not. A string may span lines and keeps the
 line break; `"""` and `'''` heredocs strip the common indentation and the
 surrounding newlines, and need no escaping of quotes inside. `\#{` keeps a
-literal `#{`. Regexes are `/x/g`; a heregex `///…///` ignores whitespace and
-`#` comments and interpolates. Ranges: `[1..5]` inclusive, `[1...5]`
+literal `#{`. Regexes are `/x/g` with any of the flags `g i m s u y d v`; a
+heregex `///…///` ignores whitespace and `#` comments and interpolates. Ranges: `[1..5]` inclusive, `[1...5]`
 exclusive; slices `list[1..3]`, `list[2..]`, `list[-2..]`, `text[1...3]`
 (a slice is a copy; to replace a stretch, call `splice`). Destructuring
 `{a, b} = obj`, `[x, y] = pair`; rest and spread `(first, rest...) ->`,
-`f args...`.
+`f args...`, `[a..., b...]`. A spread value may be any iterable or array-like
+(an array, a string, `arguments`, a Set, a Map's `values()`, a generator): it
+compiles to `Array.from(value)`.
 
 ```coffee
 name = 'Mamba'

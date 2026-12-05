@@ -1,0 +1,265 @@
+# Course corpus: algorithms/matrices.js from the Super Coder prep library, in MambaScript 2.0.
+# WHAT   : grid[r][c] indexing, traversal orders, in-place transforms, grid-as-graph search.
+# TELL   : "m x n grid", "rotate image", "spiral", "islands", "flood fill", "neighbors", "cells",
+#          "minutes until all ...", "search a sorted matrix".
+# SAY    : row-major, directions array, in-bounds check, transpose, reverse rows, multi-source BFS,
+#          staircase search, sentinel / marker values, 4-directional vs 8-directional neighbors.
+# BIG-O  : O(mn) for any full traversal; BFS/DFS on grid O(mn); staircase search O(m + n).
+
+# 1. Directions idiom + in-bounds helper: iterate neighbors with one loop
+DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
+inBounds = (g, r, c) -> r >= 0 and c >= 0 and r < g.length and c < g[0].length
+neighbors = (g, r, c, dirs = DIRS4) ->
+  dirs.map(([dr, dc]) -> [r + dr, c + dc]).filter(([nr, nc]) -> inBounds g, nr, nc)
+g3 = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+
+describe 'course: algorithms/matrices', ->
+  it '1. Directions idiom + in-bounds helper: iterate neighbors with one loop', ->
+    expect(neighbors g3, 0, 0).toEqual [[1, 0], [0, 1]]
+    expect(neighbors(g3, 1, 1, DIRS8).length).toBe 8
+    expect(inBounds g3, 3, 0).toBe no
+
+  it '2. Traverse row-major / col-major: row-major is cache-friendly and matches memory layout', ->
+    rowMajor = (g) -> g.flat()
+    colMajor = (g) ->
+      out = []
+      forEvery c in [0...g[0].length]
+        forEvery r in [0...g.length]
+          out.push g[r][c]
+      out
+    expect(rowMajor g3).toEqual [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    expect(colMajor g3).toEqual [1, 4, 7, 2, 5, 8, 3, 6, 9]
+    # create m x n: Array.from {length: m}, -> (new Array n).fill 0   -- NEVER (new Array m).fill [] (shared row!)
+
+  it '3. Transpose: out[c][r] = g[r][c]; works for non-square; O(mn)', ->
+    transpose = (g) -> g[0].map (_, c) -> g.map (row) -> row[c]
+    expect(transpose [[1, 2, 3], [4, 5, 6]]).toEqual [[1, 4], [2, 5], [3, 6]]
+    expect(transpose [[1]]).toEqual [[1]]
+
+  it '4. Rotate 90 clockwise in place: transpose then reverse each row. CCW: transpose then reverse each COLUMN (or reverse rows first); O(n^2) / O(1)', ->
+    rotateCW = (m) ->
+      n = m.length
+      forEvery r in [0...n] # transpose
+        forEvery c in [r + 1...n]
+          [m[r][c], m[c][r]] = [m[c][r], m[r][c]]
+      row.reverse() forEvery row in m
+      m
+    rotateCCW = (m) ->
+      row.reverse() forEvery row in m # reverse rows first ...
+      n = m.length
+      forEvery r in [0...n] # ... then transpose
+        forEvery c in [r + 1...n]
+          [m[r][c], m[c][r]] = [m[c][r], m[r][c]]
+      m
+    expect(rotateCW [[1, 2, 3], [4, 5, 6], [7, 8, 9]]).toEqual [[7, 4, 1], [8, 5, 2], [9, 6, 3]]
+    expect(rotateCCW [[1, 2, 3], [4, 5, 6], [7, 8, 9]]).toEqual [[3, 6, 9], [2, 5, 8], [1, 4, 7]]
+    expect(rotateCW [[1]]).toEqual [[1]]
+
+  it '5. Spiral order: four shrinking boundaries top/bottom/left/right; check bounds before bottom row and left col; O(mn)', ->
+    spiralOrder = (m) ->
+      out = []
+      return out if m.length is 0
+      top = 0
+      bottom = m.length - 1
+      left = 0
+      right = m[0].length - 1
+      while top <= bottom and left <= right
+        out.push m[top][c] forEvery c in [left..right]
+        top++
+        # a variable range counts down when top > bottom, so guard the right column the way the source
+        # guards the bottom row and left column.
+        out.push m[r][right] forEvery r in [top..bottom] if top <= bottom
+        right--
+        if top <= bottom
+          out.push m[bottom][c] forEvery c in [right..left] by -1
+          bottom--
+        if left <= right
+          out.push m[r][left] forEvery r in [bottom..top] by -1
+          left++
+      out
+    expect(spiralOrder [[1, 2, 3], [4, 5, 6], [7, 8, 9]]).toEqual [1, 2, 3, 6, 9, 8, 7, 4, 5]
+    expect(spiralOrder [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]]).toEqual [1, 2, 3, 4, 8, 12, 11, 10, 9, 5, 6, 7]
+    expect(spiralOrder [[1], [2], [3]]).toEqual [1, 2, 3]
+
+  it '6. Set matrix zeroes, O(1) space: use row 0 / col 0 as the marker arrays; separate flag for col 0; O(mn) / O(1)', ->
+    setZeroes = (m) ->
+      R = m.length
+      C = m[0].length
+      col0 = no
+      forEvery r in [0...R]
+        col0 = yes if m[r][0] is 0
+        forEvery c in [1...C]
+          if m[r][c] is 0
+            m[r][0] = 0
+            m[0][c] = 0
+      forEvery r in [R - 1..0] by -1 # bottom-up so markers in row 0 survive until used
+        forEvery c in [C - 1..1] by -1
+          m[r][c] = 0 if m[r][0] is 0 or m[0][c] is 0
+        m[r][0] = 0 if col0
+      m
+    expect(setZeroes [[1, 1, 1], [1, 0, 1], [1, 1, 1]]).toEqual [[1, 0, 1], [0, 0, 0], [1, 0, 1]]
+    expect(setZeroes [[0, 1, 2, 0], [3, 4, 5, 2], [1, 3, 1, 5]]).toEqual [[0, 0, 0, 0], [0, 4, 5, 0], [0, 3, 1, 0]]
+    expect(setZeroes [[1]]).toEqual [[1]]
+
+  it '7-8. Search 2D matrix I (fully sorted as flat): binary search on index 0..mn-1; O(log mn). II (rows and cols sorted), staircase: start top-right; too big -> left, too small -> down; O(m + n)', ->
+    searchMatrixI = (m, t) ->
+      R = m.length
+      C = m[0].length
+      lo = 0
+      hi = R * C - 1
+      while lo <= hi
+        mid = (lo + hi) >> 1
+        v = m[(mid / C) | 0][mid % C]
+        return yes if v is t
+        if v < t then lo = mid + 1 else hi = mid - 1
+      no
+    searchMatrixII = (m, t) ->
+      r = 0
+      c = m[0].length - 1
+      while r < m.length and c >= 0
+        return yes if m[r][c] is t
+        if m[r][c] > t then c-- else r++
+      no
+    expect(searchMatrixI [[1, 3, 5], [7, 9, 11]], 9).toBe yes
+    expect(searchMatrixI [[1, 3, 5], [7, 9, 11]], 4).toBe no
+    expect(searchMatrixII [[1, 4, 7], [2, 5, 8], [3, 6, 9]], 5).toBe yes
+    expect(searchMatrixII [[1, 4, 7], [2, 5, 8], [3, 6, 9]], 10).toBe no
+
+  it '9. Number of islands (DFS): sink visited land; O(mn)', ->
+    numIslands = (grid) ->
+      count = 0
+      sink = (r, c) ->
+        return unless inBounds(grid, r, c) and grid[r][c] is '1'
+        grid[r][c] = '0'
+        sink r + dr, c + dc forEvery [dr, dc] in DIRS4
+        return
+      forEvery r in [0...grid.length]
+        forEvery c in [0...grid[0].length]
+          if grid[r][c] is '1'
+            count++
+            sink r, c
+      count
+    expect(numIslands [['1', '1', '0', '0'], ['0', '1', '0', '1'], ['0', '0', '0', '1']]).toBe 2
+    expect(numIslands [['0']]).toBe 0
+
+  it '10. Flood fill: DFS from (sr, sc) over cells equal to the original color; guard same-color no-op; O(mn)', ->
+    floodFill = (img, sr, sc, color) ->
+      orig = img[sr][sc]
+      return img if orig is color
+      fill = (r, c) ->
+        return unless inBounds(img, r, c) and img[r][c] is orig
+        img[r][c] = color
+        fill r + dr, c + dc forEvery [dr, dc] in DIRS4
+        return
+      fill sr, sc
+      img
+    expect(floodFill [[1, 1, 1], [1, 1, 0], [1, 0, 1]], 1, 1, 2).toEqual [[2, 2, 2], [2, 2, 0], [2, 0, 1]]
+    expect(floodFill [[0, 0], [0, 0]], 0, 0, 0).toEqual [[0, 0], [0, 0]] # same color: no infinite loop
+
+  it '11. Max area of island: DFS returns 1 + sum of neighbors; O(mn)', ->
+    maxAreaOfIsland = (grid) ->
+      area = (r, c) ->
+        return 0 unless inBounds(grid, r, c) and grid[r][c] is 1
+        grid[r][c] = 0
+        1 + DIRS4.reduce ((s, [dr, dc]) -> s + area r + dr, c + dc), 0
+      best = 0
+      forEvery r in [0...grid.length]
+        forEvery c in [0...grid[0].length]
+          best = Math.max best, area r, c
+      best
+    expect(maxAreaOfIsland [[0, 1, 1, 0], [0, 1, 0, 0], [1, 0, 0, 1]]).toBe 3
+    expect(maxAreaOfIsland [[0, 0]]).toBe 0
+
+  it '12. Rotting oranges (multi-source BFS): enqueue ALL rotten first; BFS by levels; answer = levels; fail if fresh remains; O(mn)', ->
+    orangesRotting = (grid) ->
+      q = []
+      fresh = 0
+      forEvery r in [0...grid.length]
+        forEvery c in [0...grid[0].length]
+          if grid[r][c] is 2
+            q.push [r, c]
+          else if grid[r][c] is 1
+            fresh++
+      minutes = 0
+      h = 0
+      while h < q.length and fresh > 0
+        levelEnd = q.length # process one level
+        while h < levelEnd
+          [r, c] = q[h++]
+          forEvery [dr, dc] in DIRS4
+            nr = r + dr
+            nc = c + dc
+            if inBounds(grid, nr, nc) and grid[nr][nc] is 1
+              grid[nr][nc] = 2
+              fresh--
+              q.push [nr, nc]
+        minutes++
+      if fresh is 0 then minutes else -1
+    expect(orangesRotting [[2, 1, 1], [1, 1, 0], [0, 1, 1]]).toBe 4
+    expect(orangesRotting [[2, 1, 1], [0, 1, 1], [1, 0, 1]]).toBe -1
+    expect(orangesRotting [[0, 2]]).toBe 0
+
+  it '13. Diagonal traversal (zigzag): cells on the same anti-diagonal share r + c; alternate direction by parity; O(mn)', ->
+    findDiagonalOrder = (m) ->
+      R = m.length
+      C = m[0].length
+      out = []
+      forEvery d in [0...R + C - 1]
+        cells = (m[r][d - r] for r in [Math.max(0, d - C + 1)..Math.min(R - 1, d)])
+        out.push (if d % 2 is 0 then cells.reverse() else cells)... # even diagonals go up-right
+      out
+    expect(findDiagonalOrder [[1, 2, 3], [4, 5, 6], [7, 8, 9]]).toEqual [1, 2, 4, 7, 5, 3, 6, 8, 9]
+    expect(findDiagonalOrder [[1, 2], [3, 4]]).toEqual [1, 2, 3, 4]
+
+  it '14. Game of life neighbor counting: 8-dir count; encode next state in extra bits (bit 1) to stay in place; O(mn) / O(1)', ->
+    gameOfLife = (b) ->
+      R = b.length
+      C = b[0].length
+      forEvery r in [0...R]
+        forEvery c in [0...C]
+          live = 0
+          forEvery [dr, dc] in DIRS8
+            live++ if inBounds(b, r + dr, c + dc) and (b[r + dr][c + dc] & 1)
+          b[r][c] |= 2 if (b[r][c] & 1) and (live is 2 or live is 3) # survives
+          b[r][c] |= 2 if not (b[r][c] & 1) and live is 3 # born
+      forEvery r in [0...R]
+        forEvery c in [0...C]
+          b[r][c] >>= 1 # shift next state into place
+      b
+    expect(gameOfLife [[0, 1, 0], [0, 0, 1], [1, 1, 1], [0, 0, 0]]).toEqual [[0, 0, 0], [1, 0, 1], [0, 1, 1], [0, 1, 0]]
+    expect(gameOfLife [[1, 1], [1, 0]]).toEqual [[1, 1], [1, 1]]
+
+  it "15. Pascal's triangle: row[i][j] = row[i-1][j-1] + row[i-1][j]; edges are 1; O(n^2)", ->
+    pascal = (numRows) ->
+      out = []
+      forEvery i in [0...numRows]
+        # `forEvery j in [1...i]` would count down for i = 0 ([1...0] visits 1 without a written step); build
+        # the row as one sentence instead: edges are 1, everything else is the sum of the two above.
+        row = ((if j is 0 or j is i then 1 else out[i - 1][j - 1] + out[i - 1][j]) for j in [0..i])
+        out.push row
+      out
+    expect(pascal 5).toEqual [[1], [1, 1], [1, 2, 1], [1, 3, 3, 1], [1, 4, 6, 4, 1]]
+    expect(pascal 0).toEqual []
+
+  it "16. Word search (grid DFS + backtrack): mark '#', try 4 dirs, restore; O(mn * 3^L)", ->
+    exist = (board, word) ->
+      dfs = (r, c, i) ->
+        return yes if i is word.length
+        return no unless inBounds(board, r, c) and board[r][c] is word[i]
+        ch = board[r][c]
+        board[r][c] = '#'
+        ok = DIRS4.some ([dr, dc]) -> dfs r + dr, c + dc, i + 1
+        board[r][c] = ch
+        ok
+      found = no
+      rows: forEvery r in [0...board.length]
+        forEvery c in [0...board[0].length]
+          if dfs r, c, 0
+            found = yes
+            bail rows
+      found
+    wb = [['A', 'B', 'C', 'E'], ['S', 'F', 'C', 'S'], ['A', 'D', 'E', 'E']]
+    expect(exist wb, 'SEE').toBe yes
+    expect(exist wb, 'ABCB').toBe no
+  return

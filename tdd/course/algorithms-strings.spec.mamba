@@ -1,0 +1,193 @@
+# Course corpus: algorithms/strings.js from the Super Coder prep library, in MambaScript 2.0.
+# (Named algorithms-strings because javascript/strings.js shares the plain name in tdd/course.)
+# WHAT   : character-level scanning, frequency tables, and parsing.
+# TELL   : "palindrome", "anagram", "lowercase letters only" (-> array[26]),
+#          "substring", "prefix", "parse", "compress".
+# SAY    : two pointers, frequency array / counting, expand around center,
+#          canonical key (sorted string), KMP failure (LPS) table, char code arithmetic.
+# BIG-O  : O(n) scans; O(n^2) for expand-around-center; O(n k log k) for sorted keys.
+
+A = 'a'.charCodeAt 0
+idx = (ch) -> ch.charCodeAt(0) - A
+chr = (i) -> String.fromCharCode A + i
+
+describe 'course: algorithms/strings', ->
+  it "0. Char-code arithmetic: 'a'.charCodeAt(0) is 97; index = code - 97; back: String.fromCharCode(97 + i)", ->
+    expect(idx 'c').toBe 2
+    expect(chr 25).toBe 'z'
+    expect(String.fromCharCode [104, 105]...).toBe 'hi'
+
+  it '1. Palindrome check (two pointers): compare from both ends inward; O(n) / O(1)', ->
+    isPalindrome = (s) ->
+      i = 0
+      j = s.length - 1
+      while i < j
+        return no if s[i++] isnt s[j--]
+      yes
+    expect(isPalindrome 'racecar').toBe yes
+    expect(isPalindrome 'ab').toBe no
+    expect(isPalindrome '').toBe yes
+
+  it '2. Valid anagram (frequency array of 26): +1 for s, -1 for t, all zero; O(n) / O(1)', ->
+    isAnagram = (s, t) ->
+      return no if s.length isnt t.length
+      freq = (new Array 26).fill 0
+      forEvery i in [0...s.length]
+        freq[idx s[i]]++
+        freq[idx t[i]]--
+      freq.every (c) -> c is 0
+    expect(isAnagram 'anagram', 'nagaram').toBe yes
+    expect(isAnagram 'rat', 'car').toBe no
+    expect(isAnagram '', '').toBe yes
+
+  it '3. Reverse words: split on whitespace, filter empties, reverse, join; O(n) / O(n)', ->
+    reverseWords = (s) -> s.split(/\s+/).filter(Boolean).reverse().join ' '
+    expect(reverseWords 'the sky is blue').toBe 'blue is sky the'
+    expect(reverseWords '  hello   world  ').toBe 'world hello'
+    expect(reverseWords '').toBe ''
+
+  it '4. Longest palindromic substring (expand around center): 2n-1 centers (odd + even); O(n^2) / O(1)', ->
+    longestPalindrome = (s) ->
+      best = ''
+      expand = (l, r) ->
+        while l >= 0 and r < s.length and s[l] is s[r]
+          l--
+          r++
+        best = s[l + 1...r] if r - l - 1 > best.length
+        return
+      forEvery i in [0...s.length]
+        expand i, i
+        expand i, i + 1
+      best
+    expect(longestPalindrome 'babad').toBe 'bab'
+    expect(longestPalindrome 'cbbd').toBe 'bb'
+    expect(longestPalindrome '').toBe ''
+
+  it '5. Longest common prefix: shrink prefix until every word startsWith it; O(S) total chars / O(1)', ->
+    longestCommonPrefix = (strs) ->
+      return '' if strs.length is 0
+      p = strs[0]
+      forEvery w in strs
+        p = p[0...-1] until w.startsWith p
+      p
+    expect(longestCommonPrefix ['flower', 'flow', 'flight']).toBe 'fl'
+    expect(longestCommonPrefix ['dog', 'racecar']).toBe ''
+    expect(longestCommonPrefix []).toBe ''
+
+  it '6. String compression (run-length): count runs; emit char + count if > 1; O(n) / O(n)', ->
+    compress = (s) ->
+      out = ''
+      i = 0
+      while i < s.length
+        j = i
+        j++ while j < s.length and s[j] is s[i]
+        out += s[i] + (if j - i > 1 then j - i else '')
+        i = j
+      out
+    expect(compress 'aabcccc').toBe 'a2bc4'
+    expect(compress 'abc').toBe 'abc'
+    expect(compress '').toBe ''
+
+  it '7. First unique character: count pass, then first index with count 1; O(n) / O(1)', ->
+    firstUniqChar = (s) ->
+      freq = new Map
+      freq.set c, (freq.get(c) ? 0) + 1 forEvery c in s
+      forEvery c, i in s
+        return i if freq.get(c) is 1
+      -1
+    expect(firstUniqChar 'leetcode').toBe 0
+    expect(firstUniqChar 'loveleetcode').toBe 2
+    expect(firstUniqChar 'aabb').toBe -1
+
+  it '8. Isomorphic strings: bijection: two maps s->t and t->s must agree; O(n) / O(1)', ->
+    isIsomorphic = (s, t) ->
+      return no if s.length isnt t.length
+      st = new Map
+      ts = new Map
+      forEvery a, i in s
+        b = t[i]
+        return no if (st.has(a) and st.get(a) isnt b) or (ts.has(b) and ts.get(b) isnt a)
+        st.set a, b
+        ts.set b, a
+      yes
+    expect(isIsomorphic 'egg', 'add').toBe yes
+    expect(isIsomorphic 'foo', 'bar').toBe no
+    expect(isIsomorphic 'badc', 'baba').toBe no
+
+  it '9. Group anagrams (sorted key): key = chars sorted; Map key -> list; O(n k log k) / O(nk)', ->
+    groupAnagrams = (strs) ->
+      groups = new Map
+      forEvery w in strs
+        key = [w...].sort().join ''
+        groups.set key, [] unless groups.has key
+        groups.get(key).push w
+      # differs from JavaScript: `[iter...]` compiles to `[].slice.call(iter)`, which copies array-likes (strings,
+      # arguments) but not iterators; Map values are an iterator, so collect them with Array.from.
+      Array.from groups.values()
+    expect(groupAnagrams ['eat', 'tea', 'tan', 'ate', 'nat', 'bat']).toEqual [['eat', 'tea', 'ate'], ['tan', 'nat'], ['bat']]
+    expect(groupAnagrams ['']).toEqual [['']]
+
+  it '10. atoi-style parse with overflow clamp: skip ws, sign, digits, clamp to int32; O(n) / O(1)', ->
+    myAtoi = (s) ->
+      INT_MAX = 2 ** 31 - 1
+      INT_MIN = -(2 ** 31)
+      i = 0
+      sign = 1
+      num = 0
+      i++ while s[i] is ' '
+      if s[i] is '+' or s[i] is '-'
+        sign = if s[i++] is '-' then -1 else 1
+      while i < s.length and '0' <= s[i] <= '9'
+        num = num * 10 + (s.charCodeAt(i++) - 48)
+        return INT_MAX if sign * num > INT_MAX
+        return INT_MIN if sign * num < INT_MIN
+      sign * num
+    expect(myAtoi '   -42abc').toBe -42
+    expect(myAtoi '91283472332').toBe 2147483647
+    expect(myAtoi 'words 987').toBe 0
+
+  it '11. Roman to integer: if value < next value, subtract; else add; O(n) / O(1)', ->
+    romanToInt = (s) ->
+      v = {I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000}
+      total = 0
+      forEvery ch, i in s
+        total += if v[ch] < (v[s[i + 1]] ? 0) then -v[ch] else v[ch]
+      total
+    expect(romanToInt 'MCMXCIV').toBe 1994
+    expect(romanToInt 'LVIII').toBe 58
+    expect(romanToInt 'I').toBe 1
+
+  it '12. KMP failure table (LPS: longest proper prefix that is also a suffix): lps[i] for pattern[0..i]; O(m) / O(m)', ->
+    buildLPS = (p) ->
+      lps = (new Array p.length).fill 0
+      i = 1
+      len = 0
+      while i < p.length
+        if p[i] is p[len]
+          lps[i++] = ++len
+        else if len > 0
+          len = lps[len - 1] # fall back, do not advance i
+        otherwise
+          lps[i++] = 0
+      lps
+    # KMP search: on mismatch jump j = lps[j-1] instead of restarting; O(n + m)
+    kmpSearch = (text, p) ->
+      return 0 if p.length is 0
+      lps = buildLPS p
+      i = 0
+      j = 0
+      while i < text.length
+        if text[i] is p[j]
+          i++
+          j++
+          return i - j if j is p.length
+        else if j > 0
+          j = lps[j - 1]
+        otherwise
+          i++
+      -1
+    expect(buildLPS 'aabaaab').toEqual [0, 1, 0, 1, 2, 2, 3]
+    expect(buildLPS 'abcd').toEqual [0, 0, 0, 0]
+    expect(kmpSearch 'abxabcabcaby', 'abcaby').toBe 6
+    expect(kmpSearch 'aaaa', 'b').toBe -1
+  return

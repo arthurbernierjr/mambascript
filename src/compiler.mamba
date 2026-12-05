@@ -70,7 +70,16 @@ expr = (s) ->
       s.body.body.push push helpers.undef()
     block = new JS.BlockStatement [s, new JS.ReturnStatement accum]
     iife = new JS.FunctionExpression null, [accum], block
-    new JS.CallExpression (memberAccess iife.g(), 'call'), [new JS.ThisExpression, new JS.ArrayExpression []]
+    call = new JS.CallExpression (memberAccess iife.g(), 'call'), [new JS.ThisExpression, new JS.ArrayExpression []]
+    # `arguments` inside the collected loop means the enclosing function's arguments, not the IIFE's
+    if usesArguments s
+      args = genSym 'arguments'
+      renameArguments s, args
+      new JS.SequenceExpression [(new JS.AssignmentExpression '=', args, new JS.Identifier 'arguments'), call]
+    else call
+  else if s.instanceof JS.EmptyStatement
+    # a struct definition used as a value (the last line of a function) is undefined
+    helpers.undef()
   else if s.instanceof JS.SwitchStatement, JS.TryStatement
     block = new JS.BlockStatement [makeReturn s]
     iife = new JS.FunctionExpression null, [], block
@@ -94,7 +103,8 @@ makeReturn = (node) ->
     stmts = if node.consequent[-1..][0].instanceof JS.BreakStatement then node.consequent[...-1] else node.consequent
     new JS.SwitchCase node.test, [stmts[...-1]..., makeReturn stmts[-1..][0]]
   else if node.instanceof JS.TryStatement
-    new JS.TryStatement (makeReturn node.block), (map node.handlers, makeReturn), if node.finalizer? then makeReturn node.finalizer else null
+    # the value of attempt comes from the body or the onFail; regardless only runs
+    new JS.TryStatement (makeReturn node.block), (map node.handlers, makeReturn), node.finalizer ? null
   else if node.instanceof JS.CatchClause
     new JS.CatchClause node.param, makeReturn node.body
   # These are MambaScript statements. They can't be used in expression position and they don't trigger auto-return behaviour in functions.
@@ -243,7 +253,7 @@ builtinDeclarations = (block, inScope, options) ->
   imports.concat (if decls.length then [new JS.VariableDeclaration 'var', decls] else [])
 
 declarationsNeeded = (node) ->
-  return [] unless node?
+  return [] unless node? and typeof node.instanceof is 'function'
   if (node.instanceof JS.AssignmentExpression) and node.operator is '=' and node.left.instanceof JS.Identifier then [node.left]
   else if (node.instanceof JS.ForInStatement, JS.ForOfStatement) and node.left.instanceof JS.Identifier then [node.left]
   else []
@@ -289,6 +299,8 @@ variableDeclarations = (node) ->
 
 collectIdentifiers = (node) -> nub switch
   when !node? then []
+  # pattern markers ({spread, expression}, {param, default}) ride along in child lists
+  when typeof node.instanceof isnt 'function' then []
   when node.instanceof JS.Identifier then [node.name]
   when (node.instanceof JS.MemberExpression) and not node.computed
     collectIdentifiers node.object
@@ -305,7 +317,36 @@ staticIntValue = (node) ->
   return undefined unless node?
   return node.data if node.instanceof CS.Int
   return -node.expression.data if node.instanceof(CS.UnaryNegateOp) and node.expression.instanceof CS.Int
+  return node.expression.data if node.instanceof(CS.UnaryPlusOp) and node.expression.instanceof CS.Int
   undefined
+
+# does this JS subtree read `arguments` (not counting the user's own nested functions)?
+usesArguments = (node) ->
+  return no unless node? and typeof node.instanceof is 'function'
+  return yes if node.instanceof(JS.Identifier) and node.name is 'arguments'
+  return no if node.instanceof(JS.FunctionExpression, JS.FunctionDeclaration) and not node.generated
+  any node.childNodes, (childName) ->
+    child = node[childName]
+    return no unless child?
+    if childName in node.listMembers then any child, usesArguments else usesArguments child
+
+# replace every `arguments` in the subtree (same scope rule) by the given identifier
+renameArguments = (node, sym) ->
+  return node unless node? and typeof node.instanceof is 'function'
+  return node if node.instanceof(JS.FunctionExpression, JS.FunctionDeclaration) and not node.generated
+  for childName in node.childNodes when node[childName]?
+    if childName in node.listMembers
+      node[childName] = for child in node[childName]
+        if child?.instanceof?(JS.Identifier) and child.name is 'arguments' then sym else renameArguments child, sym
+    else
+      child = node[childName]
+      node[childName] = if child.instanceof?(JS.Identifier) and child.name is 'arguments' then sym else renameArguments child, sym
+  node
+
+# `!e`, folding a double negation (`when not x` filters compile to `if (x) continue`)
+negate = (e) ->
+  if e.instanceof(JS.UnaryExpression) and e.operator is '!' then e.argument
+  else new JS.UnaryExpression '!', e
 
 needsCaching = (node) ->
   return no unless node?
@@ -435,7 +476,7 @@ inPatternPosition = (node, ancestry) ->
   holder = ancestry[i]
   return no unless holder?
   return holder.assignee is node if holder.instanceof CS.AssignOp
-  return yes if holder.instanceof CS.Functions
+  return node in holder.parameters if holder.instanceof CS.Functions
   return holder.valAssignee is node or holder.keyAssignee is node if holder.instanceof CS.ForIn, CS.ForOf
   return holder.catchAssignee is node if holder.instanceof CS.Try
   no
@@ -668,6 +709,8 @@ inlineHelpers =
   exp: -> new JS.CallExpression (memberAccess (new JS.Identifier 'Math'), 'pow'), arguments
   undef: -> new JS.UnaryExpression 'void', new JS.Literal 0
   slice: -> new JS.CallExpression (memberAccess (memberAccess (new JS.ArrayExpression []), 'slice'), 'call'), arguments
+  # a spread value (`list...`) may be any iterable or array-like: a Map's values(), a Set, a string, arguments
+  toArray: (e) -> new JS.CallExpression (memberAccess (new JS.Identifier 'Array'), 'from'), [e]
   super: (className, functionName, args) ->
     if args.length is 0
       new JS.CallExpression (memberAccess (memberAccess (memberAccess (new JS.Identifier className) , '__super__'), functionName), 'apply'), [
@@ -696,7 +739,10 @@ class exports.Compiler
         if block.instanceof JS.BlockStatement then block.body
         else [block]
       # a statement that lowers to several (a named share) comes back as a block: splice it in
-      flattenBlocks = (stmts) -> concatMap stmts, (s) -> if s.instanceof JS.BlockStatement then flattenBlocks s.body else [s]
+      flattenBlocks = (stmts) -> concatMap stmts, (s) ->
+        if s.instanceof JS.BlockStatement then flattenBlocks s.body
+        else if s.instanceof JS.EmptyStatement then []
+        else [s]
       block = flattenBlocks block
 
       # Push function declaration helpers, unshift all other types (VariableDeclarations, etc.)
@@ -746,7 +792,8 @@ class exports.Compiler
         when 0 then new JS.EmptyStatement
         when 1 then new stmt statements[0]
         else new JS.BlockStatement concatMap statements, (s) ->
-          if s.instanceof JS.BlockStatement then map s.body, stmt
+          if s.instanceof JS.EmptyStatement then []
+          else if s.instanceof JS.BlockStatement then map s.body, stmt
           else if s.instanceof JS.SequenceExpression then map s.expressions, stmt
           else [stmt s]
     ]
@@ -774,11 +821,13 @@ class exports.Compiler
       # other step is evaluated once, before the loop, and tested at run time
       stepSign = if @step? then staticIntValue @step else 1
       stepIsOne = not @step? or (@step.instanceof(CS.Int) and @step.data is 1)
-      # the parser fills in a step of 1 when none is written: that is no step at all
-      hasStep = not stepIsOne
+      # the parser fills in a generated step of 1 when none is written: that is no step at all,
+      # and the direction follows the bounds; a written `by 1` pins the count upwards
+      hasStep = @step? and not @step.generated
       stepVar = step
       stepDecls = []
-      if hasStep and not stepSign? and needsCaching @step
+      if hasStep and not stepSign?
+        # a non-literal step is read once, before the loop
         stepVar = genSym 'step'
         stepDecls.push new JS.VariableDeclarator stepVar, step
       increment = (x) ->
@@ -799,11 +848,13 @@ class exports.Compiler
             fromVar = genSym 'from'
             decls.push new JS.VariableDeclarator fromVar, leftJs
         unless to?
-          if needsCaching @target.right
+          # the upper bound is read once, before the loop (a body that grows the list it counts
+          # over must not move the finish line), as the old array-building loop did
+          unless @target.right.instanceof CS.Identifier
             toVar = genSym 'to'
             decls.push new JS.VariableDeclarator toVar, rightJs
-        decls.push new JS.VariableDeclarator i, fromVar
         decls.push stepDecls...
+        decls.push new JS.VariableDeclarator i, fromVar
         varDeclaration = new JS.VariableDeclaration 'var', decls
         up = new JS.BinaryExpression (if @target.isInclusive then '<=' else '<'), i, toVar
         down = new JS.BinaryExpression (if @target.isInclusive then '>=' else '>'), i, toVar
@@ -826,7 +877,7 @@ class exports.Compiler
           condition = new JS.ConditionalExpression ascending, up, down
           update = new JS.ConditionalExpression ascending, (new JS.UpdateExpression '++', yes, i), new JS.UpdateExpression '--', yes, i
         if @filter?
-          block.body.unshift stmt new JS.IfStatement (new JS.UnaryExpression '!', filter), new JS.ContinueStatement
+          block.body.unshift stmt new JS.IfStatement (negate filter), new JS.ContinueStatement
         if keyAssignee?
           # the index is the position in the list the range stands for: it advances by the size of the step
           k = genSym 'k'
@@ -848,7 +899,8 @@ class exports.Compiler
       ]
       unless e is target
         varDeclaration.declarations.unshift new JS.VariableDeclarator e, target
-      varDeclaration.declarations.push stepDecls...
+      # the step is declared first: the index's initial value may depend on its sign
+      varDeclaration.declarations.unshift stepDecls...
       condition = new JS.BinaryExpression '<', i, length
       if hasStep and not (stepSign? and stepSign >= 0)
         # a negative step walks the list from its end
@@ -862,7 +914,7 @@ class exports.Compiler
           condition = new JS.ConditionalExpression positive, condition, new JS.BinaryExpression '>=', i, new JS.Literal 0
       if @filter?
         # TODO: if block only has a single statement, wrap it instead of continuing
-        block.body.unshift stmt new JS.IfStatement (new JS.UnaryExpression '!', filter), new JS.ContinueStatement
+        block.body.unshift stmt new JS.IfStatement (negate filter), new JS.ContinueStatement
       if keyAssignee?
         block.body.unshift stmt assignment keyAssignee, i
       if valAssignee?
@@ -877,7 +929,7 @@ class exports.Compiler
       e = if @isOwn and needsCaching @target then genSym 'cache' else expr target
       if @filter?
         # TODO: if block only has a single statement, wrap it instead of continuing
-        block.body.unshift stmt new JS.IfStatement (new JS.UnaryExpression '!', filter), new JS.ContinueStatement
+        block.body.unshift stmt new JS.IfStatement (negate filter), new JS.ContinueStatement
       if valAssignee?
         block.body.unshift stmt assignment valAssignee, new JS.MemberExpression yes, e, keyAssignee
       if @isOwn
@@ -968,7 +1020,7 @@ class exports.Compiler
         else
           [ys, zs] = span members, (x) -> not x.spread
           if ys.length is 0
-            sliced = helpers.slice zs[0].expression
+            sliced = helpers.toArray zs[0].expression
             [ys, zs] = [sliced, zs[1..]]
           else ys = new JS.ArrayExpression map ys, expr
           [ys].concat groupMembers zs
@@ -1374,12 +1426,12 @@ class exports.Compiler
     ]
     [CS.HeregExp, ({expression}) ->
       args = [expression]
-      if flags = (flag for flag in ['g', 'i', 'm', 'y'] when @flags[flag]).join ''
+      if flags = (flag for flag in ['g', 'i', 'm', 's', 'u', 'y', 'd', 'v'] when @flags[flag]).join ''
         args.push new JS.Literal flags
       new JS.NewExpression (new JS.Identifier 'RegExp'), args
     ]
     [CS.RegExp, ->
-      flags = (flag for flag in ['g', 'i', 'm', 'y'] when @flags[flag]).join ''
+      flags = (flag for flag in ['g', 'i', 'm', 's', 'u', 'y', 'd', 'v'] when @flags[flag]).join ''
       # TODO: try/catch for invalid regexps
       re = new RegExp @data, flags
       new JS.Literal re
@@ -1650,7 +1702,11 @@ class exports.Compiler
           memos.push memo = genSym @data
           memo
     ]
-    [CS.Bool, CS.Int, CS.Float, CS.String, -> new JS.Literal @data]
+    [CS.Bool, CS.Int, CS.Float, CS.String, ->
+      # a struct definition is carried by an Int node for the type walker; it leaves no code behind
+      return new JS.EmptyStatement if @nodeType is 'struct'
+      new JS.Literal @data
+    ]
     [CS.BigInt, -> new JS.BigIntLiteral @data]
     [CS.Null, -> new JS.Literal null]
     [CS.Undefined, -> helpers.undef()]

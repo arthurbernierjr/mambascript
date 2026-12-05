@@ -8,7 +8,7 @@ for (var i$ = 0; i$ <= 10; i$ += 2) {
 walk = function (s) {
   var i;
   return function (accum$) {
-    for (var i$1 = 6; s > 0 ? i$1 <= 0 : i$1 >= 0; i$1 += s) {
+    for (var step$ = s, i$1 = 6; step$ > 0 ? i$1 <= 0 : i$1 >= 0; i$1 += step$) {
       i = i$1;
       accum$.push(i);
     }

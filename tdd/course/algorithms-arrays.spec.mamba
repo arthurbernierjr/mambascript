@@ -1,0 +1,185 @@
+# Course corpus: algorithms/arrays.js from the Super Coder prep library, in MambaScript 2.0.
+# (Named algorithms-arrays because javascript/arrays.js shares the plain name in tdd/course.)
+# WHAT   : single-pass and in-place array techniques that avoid O(n^2).
+# TELL   : "subarray", "in place", "O(1) extra space", "numbers 1..n", "majority",
+#          "range sum queries", "rotate".
+# SAY    : prefix sum, Kadane, triple reverse, Dutch national flag (3-way partition),
+#          cyclic sort, Floyd's tortoise-and-hare, Boyer-Moore voting, two pointers.
+# BIG-O  : almost everything here is O(n) time, O(1) or O(n) space.
+
+describe 'course: algorithms/arrays', ->
+  it '1. Prefix sums (range sum query): pre[i] = sum(nums[0..i)); sum(l..r) = pre[r+1]-pre[l]; O(n) build / O(1) query', ->
+    buildPrefix = (nums) ->
+      pre = (new Array nums.length + 1).fill 0
+      forEvery i in [0...nums.length]
+        pre[i + 1] = pre[i] + nums[i]
+      pre
+    rangeSum = (pre, l, r) -> pre[r + 1] - pre[l] # inclusive l..r
+    pre1 = buildPrefix [1, 2, 3, 4, 5]
+    expect(rangeSum pre1, 1, 3).toBe 9
+    expect(rangeSum pre1, 0, 4).toBe 15
+    expect(buildPrefix []).toEqual [0]
+
+  it "2. Kadane's algorithm (max subarray): cur = max(x, cur + x); best = max(best, cur); O(n) / O(1)", ->
+    maxSubarray = (nums) ->
+      cur = nums[0]
+      best = nums[0]
+      forEvery i in [1...nums.length]
+        cur = Math.max nums[i], cur + nums[i]
+        best = Math.max best, cur
+      best
+    expect(maxSubarray [-2, 1, -3, 4, -1, 2, 1, -5, 4]).toBe 6
+    expect(maxSubarray [-3, -1, -2]).toBe -1 # all negatives: pick the max single
+    expect(maxSubarray [5]).toBe 5
+
+  it '3. Two-sum (hash map): store complement -> index while scanning; O(n) / O(n)', ->
+    twoSum = (nums, target) ->
+      seen = new Map # value -> index
+      forEvery x, i in nums
+        need = target - x
+        return [seen.get(need), i] if seen.has need
+        seen.set x, i
+      []
+    expect(twoSum [2, 7, 11, 15], 9).toEqual [0, 1]
+    expect(twoSum [3, 3], 6).toEqual [0, 1]
+    expect(twoSum [1, 2], 10).toEqual []
+
+  it '4. Rotate array right by k in place (triple reverse): reverse all, reverse [0,k), reverse [k,n); O(n) / O(1)', ->
+    reverseRange = (a, i, j) ->
+      while i < j
+        [a[i], a[j]] = [a[j], a[i]]
+        i++
+        j--
+      return
+    rotate = (nums, k) ->
+      n = nums.length
+      return nums if n is 0
+      k = ((k % n) + n) % n
+      reverseRange nums, 0, n - 1
+      reverseRange nums, 0, k - 1
+      reverseRange nums, k, n - 1
+      nums
+    expect(rotate [1, 2, 3, 4, 5, 6, 7], 3).toEqual [5, 6, 7, 1, 2, 3, 4]
+    expect(rotate [1, 2], 3).toEqual [2, 1] # k > n
+    expect(rotate [], 2).toEqual []
+
+  it '5. Dutch national flag (sort colors / 3-way partition): lo, mid, hi pointers; swap into zones; O(n) / O(1)', ->
+    sortColors = (nums) ->
+      lo = 0
+      mid = 0
+      hi = nums.length - 1
+      while mid <= hi
+        if nums[mid] is 0
+          [nums[lo], nums[mid]] = [nums[mid], nums[lo]]
+          lo++
+          mid++
+        else if nums[mid] is 2
+          [nums[mid], nums[hi]] = [nums[hi], nums[mid]]
+          hi-- # do NOT advance mid
+        otherwise
+          mid++
+      nums
+    expect(sortColors [2, 0, 2, 1, 1, 0]).toEqual [0, 0, 1, 1, 2, 2]
+    expect(sortColors [2, 2, 2]).toEqual [2, 2, 2]
+    expect(sortColors []).toEqual []
+
+  it '6. Product of array except self: left-running product, then right-running product multiplied in; O(n) / O(1) extra', ->
+    productExceptSelf = (nums) ->
+      n = nums.length
+      out = (new Array n).fill 1
+      forEvery i in [1...n]
+        out[i] = out[i - 1] * nums[i - 1]
+      right = 1
+      forEvery i in [n - 1..0] by -1
+        out[i] *= right
+        right *= nums[i]
+      out.map (x) -> x + 0 # +0 normalizes -0 (strict equality distinguishes -0 from 0)
+    expect(productExceptSelf [1, 2, 3, 4]).toEqual [24, 12, 8, 6]
+    expect(productExceptSelf [-1, 1, 0, -3, 3]).toEqual [0, 0, 9, 0, 0]
+    expect(productExceptSelf [5]).toEqual [1]
+
+  it '7. Merge two sorted arrays: two pointers, take smaller; drain remainder; O(n+m) / O(n+m)', ->
+    mergeSorted = (a, b) ->
+      out = []
+      i = 0
+      j = 0
+      while i < a.length and j < b.length
+        out.push if a[i] <= b[j] then a[i++] else b[j++]
+      out.push a[i++] while i < a.length
+      out.push b[j++] while j < b.length
+      out
+    expect(mergeSorted [1, 3, 5], [2, 4, 6]).toEqual [1, 2, 3, 4, 5, 6]
+    expect(mergeSorted [], [1, 2]).toEqual [1, 2]
+    expect(mergeSorted [1, 1], [1]).toEqual [1, 1, 1]
+
+  it '8. Cyclic sort: values 1..n: put x at index x-1 by swapping until fixed point; O(n) / O(1)', ->
+    cyclicSort = (nums) ->
+      i = 0
+      while i < nums.length
+        j = nums[i] - 1
+        if nums[i] isnt nums[j]
+          [nums[i], nums[j]] = [nums[j], nums[i]]
+        otherwise
+          i++
+      nums
+    expect(cyclicSort [3, 1, 5, 4, 2]).toEqual [1, 2, 3, 4, 5]
+    expect(cyclicSort [1]).toEqual [1]
+
+  it '9. Find missing number (0..n, one missing): expected sum minus actual (or XOR); O(n) / O(1)', ->
+    missingNumber = (nums) -> (nums.length * (nums.length + 1)) / 2 - nums.reduce ((s, x) -> s + x), 0
+    expect(missingNumber [3, 0, 1]).toBe 2
+    expect(missingNumber [0]).toBe 1
+    expect(missingNumber []).toBe 0
+
+  it "10. Find the duplicate (1..n, one repeated, read-only, O(1) space): Floyd's cycle detection on i -> nums[i]; O(n) / O(1)", ->
+    findDuplicate = (nums) ->
+      slow = nums[0]
+      fast = nums[0]
+      loop # do ... while slow isnt fast
+        slow = nums[slow]
+        fast = nums[nums[fast]]
+        bail if slow is fast
+      slow = nums[0]
+      while slow isnt fast # meet at cycle entrance = duplicate
+        slow = nums[slow]
+        fast = nums[fast]
+      slow
+    expect(findDuplicate [1, 3, 4, 2, 2]).toBe 2
+    expect(findDuplicate [3, 1, 3, 4, 2]).toBe 3
+    expect(findDuplicate [1, 1]).toBe 1
+
+  it '11. Majority element (> n/2): Boyer-Moore voting: candidate + count; cancel out; O(n) / O(1)', ->
+    majorityElement = (nums) ->
+      cand = nothing
+      count = 0
+      forEvery x in nums
+        cand = x if count is 0
+        count += if x is cand then 1 else -1
+      cand # if majority not guaranteed, do a second pass to verify count > n/2
+    expect(majorityElement [3, 2, 3]).toBe 3
+    expect(majorityElement [2, 2, 1, 1, 1, 2, 2]).toBe 2
+    expect(majorityElement [7]).toBe 7
+
+  it '12. Best time to buy and sell stock (one transaction): track min so far, best = max(price - min); O(n) / O(1)', ->
+    maxProfit = (prices) ->
+      min = Infinity
+      best = 0
+      forEvery p in prices
+        min = Math.min min, p
+        best = Math.max best, p - min
+      best
+    expect(maxProfit [7, 1, 5, 3, 6, 4]).toBe 5
+    expect(maxProfit [7, 6, 4, 3, 1]).toBe 0 # decreasing: no profit
+    expect(maxProfit []).toBe 0
+
+  it '13. Move zeroes (keep order, in place): write pointer for non-zeros, then fill zeros; O(n) / O(1)', ->
+    moveZeroes = (nums) ->
+      w = 0
+      forEvery x in nums
+        nums[w++] = x if x isnt 0
+      nums[w++] = 0 while w < nums.length
+      nums
+    expect(moveZeroes [0, 1, 0, 3, 12]).toEqual [1, 3, 12, 0, 0]
+    expect(moveZeroes [0]).toEqual [0]
+    expect(moveZeroes [1, 2]).toEqual [1, 2]
+  return

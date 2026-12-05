@@ -1,0 +1,42 @@
+# The MambaScript agent skill (skills/mambascript/) must stay true: every MambaScript code block in it
+# compiles under both parsers with the type checker in error mode, and every documented error code,
+# command flag and fancy slug it names exists.
+fs = require 'fs'
+path = require 'path'
+MambaScript = require '../lib/module'
+
+root = path.join __dirname, '..'
+skill = fs.readFileSync path.join(root, 'skills', 'mambascript', 'SKILL.md'), 'utf8'
+reference = fs.readFileSync path.join(root, 'skills', 'mambascript', 'reference.md'), 'utf8'
+catalogue = require('../lib/diagnostics').CATALOGUE
+
+blocks = (text) -> (m[1] for m from text.matchAll /```mamba\n([\s\S]*?)```/g)
+
+describe 'the mambascript skill', ->
+  it 'has frontmatter with a name and a description', ->
+    expect(skill).toMatch /^---\nname: mambascript\ndescription: >/
+
+  describe.each([['fast'], ['peg']]) 'code blocks compile strictly (%s)', (parser) ->
+    for block, i in blocks(reference).concat blocks(skill) then do (block, i) ->
+      it "block #{i + 1}", ->
+        ast = MambaScript.parse block, {parser, typeCheck: 'error', raw: yes, optimise: yes, filename: 'skill.mamba'}
+        js = MambaScript.js MambaScript.compile ast, {bare: yes, modules: 'esm'}
+        expect(js.length).toBeGreaterThan 0
+    return
+
+  it 'names only error codes that exist', ->
+    for code in new Set(skill.match(/MS\d{4}/g) ? [])
+      expect(catalogue[code]).toBeDefined()
+    return
+
+  it 'names only mamba flags that the CLI accepts', ->
+    help = require('child_process').spawnSync(process.execPath, [path.join(root, 'bin', 'mamba'), '--help'], {encoding: 'utf8'}).stdout
+    flags = new Set(skill.match(/`mamba [^`]*`/g).join(' ').match(/--[a-z-]+/g))
+    for flag in flags
+      expect(help).toContain flag
+    return
+
+  it 'documents every fancy slug it tells the agent to use', ->
+    slugs = skill.match(/Slugs: ([\s\S]*?)\./)[1].match(/`([a-z-]+)`/g).map (s) -> s.replace /`/g, ''
+    expect(slugs.length).toBeGreaterThan 10
+    expect(new Set(slugs).size).toBe slugs.length

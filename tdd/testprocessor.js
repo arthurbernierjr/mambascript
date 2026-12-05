@@ -3,7 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const libDir = path.join(__dirname, '..', 'lib');
+// MAMBA_LIB=lib.stage2 runs the suite against a compiler that has not been swapped into lib/ yet
+const libDir = process.env.MAMBA_LIB ? path.resolve(__dirname, '..', process.env.MAMBA_LIB) : path.join(__dirname, '..', 'lib');
 const MambaScript = require(path.join(libDir, 'module'));
 
 // Rebuilding the compiler (or switching parsers) must invalidate jest's transform cache.

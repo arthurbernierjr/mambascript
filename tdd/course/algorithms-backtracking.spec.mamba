@@ -1,0 +1,294 @@
+# Course corpus: algorithms/backtracking.js from the Super Coder prep library, in MambaScript 2.0.
+# WHAT   : DFS over a decision tree; build a partial solution, recurse, undo. Enumerate or search.
+# TELL   : "all possible", "generate all", "combinations / permutations / subsets", "place N ...",
+#          "valid arrangements", "partition into", constraints small (n <= ~20).
+# SAY    : choose / explore / un-choose, decision tree, pruning, state space, start index (combinations)
+#          vs used[] (permutations), skip duplicates after sorting, constraint propagation.
+# BIG-O  : subsets O(2^n * n); permutations O(n! * n); combinations O(C(n,k) * k). Output-sensitive.
+#
+# TEMPLATE
+#   backtrack = (path, choices/state) ->
+#     if GOAL(path): result.push path[..]; return         # COPY the path
+#     forEvery choice c in choices
+#       keepGoing if NOT VALID(c)                        # prune
+#       path.push c; mark c                              # choose
+#       backtrack path, next state                       # explore
+#       path.pop(); unmark c                             # un-choose
+#   Combinations/subsets: pass a START index so order does not matter (no repeats).
+#   Permutations: pass a used[] array so every element is considered at every position.
+#   Duplicates: SORT FIRST, then `keepGoing if i > start and a[i] is a[i-1]` (or `not used[i-1]` for permutations).
+
+describe 'course: algorithms/backtracking', ->
+  it '1. Subsets (power set): at each index, include or not; or start-index loop; O(2^n * n)', ->
+    subsets = (nums) ->
+      out = []
+      path = []
+      bt = (start) ->
+        out.push path[..]
+        forEvery i in [start...nums.length]
+          path.push nums[i]
+          bt i + 1
+          path.pop()
+        return
+      bt 0
+      out
+    expect(subsets [1, 2, 3]).toEqual [[], [1], [1, 2], [1, 2, 3], [1, 3], [2], [2, 3], [3]]
+    expect(subsets []).toEqual [[]]
+
+  it '2. Subsets II (with duplicates): sort; skip a[i] is a[i-1] when i > start; O(2^n * n)', ->
+    subsetsWithDup = (nums) ->
+      nums = [nums...].sort (a, b) -> a - b
+      out = []
+      path = []
+      bt = (start) ->
+        out.push path[..]
+        forEvery i in [start...nums.length]
+          keepGoing if i > start and nums[i] is nums[i - 1]
+          path.push nums[i]
+          bt i + 1
+          path.pop()
+        return
+      bt 0
+      out
+    expect(subsetsWithDup [1, 2, 2]).toEqual [[], [1], [1, 2], [1, 2, 2], [2], [2, 2]]
+    expect(subsetsWithDup [0]).toEqual [[], [0]]
+
+  it '3. Permutations: used[] flags; goal when path.length is n; O(n! * n)', ->
+    permute = (nums) ->
+      out = []
+      path = []
+      used = (new Array nums.length).fill no
+      bt = ->
+        if path.length is nums.length
+          out.push path[..]
+          return
+        forEvery i in [0...nums.length]
+          keepGoing if used[i]
+          used[i] = yes
+          path.push nums[i]
+          bt()
+          path.pop()
+          used[i] = no
+        return
+      bt()
+      out
+    expect(permute [1, 2, 3]).toEqual [[1, 2, 3], [1, 3, 2], [2, 1, 3], [2, 3, 1], [3, 1, 2], [3, 2, 1]]
+    expect(permute []).toEqual [[]]
+
+  it '4. Permutations II (with duplicates): sort; skip if a[i] is a[i-1] and not used[i-1]; O(n! * n)', ->
+    permuteUnique = (nums) ->
+      nums = [nums...].sort (a, b) -> a - b
+      out = []
+      path = []
+      used = (new Array nums.length).fill no
+      bt = ->
+        if path.length is nums.length
+          out.push path[..]
+          return
+        forEvery i in [0...nums.length]
+          # same value, earlier twin not used => dup branch
+          keepGoing if used[i] or (i > 0 and nums[i] is nums[i - 1] and not used[i - 1])
+          used[i] = yes
+          path.push nums[i]
+          bt()
+          path.pop()
+          used[i] = no
+        return
+      bt()
+      out
+    expect(permuteUnique [1, 1, 2]).toEqual [[1, 1, 2], [1, 2, 1], [2, 1, 1]]
+    expect(permuteUnique [2, 2]).toEqual [[2, 2]]
+
+  it '5. Combinations C(n, k): start index; prune when remaining < needed; O(C(n,k) * k)', ->
+    combine = (n, k) ->
+      out = []
+      path = []
+      bt = (start) ->
+        if path.length is k
+          out.push path[..]
+          return
+        forEvery i in [start..n - (k - path.length) + 1] # pruned upper bound
+          path.push i
+          bt i + 1
+          path.pop()
+        return
+      bt 1
+      out
+    expect(combine 4, 2).toEqual [[1, 2], [1, 3], [1, 4], [2, 3], [2, 4], [3, 4]]
+    expect(combine 1, 1).toEqual [[1]]
+
+  it '6. Combination sum I (reuse allowed): recurse with same i; prune when remaining < 0 (sorted => bail); O(k^(T/min))', ->
+    combinationSum = (cands, target) ->
+      cands = [cands...].sort (a, b) -> a - b
+      out = []
+      path = []
+      bt = (start, remain) ->
+        if remain is 0
+          out.push path[..]
+          return
+        forEvery i in [start...cands.length]
+          bail if cands[i] > remain # sorted: nothing further fits
+          path.push cands[i]
+          bt i, remain - cands[i] # i, not i+1 => reuse
+          path.pop()
+        return
+      bt 0, target
+      out
+    expect(combinationSum [2, 3, 6, 7], 7).toEqual [[2, 2, 3], [7]]
+    expect(combinationSum [2], 1).toEqual []
+
+  it '7. Combination sum II (each once, duplicates in input): i+1 and skip equal siblings; O(2^n)', ->
+    combinationSum2 = (cands, target) ->
+      cands = [cands...].sort (a, b) -> a - b
+      out = []
+      path = []
+      bt = (start, remain) ->
+        if remain is 0
+          out.push path[..]
+          return
+        forEvery i in [start...cands.length]
+          bail if cands[i] > remain
+          keepGoing if i > start and cands[i] is cands[i - 1]
+          path.push cands[i]
+          bt i + 1, remain - cands[i]
+          path.pop()
+        return
+      bt 0, target
+      out
+    expect(combinationSum2 [10, 1, 2, 7, 6, 1, 5], 8).toEqual [[1, 1, 6], [1, 2, 5], [1, 7], [2, 6]]
+    expect(combinationSum2 [2, 5, 2, 1, 2], 5).toEqual [[1, 2, 2], [5]]
+
+  it "8. Generate parentheses: add '(' if open < n; add ')' if close < open; O(4^n / sqrt(n)) Catalan", ->
+    generateParenthesis = (n) ->
+      out = []
+      bt = (s, open, close) ->
+        if s.length is 2 * n
+          out.push s
+          return
+        bt s + '(', open + 1, close if open < n
+        bt s + ')', open, close + 1 if close < open
+        return
+      bt '', 0, 0
+      out
+    expect(generateParenthesis 3).toEqual ['((()))', '(()())', '(())()', '()(())', '()()()']
+    expect(generateParenthesis 1).toEqual ['()']
+
+  it '9. Letter combinations of a phone number: digit -> letters; one letter per level; O(4^n * n)', ->
+    letterCombinations = (digits) ->
+      return [] unless digits
+      map = {2: 'abc', 3: 'def', 4: 'ghi', 5: 'jkl', 6: 'mno', 7: 'pqrs', 8: 'tuv', 9: 'wxyz'}
+      out = []
+      bt = (i, s) ->
+        if i is digits.length
+          out.push s
+          return
+        bt i + 1, s + ch forEvery ch in map[digits[i]]
+        return
+      bt 0, ''
+      out
+    expect(letterCombinations '23').toEqual ['ad', 'ae', 'af', 'bd', 'be', 'bf', 'cd', 'ce', 'cf']
+    expect(letterCombinations '').toEqual []
+
+  it '10. N-Queens: one queen per row; sets for cols, diag (r-c), anti-diag (r+c); O(n!)', ->
+    solveNQueens = (n) ->
+      boards = []
+      cols = new Set
+      d1 = new Set
+      d2 = new Set
+      pos = []
+      bt = (r) ->
+        if r is n
+          boards.push pos.map (c) -> '.'.repeat(c) + 'Q' + '.'.repeat(n - c - 1)
+          return
+        forEvery c in [0...n]
+          keepGoing if cols.has(c) or d1.has(r - c) or d2.has(r + c)
+          cols.add c
+          d1.add r - c
+          d2.add r + c
+          pos.push c
+          bt r + 1
+          cols.delete c
+          d1.delete r - c
+          d2.delete r + c
+          pos.pop()
+        return
+      bt 0
+      boards
+    expect(solveNQueens(4).length).toBe 2
+    expect(solveNQueens(4)[0]).toEqual ['.Q..', '...Q', 'Q...', '..Q.']
+    expect(solveNQueens(8).length).toBe 92
+    expect(solveNQueens(3).length).toBe 0
+
+  it "11. Word search (grid DFS with visited): mark cell '#', explore 4 dirs, restore; O(mn * 3^L)", ->
+    exist = (board, word) ->
+      m = board.length
+      n = board[0].length
+      dfs = (r, c, i) ->
+        return yes if i is word.length
+        return no if r < 0 or c < 0 or r >= m or c >= n or board[r][c] isnt word[i]
+        ch = board[r][c]
+        board[r][c] = '#'
+        found = dfs(r + 1, c, i + 1) or dfs(r - 1, c, i + 1) or dfs(r, c + 1, i + 1) or dfs(r, c - 1, i + 1)
+        board[r][c] = ch
+        found
+      found = no
+      rows: forEvery r in [0...m]
+        forEvery c in [0...n]
+          if dfs r, c, 0
+            found = yes
+            bail rows
+      found
+    board = [['A', 'B', 'C', 'E'], ['S', 'F', 'C', 'S'], ['A', 'D', 'E', 'E']]
+    expect(exist board, 'ABCCED').toBe yes
+    expect(exist board, 'ABCB').toBe no # cannot reuse a cell
+    expect(exist [['a']], 'a').toBe yes
+
+  it '12. Palindrome partitioning: cut at every j where s[start..j] is a palindrome; O(n * 2^n)', ->
+    partition = (s) ->
+      out = []
+      path = []
+      isPal = (i, j) ->
+        while i < j
+          return no if s[i++] isnt s[j--]
+        yes
+      bt = (start) ->
+        if start is s.length
+          out.push path[..]
+          return
+        forEvery j in [start...s.length]
+          if isPal start, j
+            path.push s[start..j]
+            bt j + 1
+            path.pop()
+        return
+      bt 0
+      out
+    expect(partition 'aab').toEqual [['a', 'a', 'b'], ['aa', 'b']]
+    expect(partition 'a').toEqual [['a']]
+
+  it '13. Sudoku solver sketch: find empty cell; try 1-9 that pass row/col/box check; recurse; undo on failure; O(9^(empty))', ->
+    solveSudoku = (b) ->
+      ok = (r, c, d) ->
+        forEvery i in [0...9]
+          return no if b[r][i] is d or b[i][c] is d
+          return no if b[3 * ((r / 3) | 0) + ((i / 3) | 0)][3 * ((c / 3) | 0) + (i % 3)] is d
+        yes
+      bt = ->
+        forEvery r in [0...9]
+          forEvery c in [0...9]
+            if b[r][c] is '.'
+              forEvery d in [1..9]
+                if ok r, c, String d
+                  b[r][c] = String d
+                  return yes if bt()
+                  b[r][c] = '.'
+              return no # no digit fits: backtrack
+        yes # no empty cell left
+      bt()
+      b
+    sudoku = ['53..7....', '6..195...', '.98....6.', '8...6...3', '4..8.3..1', '7...2...6', '.6....28.', '...419..5', '....8..79'].map (r) -> r.split ''
+    solved = solveSudoku sudoku
+    expect(solved[0].join '').toBe '534678912'
+    expect(solved[8].join '').toBe '345286179'
+    expect(solved.every (row) -> (new Set row).size is 9).toBeTruthy()
+  return

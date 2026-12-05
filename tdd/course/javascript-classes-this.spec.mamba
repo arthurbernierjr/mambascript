@@ -1,0 +1,154 @@
+# Course corpus: javascript/classes-this.js from the Super Coder prep library, in MambaScript 2.0.
+# JS CLASSES, PROTOTYPES, `this`
+# CLASS   : constructor, fields (public / #private / static), getters/setters,
+#           static methods, extends + super, instanceof, toString/Symbol.iterator
+# THIS    : decided by HOW a function is CALLED: obj.m() -> obj; m() -> undefined
+#           (strict); new F() -> the new object; arrow fn -> lexical (enclosing)
+#           `this`; .call/.apply/.bind set it explicitly. Callbacks lose `this`
+#           unless arrow or bound.
+# PROTO   : every object has [[Prototype]]; class methods live on C.prototype;
+#           lookup walks the chain. Object.create(proto) builds one directly.
+# SAY     : "prototype chain", "lexical this", "method borrowing", "composition
+#           over inheritance", "encapsulation via #private", "polymorphism via
+#           override", "mixin", "duck typing"
+
+# differs from JavaScript: blueprints have no #private fields, getters/setters or class fields;
+# private state is an underscored property, a getter is a method, and instance fields are set in
+# the constructor (a `history: []` in the body would be one array shared through the prototype).
+blueprint Account
+  @_count = 0                                                 # static "private"
+  @bankName = 'Obelisk'                                       # static public
+  constructor: (@owner, opening = 0) ->
+    @_balance = 0                                             # instance "private"
+    @history = []                                             # instance public field
+    @deposit opening if opening
+    Account._count += 1
+  balance: -> @_balance                                       # getter: read with a call
+  setNickname: (v) -> @_nick = v.trim()                       # setter
+  deposit: (amt) ->
+    panic make RangeError 'amount must be positive' unless amt > 0
+    @_balance += amt
+    @history.push ['deposit', amt]
+    this                                                      # chainable
+  withdraw: (amt) ->
+    return no if amt > @_balance
+    @_balance -= amt
+    @history.push ['withdraw', amt]
+    yes
+  @count: -> Account._count
+  @from: (json) -> make Account json.owner, json.opening
+  toString: -> "#{@owner}: #{@_balance}"
+  toJSON: -> {owner: @owner, balance: @_balance}
+  @::[Symbol.iterator] = -> yield from @history               # makes `forEvery h from acct` work
+
+blueprint Savings inheritsFrom Account
+  constructor: (owner, @rate) ->
+    super owner
+  addInterest: -> @deposit @balance() * @rate
+  toString: -> "[savings] #{super()}"
+
+describe 'course: javascript/classes-this', ->
+  it '1. A complete class', ->
+    acct = (make Account 'ada', 100).deposit 50
+    expect(acct.balance()).toBe 150
+    expect(acct.withdraw 500).toBe no
+    expect(-> acct.deposit -1).toThrow RangeError
+    expect(Account.count()).toBe 1
+    expect(String acct).toBe 'ada: 150'
+    expect(JSON.stringify acct).toBe '{"owner":"ada","balance":150}'
+    expect(Array.from acct).toEqual [['deposit', 100], ['deposit', 50]]
+    # differs from JavaScript: a getter-only property throws on assignment in strict mode; compiled
+    # MambaScript runs sloppy and has no getters, so the lesson is shown with embedded JavaScript.
+    strict = `(function () { 'use strict'; var b = 150; return { get balance() { return b; }, poke: function () { this.balance = 999; } }; })()`
+    expect(-> strict.poke()).toThrow TypeError                 # getter-only: TypeError in strict mode, silent no-op in sloppy
+    expect(acct.balance()).toBe 150
+
+  it '2. Inheritance: inheritsFrom / super / override / areYouA', ->
+    sv = (make Savings 'bo', 0.1).deposit(100).addInterest()
+    expect(sv.balance()).toBe 110
+    expect(String sv).toBe '[savings] bo: 110'
+    expect(sv areYouA Savings and sv areYouA Account).toBe yes
+    expect(Object.getPrototypeOf(sv) is Savings.prototype).toBe yes
+    expect(Object.getPrototypeOf(Savings.prototype) is Account.prototype).toBe yes
+    expect(typeof Account).toBe 'function'                     # blueprints are functions underneath
+
+  it '3. `this` — the four rules', ->
+    counter =
+      n: 0
+      inc: -> @n++; @n
+      incLater: -> [1, 2].map => ++@n                           # fat arrow keeps `this`
+      broken: -> [1].map -> this                                # thin arrow: `this` is the global object (sloppy)
+    expect(counter.inc()).toBe 1                                # implicit binding: obj.m()
+    expect(counter.incLater()).toEqual [2, 3]
+    # differs from JavaScript: compiled code is not strict, so an unbound `this` is globalThis, not undefined.
+    expect(counter.broken()).toEqual [globalThis]
+    loose = counter.inc                                         # detached method loses `this`
+    # differs from JavaScript: strict code throws a TypeError here; sloppy code bumps globalThis.n to NaN.
+    expect(Number.isNaN loose()).toBe yes
+    thanos globalThis.n
+    bound = counter.inc.bind counter                            # explicit binding
+    expect(bound()).toBe 4
+    expect(counter.inc.call {n: 10}).toBe 11                    # call(thisArg, ...args)
+    expect(counter.inc.apply {n: 20}, []).toBe 21               # apply(thisArg, argsArray)
+    blueprint Btn                                               # bound method = auto-bound (React-style)
+      constructor: -> @label = 'ok'
+      handler: => @label
+    h = (make Btn).handler
+    expect(h()).toBe 'ok'
+
+  it '4. Prototypes without blueprint syntax (still asked)', ->
+    Dog = (@name) ->                                            # constructor function
+    Dog::speak = -> "#{@name} barks"
+    d = make Dog 'rex'
+    expect(d.speak()).toBe 'rex barks'
+    expect(Object.getPrototypeOf(d) is Dog.prototype).toBe yes
+    expect(Object.hasOwn d, 'speak').toBe no                    # method lives on the prototype
+    proto = {hello: -> "hi #{@who}"}
+    made = Object.create proto, {who: {value: 'x', enumerable: yes}}
+    expect(made.hello()).toBe 'hi x'
+    # `make` does: create {} -> set [[Prototype]] -> call fn with this -> return this (unless fn returns an object)
+
+  it '5. Composition / mixins (what you say when asked about deep hierarchies)', ->
+    canLog = (o) ->
+      {o..., log: (msg) -> "[#{o.id}] #{msg}"}
+    canRetry = (o) ->
+      {o..., retries: 3}
+    svc = canRetry canLog {id: 'svc'}
+    expect(svc.log 'up').toBe '[svc] up'
+    expect(svc.retries).toBe 3
+    Serializable = (Base) ->                                    # blueprint mixin
+      blueprint inheritsFrom Base
+        ser: -> JSON.stringify this
+    blueprint Point
+      constructor: (@x) ->
+    SerializablePoint = Serializable Point
+    expect((make SerializablePoint 1).ser()).toBe '{"x":1}'
+
+  it '6. Static vs instance; blueprint expressions; private checks', ->
+    blueprint Id
+      @next = 1
+      @gen: -> Id.next++
+    expect([Id.gen(), Id.gen()]).toEqual [1, 2]
+    Anon = blueprint
+      constructor: -> @x = 1
+    expect((make Anon).x).toBe 1
+    # differs from JavaScript: there is no `#s in o` brand check; areYouA (instanceof) is the MambaScript check.
+    blueprint Secret
+      constructor: -> @_s = 1
+      @is: (o) -> o areYouA Secret
+    expect(Secret.is make Secret).toBe yes
+    expect(Secret.is {}).toBe no
+
+  it '7. Abstract-ish / interface-ish patterns (JS has neither keyword)', ->
+    # differs from JavaScript: no `new.target`; compare @constructor with the blueprint instead.
+    blueprint Shape
+      constructor: -> panic make TypeError 'abstract' if @constructor is Shape
+      area: -> panic 'not implemented'
+    blueprint Sq inheritsFrom Shape
+      constructor: (@s) -> super()
+      area: -> @s ** 2
+    expect(-> make Shape).toThrow TypeError
+    expect((make Sq 3).area()).toBe 9
+    implementsIface = (o, methods...) -> methods.every (m) -> typeof o[m] is 'function'   # duck typing
+    expect(implementsIface (make Sq 1), 'area').toBe yes
+  return

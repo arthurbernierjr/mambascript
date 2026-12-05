@@ -1,0 +1,558 @@
+# Data Structures: Objects and Arrays
+# ===================================
+# Properties, objects, arrays, strings and dates, told through the
+# cats of Aunt Emily.
+grab {show, qc} from './prelude/prelude'
+grab {retrieveMails} from './04-emails'
+
+# Properties
+present '--- Properties ---'
+text = 'purple haze'
+present text['length']
+present text.length
+
+# No property
+present '--- No property ---'
+# attempt/onFail is explained in `Error Handling`,
+# it lets the script continue after an error.
+attempt
+  empty = nothing
+  present empty.length
+onFail error
+  present error.message
+
+# Object properties
+present '--- Object properties ---'
+cat =
+  colour: 'grey'
+  name: 'Spot'
+  size: 46
+# Or: cat = {colour: 'grey', name: 'Spot', size: 46}
+cat.size = 47
+present cat.size
+thanos cat.size
+present cat.size
+present cat
+
+# Property properties
+present '--- Property properties ---'
+empty = {}
+empty.notReally = 1000
+present empty.notReally
+
+thing = {'gabba gabba': 'hey', '5': 10}
+present thing['5']
+thing['5'] = 20
+present thing[2 + 3]
+thanos thing['gabba gabba']
+present thing
+
+propertyName = 'length'
+text = 'mainline'
+present text[propertyName]
+
+# The `of` operator
+present '--- The of operator ---'
+# `'content' of chineseBox` asks whether the object has the property;
+# `chineseBox has 'content'` says the same thing the other way round.
+chineseBox = {}
+chineseBox.content = chineseBox
+present 'content' of chineseBox
+present chineseBox.content has 'content'
+show chineseBox, 4
+
+# Showing properties
+present '--- Showing properties ---'
+# `present` stops two levels deep; the prelude's `show` is told how deep to go.
+abyss = {let:1, us:go:deep:down:7}
+present abyss
+show abyss, 5
+
+# Exercise 10
+present '--- Exercise 10 ---'
+set = {'Spot': yes}
+# Add 'White Fang' to the set
+set['White Fang'] = yes
+# Remove 'Spot'
+thanos set['Spot']
+# See if 'Asoka' is in the set
+present set has 'Asoka'
+present '--- End of Exercise ---'
+
+# Mutability
+present '--- Mutability ---'
+object1 = {value: 10}
+object2 = object1
+object3 = {value: 10}
+
+present object1 is object2
+present object1 is object3
+
+object1.value = 15
+present object2.value
+present object3.value
+
+# Data representation
+present '--- Data representation ---'
+
+mailArchive = {
+  'the first e-mail': 'Dear nephew, ...'
+  'the second e-mail': '...'
+  # and so on ...
+}
+
+mailArchive = {
+  0: 'Dear nephew, ... (mail number 1)'
+  1: '(mail number 2)'
+  2: '(mail number 3)'
+}
+
+forEvery current of mailArchive
+  present "Processing e-mail ##{current}: #{mailArchive[current]}"
+
+# Arrays
+present '--- Arrays ---'
+mailArchive = ['mail one', 'mail two', 'mail three']
+
+forEvery current in [0...mailArchive.length]
+  present "Processing e-mail ##{current}: #{mailArchive[current]}"
+
+# Exercise 11
+present '--- Exercise 11 ---'
+range = (upto) ->
+  result = []
+  i = 0
+  while i <= upto
+    result[i] = i
+    i++
+  result
+present range 4
+
+range = (upto) -> i for i in [0..upto]
+present range 4
+range = (upto) -> [0..upto]
+present range 4
+present '--- End of Exercise ---'
+
+# forEvery expression
+present '--- forEvery expression ---'
+numbers = (number for number in [0..12] by 2)
+present numbers
+
+# Methods on objects
+present '--- Methods on objects ---'
+doh = 'Doh'
+present typeof doh.toUpperCase
+present doh.toUpperCase()
+
+mack = []
+mack.push 'Mack'
+mack.push 'the'
+mack.push 'Knife'
+present mack.join ' '
+present mack.pop()
+present mack
+
+# Emails
+present '--- Emails ---'
+# The e-mails live in their own module, 04-emails.mamba, which `share`s
+# the function retrieveMails; `grab` at the top of this file fetched it.
+mailArchive = retrieveMails()
+
+forEvery email, i in mailArchive
+  present "Processing e-mail ##{i} #{email[0..15]}..."
+  # Do more things...
+
+# Split
+present '--- Split ---'
+words = 'Cities of the Interior'
+present words.split ' '
+
+# Exercise 12
+present '--- Exercise 12 ---'
+array = ['a', 'b', 'c d']
+present array.join(' ').split(' ')
+present '--- End of Exercise ---'
+
+# Splitting strings
+present '--- Splitting strings ---'
+paragraph = 'born 15-11-2003 (mother Spot): White Fang'
+present paragraph.charAt(0) is 'b' and paragraph.charAt(1) is 'o' and
+paragraph.charAt(2) is 'r' and paragraph.charAt(3) is 'n'
+
+present paragraph.slice(0, 4) is 'born'
+present paragraph[0...4] is 'born'
+
+# Exercise 13
+present '--- Exercise 13 ---'
+startsWith = (string, pattern) ->
+  string.slice(0, pattern.length) is pattern
+# or
+startsWith = (string, pattern) ->
+  string[0...pattern.length] is pattern
+present startsWith 'rotation', 'rot'
+present '--- End of Exercise ---'
+
+# String boundaries
+present '--- String boundaries ---'
+present 'Pip'.charAt 250
+present 'Nop'.slice 1, 10
+present 'Pin'[1...10]
+present startsWith('Idiots', 'Most honoured colleagues')
+
+# Test of startsWith
+present '--- Test of startsWith ---'
+# Reference implementation
+startsWithRef = (str, pat) ->
+  if !str? or !pat? then return
+  ref = yes
+  forEvery ch, ix in pat
+    unless ref = (str[ix] is ch)
+      bail
+  ref
+
+qc.declare 'startsWith matches reference', [qc.arbString, qc.arbString], (c, str, pat) ->
+  c.collect ref = startsWithRef str, pat
+  c.assert ref is startsWith str, pat
+
+qc.declare 'startsWith matches substrings', [qc.arbString, qc.arbWholeNum], (c, str, len) ->
+  pat = str[0...len]
+  c.collect ref = startsWithRef str, pat
+  c.assert ref is startsWith str, pat
+
+# Add `if !string? or !pattern? then return`
+# to `startsWith` to make it succeed this test
+maybeString = qc.arbNullOr qc.arbUndefOr qc.arbString
+qc.declare 'startsWith handles nothing/missing', [maybeString, maybeString], qc.failOnException (c, str, pat) ->
+  c.collect ref = startsWithRef str, pat
+  c.assert ref is startsWith str, pat
+
+waitForIt qc.test()
+
+# Exercise 14
+present '--- Exercise 14 ---'
+catNames = (paragraph) ->
+  colon = paragraph.indexOf ':'
+  paragraph[colon+2...].split ', '
+
+present catNames 'born 20/09/2004 (mother Yellow Bess): Doctor Hobbles the 2nd, Noog'
+present '--- End of Exercise ---'
+
+# Find living cats
+present '--- Find living cats ---'
+mailArchive = retrieveMails()
+livingCats = 'Spot': yes
+
+forEvery email in mailArchive
+  paragraphs = email.split '\n'
+  forEvery paragraph in paragraphs
+    if startsWith paragraph, 'born'
+      names = catNames paragraph
+      forEvery name in names
+        livingCats[name] = yes
+    else if startsWith paragraph, 'died'
+      names = catNames paragraph
+      forEvery name in names
+        thanos livingCats[name]
+
+present livingCats
+
+if livingCats has 'Spot'
+  present 'Spot lives!'
+otherwise
+  present 'Good old Spot, may she rest in peace.'
+
+forEvery cat of livingCats
+  present cat
+
+# Set functions
+present '--- Set functions ---'
+addToSet = (set, values) ->
+  forEvery value in values
+    set[value] = yes
+  return
+
+removeFromSet = (set, values) ->
+  forEvery value in values
+    thanos set[value]
+  return
+
+livingCats = Spot: yes
+
+forEvery email in mailArchive
+  paragraphs = email.split '\n'
+  forEvery paragraph in paragraphs
+    if startsWith paragraph, 'born'
+      addToSet livingCats, catNames paragraph
+    else if startsWith paragraph, 'died'
+      removeFromSet livingCats, catNames paragraph
+
+present livingCats
+
+# Cat functions
+present '--- Cat functions ---'
+
+findLivingCats = ->
+  mailArchive = retrieveMails()
+  livingCats = 'Spot': yes
+
+  handleParagraph = (paragraph) ->
+    if startsWith paragraph, 'born'
+      addToSet livingCats, catNames paragraph
+    else if startsWith paragraph, 'died'
+      removeFromSet livingCats, catNames paragraph
+
+  forEvery email in mailArchive
+    paragraphs = email.split '\n'
+    forEvery paragraph in paragraphs
+      handleParagraph paragraph
+
+  livingCats
+
+howMany = 0
+forEvery cat of findLivingCats()
+  howMany++
+present 'There are ' + howMany + ' cats.'
+
+# Dates
+present '--- Dates ---'
+whenWasIt = year: 1980, month: 2, day: 1
+present whenWasIt
+whenWasIt = make Date 1980, 1, 1
+present whenWasIt
+
+# `make Date()` with no arguments is the current date and time. A book
+# that is also a test cannot change from day to day, so this chapter
+# looks at a fixed moment instead (use `make Date()` in your own code).
+today = make Date 2011, 6, 14, 10, 20, 30
+present today
+present make Date 1980, 1, 1
+present make Date 2007, 2, 30, 8, 20, 30
+
+# Date getters
+present '--- Date getters ---'
+present "Year: #{today.getFullYear()} month: #{today.getMonth()} day: #{today.getDate()}"
+present "Hour: #{today.getHours()} minutes: #{today.getMinutes()} seconds: #{today.getSeconds()}"
+present "Day of week: #{today.getDay()}"
+
+present today.getTime()
+
+# Comparing dates
+present '--- Comparing dates ---'
+wallFall = make Date 1989, 10, 9
+gulfWarOne = make Date 1990, 6, 2
+present wallFall < gulfWarOne
+present wallFall is wallFall
+# but
+present wallFall is make Date 1989, 10, 9
+
+wallFall1 = make Date 1989, 10, 9
+wallFall2 = make Date 1989, 10, 9
+present wallFall1.getTime() is wallFall2.getTime()
+
+# Timezones
+present '--- Timezones ---'
+# The offset between your clock and universal time, in minutes.
+# (The book is printed with the clock set to universal time, TZ=UTC.)
+present today.getTimezoneOffset()
+
+# Exercise 15
+present '--- Exercise 15 ---'
+extractDate = (paragraph) ->
+  numberAt = (start, length) ->
+    Number paragraph[start...start + length]
+  year = numberAt 11, 4
+  month = numberAt(8, 2) - 1
+  day = numberAt 5, 2
+  make Date year, month, day
+present extractDate 'died 27-04-2006: Black Leclère'
+present '--- End of Exercise ---'
+
+# Record functions
+present '--- Record functions ---'
+catRecord = (name, birthdate, mother) ->
+  name:   name
+  birth:  birthdate
+  mother: mother
+
+addCats = (set, names, birthdate, mother) ->
+  forEvery name in names
+    set[name] = catRecord name, birthdate, mother
+  return
+
+deadCats = (set, names, deathdate) ->
+  forEvery name in names
+    set[name].death = deathdate
+  return
+
+# Extract function
+present '--- Extract function ---'
+extractMother = (paragraph) ->
+  start = paragraph.indexOf '(mother '
+  start += '(mother '.length
+  end = paragraph.indexOf ')'
+  paragraph[start...end]
+
+present extractMother 'born 15/11/2003 (mother Spot): White Fang'
+
+# Exercise 16
+present '--- Exercise 16 ---'
+between = (string, start, end) ->
+  startAt = string.indexOf start
+  startAt += start.length
+  endAt = string.indexOf end, startAt
+  string[startAt...endAt]
+present between 'bu ] boo [ bah ] gzz', '[ ', ' ]'
+present '--- End of Exercise ---'
+
+# Shorter extract function
+present '--- Shorter extract function ---'
+extractMother = (paragraph) ->
+  between paragraph, '(mother ', ')'
+present extractMother 'born 15/11/2003 (mother Spot): White Fang'
+
+# Improved cat-algorithm
+present '--- Improved cat-algorithm ---'
+findCats = ->
+  mailArchive = retrieveMails()
+  cats = {'Spot': catRecord 'Spot', make Date(1997, 2, 5), 'unknown'}
+
+  handleParagraph = (paragraph) ->
+    if startsWith paragraph, 'born'
+      addCats cats, catNames(paragraph), extractDate(paragraph), extractMother(paragraph)
+    else if startsWith paragraph, 'died'
+      deadCats cats, catNames(paragraph), extractDate(paragraph)
+
+  forEvery email in mailArchive
+    paragraphs = email.split '\n'
+    forEvery paragraph in paragraphs
+      handleParagraph paragraph
+  cats
+
+catData = findCats()
+present catData
+
+# Information functions
+present '--- Information functions ---'
+formatDate = (date) -> "#{date.getDate()}/#{date.getMonth() + 1}/#{date.getFullYear()}"
+catInfo = (data, name) ->
+  unless data has name
+    return "No cat by the name of #{name} is known."
+  cat = data[name]
+  message = "#{name}, born #{formatDate cat.birth} from mother #{cat.mother}"
+  if cat has 'death'
+    message += ", died #{formatDate cat.death}"
+  "#{message}."
+
+present catInfo catData, "Fat Igor"
+
+# Exercise 17
+present '--- Exercise 17 ---'
+formatDate = (date) ->
+  pad = (number) ->
+    if number < 10
+      "0" + number
+    otherwise
+      number
+  "#{pad date.getDate()}/#{pad date.getMonth() + 1}/#{date.getFullYear()}"
+
+present formatDate make Date 2000, 0, 1
+present '--- End of Exercise ---'
+
+# Exercise 18
+present '--- Exercise 18 ---'
+oldestCat = (data) ->
+  oldest = nothing
+  forEvery name of data
+    cat = data[name]
+    unless cat has 'death'
+      if oldest is nothing or oldest.birth > cat.birth
+        oldest = cat
+  oldest?.name
+present oldestCat catData
+
+forEvery cat, info of catData # Test with dead cats
+  thanos catData[cat] unless info has 'death'
+present oldestCat catData
+present '--- End of Exercise ---'
+
+# Variable arguments
+present '--- Variable arguments ---'
+argumentCounter = ->
+  present "You gave me #{arguments.length} arguments."
+argumentCounter 'Death', 'Famine', 'Pestilence'
+
+
+# Print variable arguments
+present '--- Print variable arguments ---'
+# compiler: a comprehension that is a function's result is wrapped in an
+# inner function, and `arguments` inside it is that inner function's own
+# (it sees one argument, an empty list). Written as a loop statement with
+# an explicit return the loop stays in `print` itself.
+print = ->
+  present arg for arg in arguments
+  return
+
+print 'From here to', 1/0
+
+# Optional arguments
+present '--- Optional arguments ---'
+add = (number, howmuch) ->
+  if  arguments.length < 2
+    howmuch = 1
+  number + howmuch
+
+present add 6
+present add 6, 4
+
+# Exercise 19
+present '--- Exercise 19 ---'
+range = (start, end) ->
+  if arguments.length < 2
+    end = start
+    start = 0
+  result = []
+  forEvery i in [start..end]
+    result.push i
+  result
+
+present range 4
+present range 2, 4
+present '--- End of Exercise ---'
+
+# Exercise 20
+present '--- Exercise 20 ---'
+sum = (numbers) ->
+  total = 0
+  forEvery num in numbers
+    total += num
+  total
+
+present sum [1..10]
+present sum range 1, 10
+present '--- End of Exercise ---'
+
+# Hidden built-in properties
+present '--- Hidden properties ---'
+forEvery name of Math
+  present name
+
+# Hidden array properties
+present '--- Hidden array properties ---'
+forEvery name of ['Huey', 'Dewey', 'Loui']
+  present name
+
+# Show hidden properties
+present '--- Show hidden properties ---'
+# `show` with showHidden set lists the hidden properties too. For Math
+# that is a long list that grows with every version of JavaScript, so
+# only a few of its hidden names are picked out here.
+hiddenNames = Object.getOwnPropertyNames Math
+present (name for name in hiddenNames when name in ['E', 'PI', 'max', 'random']).sort()
+show ['Huey', 'Dewey', 'Loui'], 2, yes
+
+# Watched properties
+present '--- Watched properties ---'
+array = ['Heaven', 'Earth', 'Man']
+array.length = 2
+present array

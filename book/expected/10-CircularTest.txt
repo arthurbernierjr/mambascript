@@ -1,0 +1,10 @@
+0: {x:1.000, y:0.000}
+1: {x:0.4913, y:0.8710}
+2: {x:-0.5172, y:0.8559}
+3: {x:-0.9996, y:-0.03000}
+4: {x:-0.4650, y:-0.8853}
+5: {x:0.5427, y:-0.8400}
+Instantiating a new Point:
+cp.Point is not a constructor
+CircularPosition namespace:
+{ CircularPosition: [Function: CircularPosition] }

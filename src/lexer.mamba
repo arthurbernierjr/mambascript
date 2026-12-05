@@ -781,11 +781,12 @@ class Lexer
       @pos = p + 1
     return
 
-  isRegexFlag: (c) -> c is 103 or c is 105 or c is 109 or c is 121
+  # g i m s u y d v
+  isRegexFlag: (c) -> c is 103 or c is 105 or c is 109 or c is 115 or c is 117 or c is 121 or c is 100 or c is 118
 
   checkFlags: (flags, at) ->
-    if flags.length > 4
-      @fail "'#{flags}' is not a valid set of regular expression flags", at, flags, {code: 'MS1017', why: 'The flags after a regular expression are chosen from g, i, m, s, u and y.', fix: 'remove the flag that is not one of those, or add a space if the letters were meant as code.'}
+    if flags.length > 8
+      @fail "'#{flags}' is not a valid set of regular expression flags", at, flags, {code: 'MS1017', why: 'The flags after a regular expression are chosen from g, i, m, s, u, y, d and v.', fix: 'remove the flag that is not one of those, or add a space if the letters were meant as code.'}
     i = 0
     while i < flags.length
       if flags.indexOf(flags.charAt(i), i + 1) isnt -1

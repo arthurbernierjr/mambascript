@@ -1,0 +1,185 @@
+--- Road representations ---
+[
+  { point1: 'Point Kiukiu', point2: 'Hanaiapa', length: 19 },
+  { point1: 'Point Kiukiu', point2: 'Mt Feani', length: 15 }
+]
+{
+  'Point Kiukiu': [
+    { to: 'Hanaiapa', distance: 19 },
+    { to: 'Mt Feani', distance: 15 },
+    { to: 'Taaoa', distance: 15 }
+  ],
+  Taaoa: []
+}
+--- Function makeRoad ---
+{
+  'Point Kiukiu': [
+    { to: 'Hanaiapa', distance: 19 },
+    { to: 'Mt Feani', distance: 15 },
+    { to: 'Taaoa', distance: 15 }
+  ],
+  Hanaiapa: [ { to: 'Point Kiukiu', distance: 19 } ],
+  'Mt Feani': [ { to: 'Point Kiukiu', distance: 15 } ],
+  Taaoa: [ { to: 'Point Kiukiu', distance: 15 } ]
+}
+--- Exercise 26 ---
+--- End of Exercise ---
+--- Build roads ---
+Roads from the Airport:
+[
+  { to: 'Hanaiapa', distance: 6 },
+  { to: 'Mt Feani', distance: 5 },
+  { to: 'Atuona', distance: 4 },
+  { to: 'Mt Ootua', distance: 11 }
+]
+--- Function roadsFrom ---
+[
+  { to: 'Point Kiukiu', distance: 19 },
+  { to: 'Airport', distance: 6 }
+]
+Oops Error: No place named 'Hanalapa' found.
+--- Function gamblerPath ---
+[
+  'Hanaiapa',   'Point Kiukiu',
+  'Hanaiapa',   'Airport',
+  'Atuona',     'Taaoa',
+  'Mt Temetiu', 'Taaoa',
+  'Atuona',     'Hanakee pearl lodge',
+  'Atuona',     'Hanakee pearl lodge',
+  'Atuona',     'Airport',
+  'Hanaiapa',   'Point Kiukiu',
+  'Hanaiapa',   'Point Kiukiu',
+  'Taaoa',      'Mt Temetiu',
+  'Mt Feani'
+]
+--- Member function 1 ---
+true
+--- forEach with break ---
+[ 1, 4, 9 ]
+[ 1, 4, 9 ]
+--- Member function 2 ---
+true
+--- Member function 3 ---
+true
+--- Operator in ---
+true
+--- Any function ---
+true
+false
+true
+false
+true
+--- Every function ---
+false
+true
+true
+--- Flatten function ---
+[ 1, 2, 3, 4, 5, 6 ]
+[ 1, 2, 3, 4, 5, 6 ]
+--- Exercise 27 ---
+[ 0, 4 ]
+[ 1, 3, 5 ]
+--- End of Exercise ---
+--- Possible routes ---
+11
+[ { places: [ 'Hanapaoa', 'Mt Ootua' ], length: 3 } ]
+--- Exercise 28 ---
+[
+  'Point Kiukiu',
+  'Taaoa',
+  'Atuona',
+  'Hanakee pearl lodge',
+  'Cemetery',
+  'Mt Ootua',
+  'Puamua',
+  'Point Teohotepapapa'
+]
+--- End of Exercise ---
+--- Shortest route ---
+[
+  'Point Kiukiu',
+  'Taaoa',
+  'Atuona',
+  'Hanakee pearl lodge',
+  'Cemetery',
+  'Mt Ootua',
+  'Puamua',
+  'Point Teohotepapapa'
+]
+--- Height map ---
+111
+448
+--- Same point ---
+291
+true
+--- Exercise 29 ---
+[ { x: 1, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 } ]
+--- End of Exercise ---
+--- Binary heap ---
+1
+2
+3
+4
+5
+6
+--- Exercise 30 ---
+723
+--- End of Exercise ---
+--- Exercise 31 ---
+--- End of Exercise ---
+--- Path finder ---
+--- Show route ---
+{ x: 19, y: 19 }
+{ x: 19, y: 18 }
+{ x: 19, y: 17 }
+{ x: 18, y: 16 }
+{ x: 18, y: 15 }
+{ x: 17, y: 14 }
+{ x: 16, y: 13 }
+{ x: 15, y: 12 }
+{ x: 14, y: 11 }
+{ x: 13, y: 10 }
+{ x: 12, y: 9 }
+{ x: 11, y: 8 }
+{ x: 10, y: 7 }
+{ x: 9, y: 7 }
+{ x: 8, y: 6 }
+{ x: 7, y: 5 }
+{ x: 6, y: 4 }
+{ x: 5, y: 3 }
+{ x: 4, y: 2 }
+{ x: 3, y: 1 }
+{ x: 2, y: 0 }
+{ x: 1, y: 0 }
+{ x: 0, y: 0 }
+--- Multiple routes ---
+{ x: 11, y: 17 }
+{ x: 11, y: 16 }
+{ x: 10, y: 15 }
+{ x: 10, y: 14 }
+{ x: 9, y: 13 }
+{ x: 8, y: 12 }
+{ x: 7, y: 11 }
+{ x: 6, y: 10 }
+{ x: 5, y: 9 }
+{ x: 4, y: 8 }
+{ x: 3, y: 7 }
+{ x: 2, y: 6 }
+{ x: 1, y: 5 }
+{ x: 1, y: 4 }
+{ x: 0, y: 3 }
+{ x: 0, y: 2 }
+{ x: 0, y: 1 }
+{ x: 0, y: 0 }
+{ x: 19, y: 19 }
+{ x: 18, y: 19 }
+{ x: 17, y: 18 }
+{ x: 16, y: 17 }
+{ x: 15, y: 17 }
+{ x: 14, y: 17 }
+{ x: 13, y: 17 }
+{ x: 12, y: 17 }
+{ x: 11, y: 17 }
+--- Route canvas ---
+WebSocket server: would listen on port 8080 (run with SMOOTH_LIVE=1 to start it)
+viewServer: would show 'Route' at http://127.0.0.1:3456/ (run with SMOOTH_LIVE=1 to start the server)

@@ -1,7 +1,7 @@
 # Strings: interpolation, heredocs, escapes, regexes and heregexes.
 # The programs under test are written in single-quoted strings so that their #{ } is not interpolated
 # by this file; a \\ in them is one backslash in the program.
-{parsers, run, first, evaluate, code, agree, failure} = require './_support'
+{parsers, run, first, evaluate, code, agree, failure, rejects} = require './_support'
 
 describe.each(parsers) 'strings (%s)', (parser) ->
   describe 'interpolation', ->
@@ -43,6 +43,10 @@ describe.each(parsers) 'strings (%s)', (parser) ->
     it 'heregexes ignore whitespace and comments and allow interpolation', ->
       src = 'word = \'cat\'\nr = ///\n  ^ #{word}  # the word\n  \\s* s? $    # optional plural\n///i\npresent [r.test(\'Cats\'), r.test(\'dog\')]'
       expect(first src, parser).toEqual [yes, no]
+
+    it 'every JavaScript flag is accepted: g i m s u y d v', ->
+      expect(evaluate "[/a.b/s.test('a\\nb'), /^.$/u.test('😀'), /a/d.hasIndices, /x/gimsuy.flags, ///a . b///s.test('a\\nb')]", parser).toEqual [yes, yes, yes, 'gimsuy', yes]
+      rejects "r = /abc/gq", parser, /not a regular expression flag/
 
     it 'a regex followed by .test is a value, a slash after a value is division', ->
       expect(evaluate '[/x/.test(\'x\'), (4) / 2]', parser).toEqual [yes, 2]

@@ -1,0 +1,299 @@
+--- Number formats ---
+144
+10010000
+9.81
+299800000
+--- Rounding errors ---
+true
+false
+true
+7
+--- Arithmetic operators ---
+144
+1144
+500
+14
+1
+0
+--- String types ---
+Patch my boat with chewing gum.
+The programmer pondered: "0x2b or not 0x2b"
+Aha! It's 43 if I'm not a bit off
+2 + 2 is equal to 4
+Imagine if this was a
+ very long line of text
+First comes A
+then comes B
+  1
++ 1
+---  # " The next line confuses docco
+  2
+--- Escape characters ---
+This is the first line
+And this is the second
+A newline character is written like "\n".
+concatenate
+--- String description of a type ---
+number
+--- Unary minus ---
+-8
+--- Booleans ---
+true
+false
+--- Chained comparisons ---
+true
+false
+--- String comparisons ---
+true
+true
+--- Logical operators ---
+false
+true
+false
+true
+--- Exercise 1 ---
+true
+true
+true
+true
+true
+--- End of Exercise ---
+--- Useless program ---
+Nothing was intentionally output
+--- Variables ---
+25
+26
+16
+--- Tentacles ---
+105
+--- Environment ---
+Also, your hair is on fire.
+--- Function invocation ---
+4
+107
+107
+104
+104
+--- Questions ---
+Shall we, then? (Y/n)
+> Y
+true
+Tell us everything you know. ...
+> ...
+So you know: ...
+Pick a number 
+> 
+Your number is the square root of 0
+--- While loops ---
+0
+2
+4
+6
+8
+10
+12
+0
+2
+4
+6
+8
+10
+12
+--- Exercise 2 ---
+1024
+--- End of Exercise ---
+--- Exercise 3 ---
+#
+##
+###
+####
+#####
+######
+#######
+########
+#########
+##########
+--- End of Exercise ---
+--- Sneak peek at Functional solutions ---
+1024
+#
+##
+###
+####
+#####
+######
+#######
+########
+#########
+##########
+--- forEvery loops ---
+forEvery on one line
+0
+2
+4
+6
+8
+10
+12
+forEvery with indented body
+0
+2
+4
+6
+8
+10
+12
+forEvery with prepended body
+0
+2
+4
+6
+8
+10
+12
+forEvery collecting results
+[
+  0,  2,  4, 6,
+  8, 10, 12
+]
+--- Comments ---
+--- Exercise 4 ---
+1024
+#
+##
+###
+####
+#####
+######
+#######
+########
+#########
+##########
+--- End of Exercise ---
+--- Conditionals ---
+0
+12
+0
+(1)
+(2)
+(3)
+4
+(5)
+(6)
+(7)
+8
+(9)
+(10)
+(11)
+12
+(13)
+(14)
+(15)
+16
+(17)
+(18)
+(19)
+20
+0
+(1)
+(2)
+(3)
+4
+(5)
+(6)
+(7)
+8
+(9)
+(10)
+(11)
+12
+(13)
+(14)
+(15)
+16
+(17)
+(18)
+(19)
+20
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11*
+12*
+13*
+14*
+15*
+16**
+17**
+18**
+19**
+20**
+--- Exercise 5 ---
+You! What is the value of 2 + 2? 
+> 
+You are an embarrassment.
+--- End of Exercise ---
+--- If variation ---
+The fun is on!
+--- Loop variations ---
+21
+21
+--- Exercise 6 ---
+Your lucky number is 5
+3
+1
+4
+4
+3
+4
+5
+Luck took 7 roll(s)
+Your lucky number is 3
+5
+6
+1
+6
+2
+1
+1
+1
+2
+3
+You are lucky 10% of the time
+--- End of Exercise ---
+--- Undefined variable ---
+undefined
+I am a side effect.
+undefined
+--- Existential operator ---
+false
+I want to be
+I want to be
+--- Type conversions ---
+false
+false
+false
+true
+true
+--- String type conversions ---
+Apollo5
+nullify
+25
+NaN
+25
+--- NaN ---
+false
+--- Boolean type conversions ---
+What is your name? 
+> 
+Well hello dear
+--- Short circuit operators ---
+I am happening!

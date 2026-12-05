@@ -1,0 +1,32 @@
+# Introduction
+# ============
+# Four ways of adding up the numbers from 1 to 10.
+grab {_} from './prelude/prelude'
+
+# Summation using a while loop
+present '--- Summation using a while loop ---'
+total = 0
+count = 1
+while count <= 10
+  total += count
+  count += 1
+present total
+
+
+# Summation using a forEvery loop
+present '--- Summation using a forEvery loop ---'
+total = 0
+total += count for count in [1..10]
+present total
+
+
+# Summation using a reduce function
+present '--- Summation using a reduce function ---'
+sum = (v) -> _.reduce v, ((a, b) -> a + b), 0
+present sum [1..10]
+
+
+# Summation using reduce attached to Array
+present '--- Summation using reduce attached to Array ---'
+Array::sum ?= -> @reduce ((a, b) -> a + b), 0
+present [1..10].sum()
