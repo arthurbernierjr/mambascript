@@ -1,0 +1,10 @@
+computed-key-implicit.mamba:1:12  SyntaxError  a computed key needs braces around the object
+
+> 1 | f a: 1, [k]: v
+    |            ^
+
+  Without braces an object literal is told apart from other arguments by its plain keys; a [computed] key cannot be, so the brackets were read as an array.
+
+  Fix: wrap the object in braces: f {a: 1, [key]: value}.
+
+  See https://mambascript.org/docs/reference/errors#ms1129

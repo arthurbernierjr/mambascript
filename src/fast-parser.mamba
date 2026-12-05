@@ -301,6 +301,8 @@ class Parser
         @fail "'#{@text t}' is not a regular expression flag", t, {code: 'MS1017', why: 'The flags after a regular expression are chosen from g, i, m, s, u and y.', fix: "remove '#{@text t}', or put a space before it if it is code."}
       if pk is T.NUMBER_INT or pk is T.NUMBER_FLOAT or pk is T.NUMBER_BIGINT
         @fail "'#{@text t - 1}#{@text t}' is not a valid number", t - 1, {code: 'MS1002', endColumn: @cols[t] + (@ends[t] - @starts[t]), why: 'A number is digits with an optional decimal point or exponent (1.5e3), or 0x, 0b, 0o followed by digits of that base.', fix: 'fix the digits, or put a space between the number and the word after it.'}
+    if k is T.COLON and t > 0 and @kindAt(t - 1) is T.RBRACKET
+      @fail 'a computed key needs braces around the object', t, {code: 'MS1129', why: 'Without braces an object literal is told apart from other arguments by its plain keys; a [computed] key cannot be, so the brackets were read as an array.', fix: 'wrap the object in braces: f {a: 1, [key]: value}.'}
     if t > 0 and k isnt EOF and k isnt NEWLINE and k isnt DEDENT and k isnt INDENT and not @canStartExpression(t)
       # `if = 1`: a word that needs an operand got something that cannot start one
       pk = @kindAt t - 1
@@ -756,6 +758,12 @@ class Parser
           rest.offset = m.offset
           rest.raw = m.raw
           node.members[j] = rest
+          continue
+        if m.computed
+          if m.expression instanceof CS.AssignOp
+            m.expression = @defaulted m.expression
+          else
+            @toAssignable m.expression
           continue
         if m.key instanceof CS.String and m.key.generated and m.expression instanceof CS.MemberAccessOp and m.expression.expression instanceof CS.This
           # `{@a}`: the destructuring form positions the key with raw `@a`
@@ -1475,6 +1483,22 @@ class Parser
 
   parseObjectLiteralMember: ->
     t = @i
+    if @at T.LBRACKET
+      # `{[key]: value}`: a computed key
+      @next()
+      keyExpr = @parseExpression()
+      @expect T.RBRACKET, '] to close the computed key'
+      @expect T.COLON, ': after the computed key'
+      if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
+        @skip()
+        @skip()
+        val = @parseExpression()
+        @expectDedent()
+      else
+        val = @parseExpression()
+      m = @rp new CS.ObjectInitialiserMember(keyExpr, val), t
+      m.computed = yes
+      return m
     if @at T.ELLIPSIS
       @fail 'write the spread as name... (the dots go after the expression)', null, {code: 'MS1128', why: 'MambaScript spreads with trailing dots, like f args... and [first, rest...]; JavaScript puts them in front.', fix: 'move the dots after the expression: {options..., debug: yes}.'}
     if @isObjectKeyStart t

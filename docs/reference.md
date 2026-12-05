@@ -430,6 +430,23 @@ merged = Object.assign({}, defaults, options, { version: 2 });
 A pattern may have one `rest...` (MS1302). `{...a}` with the dots in front
 is an error with a hint (MS1128).
 
+### Computed keys
+
+`{[expr]: value}` computes the key; members keep their source order and the
+key expression runs once. In a pattern, `{[key]: v} = obj` reads `obj[key]`.
+Braces are required (MS1129 otherwise).
+
+```coffee
+key = 'score'
+stats = {[key]: 10, ["#{key}Max"]: 100, total: 1}
+{[key]: current} = stats
+```
+```js
+key = 'score';
+stats = (cache$ = {}, cache$[key] = 10, cache$['' + key + 'Max'] = 100, cache$.total = 1, cache$);
+current = stats[key];
+```
+
 
 ## Existence
 

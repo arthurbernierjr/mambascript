@@ -33,6 +33,10 @@
   `scripts/perf-gate.js` enforces the speed-up in CI; a nightly workflow fuzzes.
 - Known deviations are listed in `tdd/parser/parity-exceptions.txt`;
   pre-existing compiler bugs found along the way are in `todos.md`.
+- **Computed object keys** (2026-12-05): `{[key]: 10, ["#{key}Max"]: 100, total: 1}` keeps source
+  order and evaluates each key once (lowered to assignments on a temporary); `{[key]: v} = obj`
+  reads `obj[key]`, with defaults and rest allowed alongside. Braces are required (MS1129). Both
+  parsers; `tdd/lang/computed-keys.spec.mamba`.
 - **Numeric separators and BigInt** (2026-12-05): `1_000_000`, `0b1010_1010`, `1_000.000_1`; `10n`,
   `0xFFn`, `9_007_199_254_740_993n` printed verbatim so no digit is rounded. BigInt literals have the
   `BigInt` type; mixing a BigInt with an Int in arithmetic is a type error (MS2007). A misplaced

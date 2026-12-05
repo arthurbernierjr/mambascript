@@ -545,6 +545,16 @@ walkAssignOp = function (node, scope) {
     return function (accum$1) {
       for (var i$3 = 0, length$3 = left.members.length; i$3 < length$3; ++i$3) {
         member = left.members[i$3];
+        if (member.computed) {
+          walk(member.key, scope);
+          if (member.expression instanceof MS.Identifier && !scope.getVarInScope(member.expression.data))
+            scope.addVar({
+              nodeType: 'variable',
+              identifier: createIdentifier(left),
+              typeAnnotation: ImplicitAny
+            });
+          continue;
+        }
         if (member instanceof MS.Rest) {
           symbol = member.expression.data;
           if (!scope.getVarInScope(symbol))
@@ -807,15 +817,17 @@ walkRange = function (node, scope) {
   };
 };
 walkObjectInitializer = function (node, scope) {
-  var cache$4, expression, key, member, nextScope, obj, props;
+  var cache$4, computed, expression, key, member, nextScope, obj, props;
   obj = {};
   nextScope = new Scope(scope);
   nextScope.name = 'object';
   props = [];
   for (var i$ = 0, length$ = node.members.length; i$ < length$; ++i$) {
     member = node.members[i$];
-    if (!!(null != member.key))
+    if (!(!(null != member.key) || member.computed))
       continue;
+    if (member.computed)
+      walk(member.key, nextScope);
     walk(member.expression, nextScope);
   }
   for (var i$1 = 0, length$1 = node.members.length; i$1 < length$1; ++i$1) {
@@ -823,8 +835,9 @@ walkObjectInitializer = function (node, scope) {
       cache$4 = node.members[i$1];
       expression = cache$4.expression;
       key = cache$4.key;
+      computed = cache$4.computed;
     }
-    if (!('undefined' !== typeof key && null != key))
+    if (!('undefined' !== typeof key && null != key && !computed))
       continue;
     walk(expression, nextScope);
     props.push({

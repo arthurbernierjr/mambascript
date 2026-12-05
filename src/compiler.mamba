@@ -392,11 +392,12 @@ assignment = (assignee, expression, valueUsed = no) ->
 
       [rests, props] = partition assignee.properties, (p) -> p.rest
       for m in props
-        propName = if m.key.instanceof JS.Identifier then new JS.Literal m.key.name else m.key
+        propName = if m.computed then m.key else if m.key.instanceof JS.Identifier then new JS.Literal m.key.name else m.key
         assignments.push assignment m.value, (dynamicMemberAccess e, propName), valueUsed
       if rests.length
         # `{a, b, rest...}`: an own-enumerable copy of the source without the named keys
-        named = new JS.ArrayExpression (for m in props then (if m.key.instanceof JS.Identifier then new JS.Literal m.key.name else m.key))
+        # (a computed key is evaluated again here; keep such keys side-effect free)
+        named = new JS.ArrayExpression (for m in props then (if m.computed then m.key else if m.key.instanceof JS.Identifier then new JS.Literal m.key.name else m.key))
         assignments.push assignment rests[0].expression, (helpers.objectWithoutKeys e, named), valueUsed
 
     when assignee.instanceof JS.Identifier, JS.GenSym, JS.MemberExpression
@@ -795,6 +796,20 @@ class exports.Compiler
       else
         for m, i in members when m.value?.param? and m.value?.default?
           compileError @members[i].expression, "a default value (= …) only belongs in a destructuring pattern", {code: 'MS1301', why: 'This object is used as a value, so each member must be key: value or a shorthand name; a default only makes sense where values are taken apart.', fix: "write key: value here, or move the default into the pattern that reads this object: {name = 'x'} = obj."}
+        if any members, (m) -> m.computed
+          # `{[k]: v, a: 1}` -> (ref$ = {}, ref$[k] = v, ref$.a = 1, ref$): insertion order as written
+          ref = genSym 'cache'
+          seq = [new JS.AssignmentExpression '=', ref, new JS.ObjectExpression []]
+          for m in members
+            if m.computed
+              seq.push new JS.AssignmentExpression '=', (new JS.MemberExpression yes, ref, m.key), m.value
+            else if m.spread
+              seq.push new JS.CallExpression (memberAccess (new JS.Identifier 'Object'), 'assign'), [ref, m.expression]
+            else
+              target = if m.key.instanceof JS.Identifier then memberAccess ref, m.key.name else new JS.MemberExpression yes, ref, m.key
+              seq.push new JS.AssignmentExpression '=', target, m.value
+          seq.push ref
+          return new JS.SequenceExpression seq
         if any members, (m) -> m.spread
           # `{defaults..., options..., version: 2}` -> Object.assign({}, defaults, options, {version: 2})
           groups = []
@@ -811,9 +826,12 @@ class exports.Compiler
       new JS.ObjectExpression members
     ]
     [CS.ObjectInitialiserMember, ({key, expression}) ->
+      value = if expression?.param? then expression else expr expression
+      if @computed
+        return {computed: yes, key: (expr key), value, isExpression: yes}
       keyName = @key.data
       key = if isIdentifierName keyName then new JS.Identifier keyName else new JS.Literal keyName
-      new JS.Property key, (if expression?.param? then expression else expr expression)
+      new JS.Property key, value
     ]
     [CS.DefaultParam, ({param, default: d}) -> {param, default: d}]
     [CS.Function, CS.BoundFunction, do ->

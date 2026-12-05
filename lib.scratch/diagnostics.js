@@ -194,6 +194,7 @@ this.CATALOGUE = {
   MS1125: 'unexpected token',
   MS1127: 'range or slice',
   MS1128: 'object spread or rest written the wrong way round',
+  MS1129: 'a computed key needs braces around the object',
   MS1300: 'the compiler could not lower this construct',
   MS1301: 'a default value only belongs in a destructuring pattern',
   MS1302: 'a pattern can collect the rest only once',
