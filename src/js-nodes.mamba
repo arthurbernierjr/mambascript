@@ -10,10 +10,13 @@ createNode = (type, props) ->
 
 @Nodes = class Nodes
   listMembers: []
-  instanceof: (ctors...) ->
-    # not a fold for efficiency's sake
-    for ctor in ctors when @type is ctor::type
-      return yes
+  instanceof: ->
+    # not a fold for efficiency's sake, and no array built from the arguments
+    n = arguments.length
+    i = 0
+    while i < n
+      return yes if @type is arguments[i].prototype.type
+      i++
     no
   toBasicObject: ->
     obj = {@type}

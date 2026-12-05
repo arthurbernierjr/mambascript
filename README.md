@@ -140,9 +140,10 @@ async function and run immediately.
 not abbreviated.
 
 **Fast enough to not think about.** The compiler loads in about 20 ms, the
-hand-written parser reads 15 MB of source per second, and the compiler's own
-67 KB source compiles in 0.7 s, four times faster than 0.5.5. Single files,
-scripts and test runs finish before `tsc` has loaded its standard library.
+hand-written parser reads 15 MB of source per second, a full compile with type
+checking runs at over 500 KB/s, and the compiler's own 67 KB source compiles in
+under 0.2 s (it was 3 s in 0.5.5). Single files, scripts and test runs finish
+before `tsc` has loaded its standard library. `docs/perf.md` has the numbers.
 
 **Types that warn, not nag.** Annotate what you want checked. Mistakes print a
 `file:line:col` message with a code frame and the build keeps going; pass

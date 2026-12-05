@@ -1,4 +1,4 @@
-{all, any, concat, concatMap, difference, foldl, foldl1, union} = require './functional-helpers'
+{all, any, concat, concatMap, difference, foldl, foldl1, union, extendScope} = require './functional-helpers'
 {beingDeclared, declarationsFor, usedAsExpression, envEnrichments} = require './helpers'
 MS = require './nodes'
 exports = module?.exports ? this
@@ -360,10 +360,10 @@ class exports.Optimiser
         if childName in @listMembers
           for member, n in this[childName]
             while this[childName][n] isnt walk.call (this[childName][n] = fn.call this[childName][n], {inScope, ancestry}), fn, inScope, ancestry then
-            inScope = union inScope, envEnrichments this[childName][n], inScope
+            inScope = extendScope inScope, envEnrichments this[childName][n], inScope
         else
           while this[childName] isnt walk.call (this[childName] = fn.call this[childName], {inScope, ancestry}), fn, inScope, ancestry then
-          inScope = union inScope, envEnrichments this[childName], inScope
+          inScope = extendScope inScope, envEnrichments this[childName], inScope
       do ancestry.shift
       replacementNode = fn.call this, {inScope, ancestry}
       if this isnt replacementNode

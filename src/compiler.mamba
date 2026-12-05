@@ -1,4 +1,4 @@
-{find, any, concat, concatMap, difference, divMod, foldl1, intersect, map, nub, owns, partition, span, union} = require './functional-helpers'
+{find, any, concat, concatMap, difference, divMod, foldl1, intersect, map, nub, owns, partition, span, union, extendScope} = require './functional-helpers'
 {beingDeclared, usedAsExpression, envEnrichments} = require './helpers'
 CS = require './nodes'
 JS = require './js-nodes'
@@ -217,6 +217,23 @@ declarationsNeededRecursive = (node) ->
     return [] unless node[childName]?
     if childName in node.listMembers then concatMap node[childName], declarationsNeededRecursive
     else declarationsNeededRecursive node[childName]
+
+# The same, cached per node, for generateSymbols only: it asks on every
+# finished subtree (generated symbols already renamed, children final), and a
+# finished subtree only ever gains var declarations, which do not count here.
+# Not for the compile walk, where generated symbols are still unnamed.
+declarationsNeededCache = new WeakMap
+declarationsNeededRecursiveMemo = (node) ->
+  return [] unless node?
+  cached = declarationsNeededCache.get node
+  return cached if cached?
+  result = if (node.instanceof JS.FunctionExpression, JS.FunctionDeclaration) and not node.generated then []
+  else union (declarationsNeeded node), concatMap node.childNodes, (childName) ->
+    return [] unless node[childName]?
+    if childName in node.listMembers then concatMap node[childName], declarationsNeededRecursiveMemo
+    else declarationsNeededRecursiveMemo node[childName]
+  declarationsNeededCache.set node, result
+  result
 
 variableDeclarations = (node) ->
   return [] unless node?
@@ -1249,7 +1266,7 @@ class exports.Compiler
     walk = (fn, inScope, ancestry, options) ->
 
       if (ancestry[0]?.instanceof CS.Function, CS.BoundFunction) and this is ancestry[0].body
-        inScope = union inScope, concatMap ancestry[0].parameters, beingDeclared
+        inScope = extendScope inScope, concatMap ancestry[0].parameters, beingDeclared
 
       ancestry.unshift this
       children = {}
@@ -1259,12 +1276,12 @@ class exports.Compiler
           if childName in @listMembers
             for member in this[childName]
               jsNode = walk.call member, fn, inScope, ancestry
-              inScope = union inScope, envEnrichments member, inScope
+              inScope = extendScope inScope, envEnrichments member, inScope
               jsNode
           else
             child = this[childName]
             jsNode = walk.call child, fn, inScope, ancestry
-            inScope = union inScope, envEnrichments child, inScope
+            inScope = extendScope inScope, envEnrichments child, inScope
             jsNode
 
       children.inScope = inScope
@@ -1308,7 +1325,7 @@ class exports.Compiler
 
       # TODO: comments
       generateMutatingWalker (state) ->
-        state.declaredSymbols = union state.declaredSymbols, map (declarationsNeeded this), (id) -> id.name
+        state.declaredSymbols = extendScope state.declaredSymbols, map (declarationsNeeded this), (id) -> id.name
         {declaredSymbols, usedSymbols, nsCounters} = state
         newNode = if @instanceof JS.GenSym
           newNode = new JS.Identifier generateName this, state
@@ -1323,7 +1340,7 @@ class exports.Compiler
             usedSymbols: union usedSymbols, params
             nsCounters: nsCounters_
           newNode.body = forceBlock newNode.body
-          undeclared = map (declarationsNeededRecursive @body), (id) -> id.name
+          undeclared = map (declarationsNeededRecursiveMemo @body), (id) -> id.name
           undeclared = difference undeclared, map (variableDeclarations @body), (id) -> id.name
           alreadyDeclared = union declaredSymbols, concatMap @params, collectIdentifiers
           declNames = nub difference undeclared, alreadyDeclared
@@ -1334,14 +1351,14 @@ class exports.Compiler
           # bare programs: declare generated symbols (e.g. cache$ from destructuring)
           # that were only named during this pass
           newNode = generateSymbols this, state
-          undeclared = map (declarationsNeededRecursive newNode), (id) -> id.name
+          undeclared = map (declarationsNeededRecursiveMemo newNode), (id) -> id.name
           undeclared = difference undeclared, map (variableDeclarations newNode), (id) -> id.name
           declNames = nub difference undeclared, declaredSymbols
           decls = map declNames, (name) -> new JS.Identifier name
           newNode.body.unshift makeVarDeclaration decls if decls.length > 0
           newNode
         else generateSymbols this, state
-        state.declaredSymbols = union declaredSymbols, map (declarationsNeededRecursive newNode), (id) -> id.name
+        state.declaredSymbols = extendScope declaredSymbols, map (declarationsNeededRecursiveMemo newNode), (id) -> id.name
         newNode
 
     defaultRule = ->
