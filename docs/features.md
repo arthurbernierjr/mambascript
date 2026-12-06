@@ -1712,3 +1712,290 @@ present typeof 'x'.shout
 ORDER UP!
 undefined
 ```
+
+## Functions
+
+### 54. `->`, implicit returns and calls without parentheses
+
+**Explanation.** `(a, b) -> body` is a function and `-> body` one with no parameters; the last
+expression is returned, so `return` is only needed to leave early. Calls may drop their
+parentheses (`present 'hi', 42`), and an implicit call runs to the end of the line, so
+`present double 4` is `present(double(4))`. `present` and `complain` are ordinary values
+(`console.log` and `console.warn`), so they can be passed as callbacks; remember that `forEach`
+passes the index and the list as well, and `present` prints them all.
+
+**Demonstration.**
+```mamba
+double = (n) -> n * 2
+greet = -> 'order up!'
+priceWithTip = (price, rate) ->
+  return 0 if price <= 0
+  price + price * rate
+
+present double 4
+present greet()
+present priceWithTip(20, 0.15), priceWithTip -5, 0.1
+['ramen', 'udon'].forEach (dish) -> present "one #{dish}"
+['mochi'].forEach present
+```
+```text
+8
+order up!
+23 0
+one ramen
+one udon
+mochi 0 [ 'mochi' ]
+```
+
+### 55. Default parameters and rest parameters
+
+**Explanation.** `(qty = 1) ->` gives a default that applies when the argument is `nothing` or
+`missing`, so callers can pass `nothing` to mean "use the default" (in JavaScript only `undefined`
+does). `(first, rest...) ->` collects the remaining arguments into a list, and the rest may sit in
+the middle: `(first, middle..., last) ->`. Defaults can use earlier parameters.
+
+**Demonstration.**
+```mamba
+order = (dish, qty = 1, note = "#{qty} x #{dish}") -> note
+present order 'ramen'
+present order 'udon', nothing
+present order 'soba', 3
+present order 'mochi', 2, 'for the table'
+
+podium = (gold, others..., last) -> "#{gold} won, #{last} came last, #{others.length} between"
+present podium 'Ana', 'Ben', 'Cy', 'Dee'
+total = (prices...) -> prices.reduce ((sum, p) -> sum + p), 0
+present total(), total 4, 5, 6
+```
+```text
+1 x ramen
+1 x udon
+3 x soba
+for the table
+Ana won, Dee came last, 2 between
+0 15
+```
+
+### 56. `=>` keeps `this`, and `arguments` inside it
+
+**Explanation.** `=>` makes a function that keeps the `@` of the place it was written, which is
+what callbacks inside methods need. Quirk: it compiles to an ordinary function with `this`
+captured, not to a JavaScript arrow, so `arguments` inside `=>` is the bound function's own
+arguments, not the enclosing function's. When you want "all the arguments", say so with a rest
+parameter: `(args...) ->`.
+
+**Demonstration.**
+```mamba
+blueprint Kitchen
+  constructor: (@chef) ->
+  cookAll: (dishes) ->
+    dishes.map (dish) => "#{@chef} cooks #{dish}"
+  countArguments: ->
+    inner = => arguments.length
+    inner 'a', 'b'
+
+kitchen = make Kitchen 'Mia'
+present kitchen.cookAll ['ramen', 'udon']
+present kitchen.countArguments()       # 2: inner's own arguments
+countAll = (args...) -> args.length
+present countAll 'a', 'b', 'c'
+```
+```text
+[ 'Mia cooks ramen', 'Mia cooks udon' ]
+2
+3
+```
+
+### 57. `do (x) ->`: one variable per iteration
+
+**Explanation.** Variables are function scoped, so every closure created in a loop shares the one
+loop variable and sees its last value. `do (x) -> …` calls a function immediately with `x` as its
+argument, giving each iteration its own copy. Reach for `do` whenever a loop creates callbacks
+that run later (timers, event handlers, promises); `forEvery … in list` with `.forEach` or `.map`
+avoids the problem too.
+
+**Demonstration.**
+```mamba
+shared = []
+forEvery table in [1, 2, 3]
+  shared.push -> "table #{table}"
+present (callback() for callback in shared)
+
+captured = []
+forEvery table in [1, 2, 3]
+  do (table) ->
+    captured.push -> "table #{table}"
+present (callback() for callback in captured)
+
+total = do (base = 10, tip = 2) -> base + tip
+present total
+```
+```text
+[ 'table 3', 'table 3', 'table 3' ]
+[ 'table 1', 'table 2', 'table 3' ]
+12
+```
+
+### 58. Tagged templates: `tag"text #{value}"`
+
+**Explanation.** A string written directly after a value, with no space, is a tagged template: the
+value is called with the list of string pieces followed by the interpolated values, and `#{…}`
+becomes `${…}` in the output. Heredocs work too (`sql"""…"""`). With a space, `tag "…"` is an
+ordinary call with one string. Backticks are embedded JavaScript, so
+`` tag`…` `` is MS1132. Use tags for escaping, translation and query builders.
+
+**Demonstration.**
+```mamba
+shout = (pieces, values...) ->
+  out = pieces[0]
+  forEvery value, i in values
+    out += String(value).toUpperCase() + pieces[i + 1]
+  out
+
+dish = 'ramen'
+qty = 2
+present shout"#{qty} bowls of #{dish}, please"
+
+escape = (pieces, values...) ->
+  safe = (String(v).replace(/</g, '&lt;') for v in values)
+  pieces.reduce (html, piece, i) -> html + safe[i - 1] + piece
+present escape"<p>#{'<b>chef</b>'} says hi to #{dish}</p>"
+```
+```text
+2 bowls of RAMEN, please
+<p>&lt;b>chef&lt;/b> says hi to ramen</p>
+```
+
+### 59. `waitForIt`: async without the keyword
+
+**Explanation.** `waitForIt promise` is `await`, and any function whose own body contains
+`waitForIt` (or `waitForAll`) is emitted as `async` automatically; nested functions are judged on
+their own. It has the precedence of a unary operator, so `(waitForIt fetchUser()).name` reads the
+name of the result. A `waitForIt` at the top level wraps the program in an async function (or is a
+top-level `await` in an ES module). `waitForIt` in a blueprint constructor is an error.
+
+**Demonstration.**
+```mamba
+delay = (ms, value) -> make Promise (resolve) -> setTimeout (-> resolve value), ms
+
+cook = (dish) ->
+  present "start #{dish}"
+  plate = waitForIt delay 10, "#{dish} plated"
+  present plate
+  plate.length
+
+present cook('ramen') areYouA Promise
+size = waitForIt cook 'udon'
+present 'plate name length:', size
+present (waitForIt delay(5, {table: 4})).table
+```
+```text
+start ramen
+true
+start udon
+ramen plated
+udon plated
+plate name length: 11
+4
+```
+
+### 60. `waitForAll` and async errors
+
+**Explanation.** `waitForAll list` is `await Promise.all(list)`: start every task first, then wait
+for all of them, so they run concurrently. A rejected promise throws at the `waitForIt` or
+`waitForAll` that waits for it, so ordinary `attempt` / `onFail` handles async failures, and a
+`panic` inside an async function becomes a rejection.
+
+**Demonstration.**
+```mamba
+delay = (ms, value) -> make Promise (resolve) -> setTimeout (-> resolve value), ms
+
+cook = (dish, ms) ->
+  panic "no #{dish} today" if dish is 'eel'
+  waitForIt delay ms, "#{dish} ready"
+
+started = Date.now()
+plates = waitForAll [cook('ramen', 30), cook('udon', 30), cook('soba', 30)]
+present plates
+present 'concurrent:', Date.now() - started < 80
+
+attempt
+  waitForAll [cook('ramen', 5), cook('eel', 5)]
+onFail problem
+  present 'failed:', problem.message
+```
+```text
+[ 'ramen ready', 'udon ready', 'soba ready' ]
+concurrent: true
+failed: no eel today
+```
+
+### 61. Generators: `yield`, `yield from` and `forEvery … from`
+
+**Explanation.** A function that contains `yield` is a generator: calling it returns an iterator
+that pauses at each `yield`. `yield from other` delegates to another iterable, `received = yield x`
+takes the value passed to `next`, and `forEvery x from iterable` walks any iterable (generators,
+strings, `Map`, `Set`). Quirk: a loop at the end of a generator still collects its values, so end
+the generator with a bare `return` when it should not have a final value.
+
+**Demonstration.**
+```mamba
+courses = ->
+  yield 'soup'
+  yield from ['ramen', 'tempura']
+  yield 'mochi'
+  return
+
+forEvery course from courses()
+  present 'serve', course
+present [courses()...].length
+
+tally = ->
+  total = 0
+  loop
+    total += yield total
+counter = tally()
+counter.next()
+counter.next 5
+present counter.next(10).value
+```
+```text
+serve soup
+serve ramen
+serve tempura
+serve mochi
+4
+15
+```
+
+### 62. Async generators and `forEvery waitForIt … from`
+
+**Explanation.** A function that uses both `waitForIt` and `yield` is an async generator, and
+`forEvery waitForIt x from source` is JavaScript's `for await`: it waits for each value of an async
+iterable (a stream, a paginated API, an async generator) in turn. The loop itself makes its
+function async, so the consumer needs no extra marking.
+
+**Demonstration.**
+```mamba
+delay = (ms, value) -> make Promise (resolve) -> setTimeout (-> resolve value), ms
+
+ticketsFromKitchen = (count) ->
+  forEvery n in [1..count]
+    yield waitForIt delay 5, "ticket #{n}"
+  return
+
+serveAll = ->
+  served = []
+  forEvery waitForIt ticket from ticketsFromKitchen 3
+    present 'serving', ticket
+    served.push ticket
+  served.length
+
+present 'served', waitForIt serveAll()
+```
+```text
+serving ticket 1
+serving ticket 2
+serving ticket 3
+served 3
+```
