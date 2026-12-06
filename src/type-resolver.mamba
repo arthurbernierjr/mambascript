@@ -1,6 +1,13 @@
 _ = require './underscore'
 {Scope, ClassScope, FunctionScope }    = require './type-scope'
 
+depthOf = (id) -> if id?.isArray then (id.arrayDepth ? 1) else 0
+addArrayDepth = (id, given) ->
+  d = depthOf(id) + depthOf(given)
+  return unless d > 0
+  id.isArray = true
+  if d > 1 then id.arrayDepth = d else delete id.arrayDepth
+
 rewriteType = (scope, node, from, to) ->
   if node.nodeType is 'identifier'
     # `Box<T>` as a return type: the type arguments are rewritten too (Box<T> -> Box<Int>)
@@ -17,8 +24,8 @@ rewriteType = (scope, node, from, to) ->
         extendType scope, ann, typeArgs
     if node.identifier?.typeRef is from.identifier.typeRef
       node.identifier.typeRef = to.identifier.typeRef
-      # `Box<String[]>`: the given type's array/nullable flags travel with it
-      node.identifier.isArray = true if to.identifier.isArray
+      # `Box<String[]>`: the given type's array/nullable flags travel with it (`T[]` of `String[]` is `String[][]`)
+      addArrayDepth node.identifier, to.identifier
       node.identifier.nullable = true if to.identifier.nullable
 
   else if node.nodeType is 'members'
@@ -41,7 +48,7 @@ rewriteType = (scope, node, from, to) ->
 
           if prop.typeAnnotation.identifier?.typeRef is from.identifier.typeRef
             prop.typeAnnotation.identifier.typeRef = to.identifier.typeRef
-            prop.typeAnnotation.identifier.isArray = true if to.identifier.isArray
+            addArrayDepth prop.typeAnnotation.identifier, to.identifier
             prop.typeAnnotation.identifier.nullable = true if to.identifier.nullable
         when 'members'
           rewriteType scope, prop.typeAnnotation, from, to
@@ -121,7 +128,7 @@ resolveType = (scope, node) ->
     # nullable flags of the reference itself (e.g. a generic `U[]` rewritten to String)
     if ret isnt node and ret.identifier? and (node.identifier?.isArray or node.identifier?.nullable)
       ret = _.cloneDeep ret
-      ret.identifier.isArray = true if node.identifier.isArray
+      addArrayDepth ret.identifier, node.identifier
       ret.identifier.nullable = true if node.identifier.nullable
     ret
   else if node.nodeType is 'primitiveIdentifier'

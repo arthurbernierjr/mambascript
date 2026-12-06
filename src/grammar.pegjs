@@ -1615,9 +1615,9 @@ typeIdentifier
     return rp(node);
   }
 
-  _typeIdentifier = symbol:typeRef args: typeArgumentLiteral? nullable:'?'? isArray:isArray? wholeNullable:'?'? splats:'...'?{
+  _typeIdentifier = symbol:typeRef args: typeArgumentLiteral? nullable:'?'? isArray:isArray* wholeNullable:'?'? splats:'...'?{
     var obj = {typeRef: symbol};
-    if(isArray) obj.isArray = true;
+    if(isArray && isArray.length) { obj.isArray = true; if (isArray.length > 1) obj.arrayDepth = isArray.length; }
     if(nullable) obj.nullable = true;
     if(wholeNullable) obj.wholeNullable = true;
     if(args) obj.typeArguments = (args || []);

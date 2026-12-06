@@ -96,7 +96,10 @@ course corpus compile and run against it.
   functions work when declared on one line (`identity<T> :: T -> T = (x) -> x`), when called
   without type arguments (the parameters are `Any` for that call), with structural return types
   (`T -> {v :: T}`), with generic return types (`T -> Box<T>` is `Box<Int>` at `wrap<Int> 1`) and
-  with array type arguments (`Box<String[]>`), none of which crash the checker any more.
+  with array type arguments (`Box<String[]>`), none of which crash the checker any more. Arrays
+  nest: `String[][]`, `Int[][][]` and `Box<Int[][]>` are types, a list literal of lists is inferred
+  as one, a loop variable or a destructured row is one level down, and depths must match
+  (`grid :: String[][] = ['a']` is MS2001).
 - **Type checking that reports**: errors print `file:line:col  TypeError` with a
   code frame (`x is declared as Int, but this value is String`). Modes `off` /
   `warn` (default) / `error`; `--strict` and `--no-typecheck` on both CLIs;

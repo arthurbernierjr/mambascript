@@ -3,7 +3,7 @@ reporter = require './reporter'
 MS = require './nodes'
 _ = require './underscore'
 
-{checkType, checkTypeAnnotation, isAcceptable} = require './type-checker'
+{checkType, checkTypeAnnotation, isAcceptable, depthOf, elementOf, arrayOf} = require './type-checker'
 {resolveType, extendType }             = require './type-resolver'
 {Scope, ClassScope, FunctionScope, ModuleScope}    = require './type-scope'
 {initializeGlobalTypes, ImplicitAny }  = require './types'
@@ -330,9 +330,8 @@ walkFor = (node, scope) ->
       # TODO: type check
       node.valAssignee.typeAnnotation = preAnnotation
     else if node.target.typeAnnotation?.identifier?.isArray
-      targetType = _.cloneDeep node.target.typeAnnotation
-      delete targetType.identifier.isArray
-      node.valAssignee.typeAnnotation = targetType
+      # the loop variable is one level down from the list
+      node.valAssignee.typeAnnotation = elementOf node.target.typeAnnotation
     else
       node.valAssignee.typeAnnotation = ImplicitAny
 
@@ -372,7 +371,7 @@ walkFor = (node, scope) ->
 
   if bodyType?.identifier
     if node.body?
-      bodyType.identifier.isArray = true
+      bodyType = arrayOf bodyType
       node.typeAnnotation = bodyType
     else
       node.typeAnnotation = ImplicitAny
@@ -443,8 +442,7 @@ walkAssignOp = (node, scope) ->
             checkType scope, node, lprop, rprop
       else if right.typeAnnotation?.identifier?.isArray
         for lprop, n in left.members
-          rpropAnn = _.cloneDeep right.typeAnnotation
-          delete rpropAnn.identifier.isArray
+          rpropAnn = elementOf right.typeAnnotation
           if lprop and rpropAnn # FIXME: right may be null
             checkTypeAnnotation scope, node, lprop.typeAnnotation, rpropAnn
 
@@ -671,8 +669,8 @@ walkArrayInializer = (node, scope) ->
   memberTypes = node.members.map (m) -> m.typeAnnotation
   ann = scope.getHighestCommonType memberTypes
 
-  if ann?.identifier?
-    ann.identifier.isArray = true
+  # the list is one level up from its members (`[['a']]` is a String[][])
+  ann = arrayOf ann if ann?.identifier?
   # members that share no single type: keep every member's type, so a `Day[]` annotation can check
   # each one (objects that differ only in optional members fit; 1 and 'two' do not fit Int[])
   ann.memberTypes = memberTypes if ann?.mixed
@@ -940,9 +938,8 @@ walkFunction = (node, scope, preAnnotation = null) ->
         # a non-function pre-annotation (Any) says nothing about the parameters
         preLastArg = preAnnotation.arguments?[n]
         if preLastArg?.identifier?
-          argType = _.cloneDeep preLastArg
+          argType = arrayOf preLastArg
           delete argType.identifier.splats
-          argType.identifier.isArray = true
         else
           argType = {nodeType: 'identifier', implicit: true, identifier: {typeRef: 'Any', isArray: true}}
         param.typeAnnotation = argType
@@ -956,12 +953,9 @@ walkFunction = (node, scope, preAnnotation = null) ->
         preAnn = preAnnotation.arguments?[n]
         if preAnn
           for member in param.members
-            type =  _.cloneDeep resolveType scope, preAnn
-            type.identifier.isArray = false
+            type = elementOf resolveType scope, preAnn
             if type.nodeType is 'primitiveIdentifier'
-              t = _.cloneDeep preAnn
-              delete t.identifier.isArray
-              member.typeAnnotation = t
+              member.typeAnnotation = elementOf preAnn
             else
               member.typeAnnotation = type ? ImplicitAny
 

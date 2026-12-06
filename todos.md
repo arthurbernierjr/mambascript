@@ -48,14 +48,12 @@ Still open:
 `consider`/comprehensions, nested `return`s, method return types, constructor annotations, mixed
 array literals, `implements` completeness, typed `@` parameters, blueprint-instance destructuring,
 `@` inside plain callbacks, pattern defaults against literals, generics (one-line declarations, calls
-without type arguments, structural and generic return types, array type arguments), `T[]?` members.
+without type arguments, structural and generic return types, array type arguments), `T[]?` members,
+nested array types (`String[][]`, 2026-12-06; `mamba-sites/devonie/client/data.mamba` can drop its `Any[]`).
 Still open:
 - a member read on a variable declared as a parent class (`b :: A = make B; b.b`) is accepted: an
   unknown member on a typed value is `Any` by the gradual rule, which also keeps dynamically added
   properties usable; a strict-mode option could make unknown members of a declared struct an error;
-- nested array types `String[][]` are a syntax error in both parsers (the type model has a boolean
-  `isArray`, not an element type), and the checker infers `[['a']]` as `String[]`: give arrays an
-  element type (mamba-sites used `Any[]`);
 - the nine 0.x type-checker rejections skipped in `tdd/legacy/type-walker.spec.mamba` (down-casts,
   class return types, unmatched constructor arguments in the 0.x spelling) are to be re-tried one by
   one against the new rules.
