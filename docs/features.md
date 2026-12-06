@@ -948,3 +948,251 @@ true
 true false
 false
 ```
+
+## Arrays
+
+### 29. Comprehensions
+
+**Explanation.** A loop in parentheses used as a value collects its body into a new list:
+`(dish.name for dish in menu when dish.vegan)` is a map and a filter in one sentence. It works over
+objects too (`(key for key, value of object)`), over ranges and over any iterable with `from`.
+Two `for`s nest: `([r, c] for c in cols for r in rows)` gives a list of lists. Use a comprehension
+when it reads as one sentence; when the body grows past a line, write a block loop.
+
+**Demonstration.**
+```mamba
+menu = [
+  {name: 'ramen', price: 9, vegan: no}
+  {name: 'tofu bowl', price: 7, vegan: yes}
+  {name: 'salad', price: 5, vegan: yes}
+]
+present (dish.name for dish in menu when dish.vegan)
+present (dish.price * 2 for dish in menu)
+stock = {ramen: 0, tofu: 4, salad: 2}
+present (name for name, count of stock when count > 0)
+present ("#{row}#{seat}" for seat in [1..2] for row in ['A', 'B'])
+```
+```text
+[ 'tofu bowl', 'salad' ]
+[ 18, 14, 10 ]
+[ 'tofu', 'salad' ]
+[ [ 'A1', 'A2' ], [ 'B1', 'B2' ] ]
+```
+
+### 30. Slices: `list[1..3]`, `list[-2..]`, `text[0...4]`
+
+**Explanation.** Ranges inside brackets slice: `[a..b]` includes `b`, `[a...b]` excludes it,
+`[a..]` runs to the end and negative numbers count from the end. Strings slice the same way. A
+slice is always a copy (`list[..]` clones), so the original is never touched. Quirk: assigning to
+a slice (`list[1..2] = x`) is not supported (MS1105); replace a stretch with
+`list.splice 1, 2, x...`.
+
+**Demonstration.**
+```mamba
+queue = ['Ana', 'Ben', 'Cy', 'Dee', 'Eve']
+present queue[1..3]
+present queue[1...3]
+present queue[3..]
+present queue[-2..]
+copy = queue[..]
+copy.push 'Fay'
+present queue.length, copy.length
+present 'MambaScript'[0...5]
+queue.splice 1, 2, 'Bo', 'Cass'
+present queue
+```
+```text
+[ 'Ben', 'Cy', 'Dee' ]
+[ 'Ben', 'Cy' ]
+[ 'Dee', 'Eve' ]
+[ 'Dee', 'Eve' ]
+5 6
+Mamba
+[ 'Ana', 'Bo', 'Cass', 'Dee', 'Eve' ]
+```
+
+### 31. Spread with dots after: `f args...`, `[a..., b...]`
+
+**Explanation.** Spreading is written with the dots after the value: `f args...` in a call,
+`[first..., second...]` in a list. A spread value may be any iterable or array-like (an array, a
+string, a `Set`, a `Map`'s `values()`, a generator, `arguments`), because it compiles to
+`Array.from(value)`. That makes spreading a `Set` (`[dishes...]`) the shortest way to remove duplicates.
+
+**Demonstration.**
+```mamba
+starters = ['edamame', 'gyoza']
+mains = ['ramen', 'udon']
+present [starters..., mains..., 'mochi']
+
+scores = [12, 40, 7]
+present Math.max scores...
+dishes = make Set ['ramen', 'udon', 'ramen']
+present [dishes...]
+present ['taco'...]
+
+prices = make Map [['ramen', 9], ['udon', 8]]
+present [prices.values()...]
+countdown = -> yield n for n in [3..1]; return
+present [countdown()...]
+```
+```text
+[ 'edamame', 'gyoza', 'ramen', 'udon', 'mochi' ]
+40
+[ 'ramen', 'udon' ]
+[ 't', 'a', 'c', 'o' ]
+[ 9, 8 ]
+[ 3, 2, 1 ]
+```
+
+### 32. Array destructuring with rest, swaps and skipped places
+
+**Explanation.** `[a, b] = list` takes a list apart, `[first, rest...] = list` collects the rest,
+and the rest may sit in the middle: `[head, middle..., last]`. `[a, b] = [b, a]` swaps two
+variables. There are no holes (`[a, , b]` is an error): name the place you skip, by convention
+`_`. Quirk: `_` is then a real variable in that scope and hides the standard library `_`, so use
+another name (`skip`) in code that also calls `_.something`.
+
+**Demonstration.**
+```mamba
+podium = ['Ana', 'Ben', 'Cy', 'Dee', 'Eve']
+[gold, silver, others...] = podium
+present gold, silver, others
+[first, middle..., last] = podium
+present first, middle.length, last
+[winner, skip, third] = podium
+present winner, third
+
+left = 'sword'
+right = 'shield'
+[left, right] = [right, left]
+present left, right
+```
+```text
+Ana Ben [ 'Cy', 'Dee', 'Eve' ]
+Ana 3 Eve
+Ana Cy
+shield sword
+```
+
+### 33. Defaults in array patterns and loop variables
+
+**Explanation.** A pattern member may carry a default: `[name, qty = 1] = order`. The default
+applies when the value is `nothing` or `missing` (the same rule as parameter defaults), so a `null`
+in the data is replaced too, unlike JavaScript, where only `undefined` triggers a default.
+Defaults work in loop variables as well, which makes uneven rows easy to walk.
+
+**Demonstration.**
+```mamba
+orders = [
+  ['ramen', 2, 'no egg']
+  ['udon']
+  ['soba', nothing, nothing]
+]
+forEvery [dish, qty = 1, note = 'none'] in orders
+  present "#{qty} x #{dish} (#{note})"
+
+[size = 'regular', spice = 'mild'] = [nothing]
+present size, spice
+```
+```text
+2 x ramen (no egg)
+1 x udon (none)
+1 x soba (none)
+regular mild
+```
+
+### 34. Leading-dot chains
+
+**Explanation.** A line that starts with `.` continues the expression above, so a pipeline can be
+laid out one step per line. Quirk: the dot attaches to the innermost expression, so after a callback
+written without parentheses (`.map (x) -> x * 2`) the next `.filter` would attach to `x * 2`.
+Wrap every callback in a chain in parentheses: `.map((x) -> x * 2)`. The fallback parser also
+needs parentheses for an implicit call on a continuation line (`.join(', ')`).
+
+**Demonstration.**
+```mamba
+orders = [
+  {dish: 'ramen', qty: 2, price: 9}
+  {dish: 'udon', qty: 1, price: 8}
+  {dish: 'mochi', qty: 3, price: 2}
+]
+receipt = orders
+  .filter((order) -> order.price > 5)
+  .map((order) -> "#{order.qty} x #{order.dish}")
+  .join(', ')
+present receipt
+
+total = orders
+  .map((order) -> order.qty * order.price)
+  .reduce(((sum, cost) -> sum + cost), 0)
+present total
+```
+```text
+2 x ramen, 1 x udon
+32
+```
+
+### 35. A function that ends in a loop returns a list
+
+**Explanation.** The last expression of a function is its value, and a loop is an expression, so a
+function whose last statement is a loop returns the list of the loop body's values. That is handy
+(`squares` below needs no accumulator) and occasionally surprising: a function meant
+only for its effects quietly builds a list. End such a function with a bare `return` (or a result
+line) when the collected list is not wanted; it also saves the work of building it.
+
+**Demonstration.**
+```mamba
+squares = (n) ->
+  forEvery i in [1..n]
+    i * i
+
+announce = (names) ->
+  forEvery name in names
+    present "welcome, #{name}"
+
+announceQuietly = (names) ->
+  forEvery name in names
+    present "hello, #{name}"
+  return
+
+present squares 4
+present announce ['Ana', 'Ben']
+present announceQuietly ['Cy']
+```
+```text
+[ 1, 4, 9, 16 ]
+welcome, Ana
+welcome, Ben
+[ undefined, undefined ]
+hello, Cy
+undefined
+```
+
+### 36. Grids: lists of lists
+
+**Explanation.** Nested lists are written one row per line with no commas between the rows, and
+nested comprehensions build or transform them: the inner loop of `(f(cell) for cell in row)` sits
+inside the outer `for row in grid`. Indexing is ordinary (`grid[r][c]`), and `forEvery row, r in
+grid` gives both the row and its number. This is the shape of every board, map and seating chart in
+the course.
+
+**Demonstration.**
+```mamba
+seating = [
+  ['Ana', 'Ben', nothing]
+  [nothing, 'Cy', 'Dee']
+]
+taken = ((if seat? then 'X' else '.') for seat in row for row in seating)
+forEvery row in taken
+  present row.join ' '
+
+transpose = (grid) -> ((row[c] for row in grid) for c in [0...grid[0].length])
+present transpose [[1, 2, 3], [4, 5, 6]]
+present seating[1][2]
+```
+```text
+X X .
+. X X
+[ [ 1, 4 ], [ 2, 5 ], [ 3, 6 ] ]
+Dee
+```
