@@ -4,12 +4,13 @@ MS = require './nodes'
 _ = require './underscore'
 
 {checkType, checkTypeAnnotation, isAcceptable, depthOf, elementOf, arrayOf} = require './type-checker'
-{resolveType, extendType }             = require './type-resolver'
+{resolveType, extendType, resetUnknownTypes, pushOpenTypeParameters, popOpenTypeParameters} = require './type-resolver'
 {Scope, ClassScope, FunctionScope, ModuleScope}    = require './type-scope'
 {initializeGlobalTypes, ImplicitAny }  = require './types'
 
 # CS_AST -> Scope
 checkNodes = (cs_ast, options = {}) ->
+  resetUnknownTypes()
   assignedMembers.clear()
   collectAssignedMembers cs_ast
   g = window ? global
@@ -299,11 +300,20 @@ walkNewOp = (node, scope) ->
     ctorAnnotation = _.find ann.properties, (i) ->
       i.identifier?.typeRef is '_constructor_'
 
-  # argument type check
+  # argument type check. A rest parameter is an array (`@names...`); its constructor
+  # argument carries `splats` so each value passed to `make` is checked as an element.
+  splatsType = null
   for arg, n in args
     walk arg, scope
     left = ctorAnnotation?.typeAnnotation?.arguments?[n]
     right = arg?.typeAnnotation
+    if left?.identifier?.splats
+      splatsType = _.cloneDeep left
+      delete splatsType.identifier.splats
+      splatsType = elementOf splatsType if splatsType.identifier.isArray
+      left = splatsType
+    else
+      left ?= splatsType
     if left and right
       checkTypeAnnotation scope, node, left, right
 
@@ -421,6 +431,14 @@ walkCompoundAssignOp = (node, scope) ->
   return # TODO
 
 walkAssignOp = (node, scope) ->
+  # `identity<T> :: T -> T = ...`: T is a type parameter of this declaration, not an unknown type
+  opened = pushOpenTypeParameters node.assignee?.typeArguments
+  try
+    walkAssignChecked node, scope
+  finally
+    popOpenTypeParameters opened
+
+walkAssignChecked = (node, scope) ->
   left  = node.assignee
   right = node.expression
   symbol = left.data
@@ -662,6 +680,28 @@ walkProtoMemberAccessOp = (node, scope) ->
   node.typeAnnotation ?= ImplicitAny
   return # TODO
 
+# the value of a rest parameter (`@members...`) is an array. An untyped one is Any[],
+# written as an identifier so the error text says Any[] rather than the bare primitive Any.
+restArrayType = (ann) ->
+  if ann? and not (ann.implicit and ann.nodeType is 'primitiveIdentifier')
+    arrayOf ann
+  else
+    {nodeType: 'identifier', implicit: true, identifier: {typeRef: 'Any', isArray: true}}
+
+# `@::[name] = fn` adds members whose names are computed. The blueprint cannot be closed.
+hasDynamicPrototype = (node) ->
+  return no unless node? and typeof node.instanceof is 'function'
+  return yes if node instanceof MS.DynamicProtoMemberAccessOp
+  for childName in node.childNodes ? []
+    child = node[childName]
+    continue unless child?
+    if childName in (node.listMembers ? [])
+      for c in child
+        return yes if hasDynamicPrototype c
+    else
+      return yes if hasDynamicPrototype child
+  no
+
 # members every object has, whatever its declared type
 OBJECT_MEMBERS = ['toString', 'valueOf', 'hasOwnProperty', 'constructor', 'isPrototypeOf', 'propertyIsEnumerable', 'toLocaleString', '__proto__']
 
@@ -690,6 +730,7 @@ collectAssignedMembers = (node) ->
 # instance whose parent is known, `@` inside such a blueprint) must be one of them
 checkKnownMember = (node, scope, type, name) ->
   return unless type?.closed and name? and name not in OBJECT_MEMBERS
+  return if scope.checkingSoak
   return if _.find type.properties, (prop) -> prop.identifier?.typeRef is name
   # a blueprint instance (not a struct) may have been given the member from outside
   return if (type.newable or type.identifier?.typeRef is scope.thisName or type.implicit) and assignedMembers.has name
@@ -843,7 +884,8 @@ walkClass = (node, scope) ->
           staticAnn.properties.push _.clone(prop)
 
     parentAnnotation = scope.getTypeByIdentifier(createIdentifier node.parent)
-    if parentAnnotation
+    # a primitive parent (Object) is a known type and has no member list to copy
+    if parentAnnotation?.properties?
       parentAnnotation.properties.map (prop) ->
         classScope.addThis _.clone(prop)
 
@@ -878,26 +920,43 @@ walkClass = (node, scope) ->
   if node.ctor?.expression instanceof MS.Function
     for param in node.ctor.expression.parameters ? []
       target = if param instanceof MS.DefaultParam then param.param else param
+      # `@members...` is a Rest; the member it defines is the array of values
+      rest = target instanceof MS.Rest
+      target = target.expression if rest
       if target instanceof MS.MemberAccessOp and target.expression instanceof MS.This
-        addInstanceMember target.memberName, target.typeAnnotation
+        ann = if rest then restArrayType(target.typeAnnotation) else target.typeAnnotation
+        addInstanceMember target.memberName, ann
   collectThisAssignments = (n) ->
     return unless n? and typeof n.instanceof is 'function'
     return if n instanceof MS.Class and n isnt node
     if n instanceof MS.AssignOp or n instanceof MS.CompoundAssignOp
-      target = n.assignee
-      if target instanceof MS.MemberAccessOp and target.expression instanceof MS.This
-        addInstanceMember target.memberName, target.typeAnnotation
+      collectAtTarget n.assignee
     for childName in n.childNodes ? []
       child = n[childName]
       continue unless child?
       if childName in (n.listMembers ? []) then (collectThisAssignments c for c in child) else collectThisAssignments child
     return
+  # `{@name, @level} = options` and `@name = …` both define instance members
+  collectAtTarget = (target) ->
+    return unless target?
+    if target instanceof MS.DefaultParam
+      collectAtTarget target.param
+    else if target instanceof MS.Rest
+      collectAtTarget target.expression
+    else if target instanceof MS.MemberAccessOp and target.expression instanceof MS.This
+      addInstanceMember target.memberName, target.typeAnnotation
+    else if target instanceof MS.ObjectInitialiser
+      collectAtTarget member.expression for member in target.members ? []
+    else if target instanceof MS.ArrayInitialiser
+      collectAtTarget member for member in target.members ? []
+    return
   collectThisAssignments node.ctor?.expression
   collectThisAssignments node.body
   # a blueprint whose parents are all known declares every member it has (MS2009 on any other);
-  # one that extends something the checker cannot see (Error, React.Component) stays open
+  # one that extends something the checker cannot see (Error, React.Component) stays open.
+  # `@::[name] = …` installs members the checker cannot name, so the blueprint stays open too.
   parentKnown = not node.parent? or parentAnnotation?
-  classScope.thisClosed = parentKnown and not isThis
+  classScope.thisClosed = parentKnown and not isThis and not hasDynamicPrototype node.body
   classScope.thisName = className
 
   # without a `constructor :: A -> ()` declaration, the typed parameters
@@ -907,8 +966,14 @@ walkClass = (node, scope) ->
       params = node.ctor.expression?.parameters ? []
       argTypes = for param in params
         target = if param instanceof MS.DefaultParam then param.param else param
-        target = target.expression if target instanceof MS.Rest
-        target?.typeAnnotation ? ImplicitAny
+        rest = target instanceof MS.Rest
+        target = target.expression if rest
+        ann = if rest then restArrayType(target?.typeAnnotation) else (target?.typeAnnotation ? ImplicitAny)
+        if rest
+          # `splats` tells `make` to check each argument against the element type
+          ann = _.cloneDeep ann
+          ann.identifier.splats = yes
+        ann
       if _.some(argTypes, (t) -> not t.implicit)
         classScope.addThis
           nodeType: 'variable'
@@ -1032,9 +1097,13 @@ walkFunction = (node, scope, preAnnotation = null) ->
           identifier: createIdentifier(param)
           typeAnnotation: param.typeAnnotation
       else if param instanceof MS.Rest
-        # a non-function pre-annotation (Any) says nothing about the parameters
+        # a non-function pre-annotation (Any) says nothing about the parameters.
+        # a rest argument is already an array (`@members...` on a constructor); do not wrap it again
         preLastArg = preAnnotation.arguments?[n]
-        if preLastArg?.identifier?
+        if preLastArg?.identifier?.isArray
+          argType = _.cloneDeep preLastArg
+          delete argType.identifier.splats
+        else if preLastArg?.identifier?
           argType = arrayOf preLastArg
           delete argType.identifier.splats
         else
@@ -1104,11 +1173,26 @@ walkFunction = (node, scope, preAnnotation = null) ->
     return unless checkTypeAnnotation scope, node, left, right
 
 
+walkSoakedFunctionApplication = (node, scope) ->
+  # `potion.describe?()` asks whether the member is there; a missing one is not a typo
+  scope.checkingSoak = yes
+  walk node.function, scope
+  scope.checkingSoak = no
+  walk node.arguments, scope if node.arguments?
+  node.typeAnnotation ?= ImplicitAny
+
 walkFunctionApplication = (node, scope) ->
   walk node.function, scope
 
   for arg, n in node.arguments
     walk arg, scope
+
+  # `Object.assign Weapon.prototype, Mixin` adds members the checker cannot see
+  if node.function instanceof MS.MemberAccessOp and node.function.memberName is 'assign'
+    target = node.arguments?[0]
+    if target instanceof MS.MemberAccessOp and target.memberName is 'prototype' and target.expression instanceof MS.Identifier
+      opened = scope.getTypeByIdentifier createIdentifier target.expression
+      opened.closed = no if opened?
 
   type = scope.getVarInScope node.function.data
   if type?.identifier?.typeArguments?.length
@@ -1305,6 +1389,7 @@ walk = (node, scope) ->
     # Function
     when (node.instanceof MS.Function) or node.instanceof MS.BoundFunction then walkFunction node, scope
     # FunctionApplication
+    when node.instanceof MS.SoakedFunctionApplication then walkSoakedFunctionApplication node, scope
     when node.instanceof MS.FunctionApplications then walkFunctionApplication node, scope
     # left.typeAnnotation.identifier
     when node.instanceof MS.CompoundAssignOp then walkCompoundAssignOp node, scope
