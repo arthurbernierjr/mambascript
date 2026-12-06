@@ -80,6 +80,14 @@ primitives =
     identifier:
       typeRef: 'Void'
 
+  # `cart :: Object = {a: 1}`: an object literal satisfies Object. It is a real type,
+  # not an unknown name (the checker special-cases it in isAcceptable).
+  ObjectType:
+    nodeType: 'primitiveIdentifier'
+    isPrimitive: true
+    identifier:
+      typeRef: 'Object'
+
 initializeGlobalTypes = (node) ->
   node.addPrimitiveType primitives.AnyType
   node.addPrimitiveType primitives.StringType
@@ -91,6 +99,7 @@ initializeGlobalTypes = (node) ->
   node.addPrimitiveType primitives.NullType
   node.addPrimitiveType primitives.UndefinedType
   node.addPrimitiveType primitives.VoidType
+  node.addPrimitiveType primitives.ObjectType
 
 module.exports = {
   initializeGlobalTypes, primitives, ImplicitAny

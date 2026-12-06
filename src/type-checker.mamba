@@ -182,7 +182,9 @@ isAcceptableNow = (scope, left, right) ->
 
   # ex type parameter class C<A>
   if leftAnnotation.nodeType is 'identifier'
-    if leftAnnotation.identifier.typeRef is rightAnnotation.identifier.typeRef
+    # a function or a struct has no identifier to compare; it simply is not this name
+    rightName = rightAnnotation?.identifier?.typeRef
+    if rightName? and leftAnnotation.identifier?.typeRef is rightName
       return true
     else
       return false
@@ -274,20 +276,46 @@ targetName = (node) ->
   return a.memberName if a?.memberName?
   undefined
 
+# A mixed list (`[1, 'two']`, or a comprehension over one). `Mixed` is internal and is never
+# shown or offered as a type the user can write.
+mixedListText = (right) ->
+  return null unless right?.identifier?.isArray and (right.mixed or right.identifier.typeRef is 'Mixed')
+  names = []
+  for t in right.memberTypes ? []
+    n = inlineType t
+    continue unless n? and n isnt 'Mixed' and n isnt 'Any'
+    names.push n unless n in names
+  if names.length then "a list of mixed values (#{names.join ', '})" else "a list of mixed values"
+
 # A type mismatch as a diagnostic: headline, why and fix in the user's own words.
 typeMismatch = (node, left, right) ->
   l = inlineType left
-  r = inlineType right
+  described = mixedListText right
+  r = described ? inlineType right
   name = targetName node
-  if name?
+  if described?
+    if name?
+      headline: "#{name} is declared as #{l}, but this value is #{described}"
+      why: "#{name} :: #{l} means every value assigned to #{name} must be #{l}. This list holds values that do not share one type."
+      fix: "make the values agree, or change the annotation to #{name} :: Any[] if a mixed list is what you meant."
+      code: 'MS2001'
+    else
+      headline: "expected #{l}, but this value is #{described}"
+      why: "The declared type here is #{l}. The values do not share one type, so they do not fit #{l}."
+      fix: "make the values agree, or change the declaration to Any[] if a mixed list is what you meant."
+      code: 'MS2001'
+  else if name?
+    # `Mixed` is the checker's name for branches that disagree; it is not a type to write
+    suggestion = if right?.identifier?.typeRef is 'Mixed' then 'Any' else r
     headline: "#{name} is declared as #{l}, but this value is #{r}"
     why: "#{name} :: #{l} means every value assigned to #{name} must be #{l}. The value on this line is #{r}."
-    fix: "make the value #{l}, or change the annotation to #{name} :: #{r} if #{r} is what you meant."
+    fix: "make the value #{l}, or change the annotation to #{name} :: #{suggestion} if #{suggestion} is what you meant."
     code: 'MS2001'
   else
+    suggestion = if right?.identifier?.typeRef is 'Mixed' then 'Any' else r
     headline: "expected #{l}, but this value is #{r}"
     why: "The declared type here is #{l}; the value is #{r}, and #{r} is not accepted where #{l} is required."
-    fix: "make the value #{l}, or change the declaration to #{r} if that is what you meant."
+    fix: "make the value #{l}, or change the declaration to #{suggestion} if that is what you meant."
     code: 'MS2001'
 
 # Kept for callers that still want the two-block text.
@@ -312,6 +340,8 @@ reportMismatch = (node, left, right, warnOnly) ->
 # checkType :: Scope * Node * Type * Type -> ()
 checkType = (scope, node, left, right) ->
   ret = isAcceptable scope, left.typeAnnotation, right.typeAnnotation
+  # an unknown name was already reported (MS2010); do not also say the value mismatches it
+  return false if left.typeAnnotation?.unknownType or right.typeAnnotation?.unknownType
   if ret
     return true
   else
@@ -321,6 +351,7 @@ checkType = (scope, node, left, right) ->
 # checkTypeAnnotation :: Scope * Node * Type * Type -> ()
 checkTypeAnnotation = (scope, node, left, right) ->
   ret = isAcceptable scope, left, right
+  return false if left?.unknownType or right?.unknownType
   if ret
     return true
   else

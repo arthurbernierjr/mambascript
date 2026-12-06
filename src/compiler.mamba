@@ -166,6 +166,35 @@ containsYieldShallow = (node) ->
     if childName in node.listMembers then any child, containsYieldShallow
     else containsYieldShallow child
 
+# A `return` in this subtree, not one that belongs to a nested function.
+containsReturnShallow = (node) ->
+  return no unless isNode node
+  return yes if node.instanceof JS.ReturnStatement
+  return no if (node.instanceof JS.FunctionExpression, JS.FunctionDeclaration) and not node.generated
+  any node.childNodes, (childName) ->
+    child = node[childName]
+    return no unless child?
+    if childName in node.listMembers then any child, containsReturnShallow
+    else containsReturnShallow child
+
+# The statement a function would return: the last statement of a block, unwrapped.
+tailStatement = (node) ->
+  return null unless isNode node
+  if node.instanceof JS.BlockStatement
+    return null unless node.body.length
+    return tailStatement node.body[node.body.length - 1]
+  return tailStatement node.expression if node.instanceof JS.ExpressionStatement
+  node
+
+# A tail loop in a generator is collected with `yield*` only when it yields and
+# does not return. A `return` cannot be turned into a collected value, and a
+# loop that never yields is not the generator's result, so both stay statements.
+generatorTailStays = (body) ->
+  return no unless containsYieldShallow body
+  tail = tailStatement body
+  return no unless tail?.instanceof JS.ForInStatement, JS.ForOfStatement, JS.ForStatement, JS.WhileStatement
+  containsReturnShallow(tail) or not containsYieldShallow(tail)
+
 # Bottom-up pass, run before asyncify: any function whose own body yields becomes a
 # generator; a generated IIFE (comprehension, consider/attempt used as a value) that
 # yields is delegated to with `yield*`, which forwards its yields and keeps its value.
@@ -1107,7 +1136,7 @@ class exports.Compiler
 
       ({parameters, body, ancestry, inScope}) ->
         unless ancestry[0]?.instanceof CS.Constructor
-          body = makeReturn body
+          body = makeReturn body unless generatorTailStays body
         block = forceBlock body
         last = block.body[-1..][0]
         if (last?.instanceof JS.ReturnStatement) and not last.argument?

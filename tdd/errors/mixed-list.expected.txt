@@ -1,0 +1,11 @@
+mixed-list.mamba:2:1  TypeError  xs is declared as Int[], but this value is a list of mixed values (Int, String)
+
+  1 | # typecheck
+> 2 | xs :: Int[] = [1, 'two']
+    | ^^^^^^^^^^^^^^^^^^^^^^^^
+
+  xs :: Int[] means every value assigned to xs must be Int[]. This list holds values that do not share one type.
+
+  Fix: make the values agree, or change the annotation to xs :: Any[] if a mixed list is what you meant.
+
+  See https://mambascript.org/docs/reference/errors#ms2001
