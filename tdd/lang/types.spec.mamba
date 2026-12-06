@@ -45,9 +45,16 @@ describe.each(parsers) 'types (%s)', (parser) ->
       fails "xs :: Int[] = ['two']", parser, /Int\[\]/
       fails "xs :: Int[] = [1]\nxs = ['a']", parser, /Int\[\]/
 
-    # TODO(type-checker): a mixed literal ([1, 'two']) is not an Int[] but is accepted (todos.md)
-    it.skip 'a mixed array literal is rejected', ->
-      fails "xs :: Int[] = [1, 'two']", parser, /Int/
+    it 'a mixed array literal is rejected; it fits Any[]; objects differing in optional members fit a struct array', ->
+      fails "xs :: Int[] = [1, 'two']", parser, /Int\[\].*Mixed\[\]/
+      passes "xs :: Any[] = [1, 'two']", parser
+      passes "struct Day\n  id :: String\n  chips :: String[]?\ndays :: Day[] = [{id: 'a', chips: ['x']}, {id: 'b'}]", parser
+      fails "struct Day\n  id :: String\n  chips :: String[]?\ndays :: Day[] = [{id: 'a'}, {id: 2}]", parser, /Day\[\]/
+
+    it 'an if or consider used as a value must agree with the annotation in every branch', ->
+      fails "n :: Int = if yes then 1 else ''", parser, /Int.*Mixed/
+      passes "n :: Int = if yes then 1 else 2", parser
+      fails "arr :: Number[] = (i for i in [1, 2, ''])", parser, /Mixed/
 
     it 'structural object types', ->
       passes "p :: {x :: Int, y :: Int} = {x: 1, y: 2}", parser
@@ -76,9 +83,49 @@ describe.each(parsers) 'types (%s)', (parser) ->
       passes "struct Named\n  name :: String\nblueprint User implements Named\n  name :: String\n  constructor: (@name) ->", parser
       fails "struct Named\n  name :: String\nblueprint G implements Named\n  name :: Int\n  constructor: ->", parser, /name/
 
-    # TODO(type-checker): a blueprint that declares none of the struct's members passes implements (todos.md)
-    it.skip 'a blueprint missing a member of the struct it implements is rejected', ->
-      fails "struct Named\n  name :: String\nblueprint Ghost implements Named\n  constructor: ->", parser, /name/
+    it 'a blueprint must define every member of the struct it implements', ->
+      fails "struct Named\n  name :: String\nblueprint Ghost implements Named\n  constructor: ->", parser, /Ghost implements Named but does not define name/
+      passes "struct Named\n  name :: String\nblueprint U implements Named\n  constructor: (@name) ->", parser
+      passes "struct Greeter\n  greet :: () -> String\nblueprint G implements Greeter\n  greet: -> 'hi'", parser
+
+    it 'typed constructor parameters give make its argument types', ->
+      fails "blueprint G\n  constructor: (@name :: String) ->\ng = make G 5", parser, /expected String, but this value is Int/
+      passes "blueprint G\n  constructor: (@name :: String, @age :: Int = 1) ->\ng = make G 'Ana', 2", parser
+      passes "blueprint G\n  constructor: (@name) ->\ng = make G 5", parser
+
+    it 'the instance carries the constructor\'s @ members, so it can be destructured', ->
+      passes "blueprint Point\n  constructor: (@x, @y) ->\npt = make Point 3, 4\n{x, y} = pt", parser
+      passes "blueprint Point\n  constructor: (x) ->\n    @x = x\npt = make Point 3\n{x} = pt", parser
+
+    it '@ inside a plain -> callback is Any; inside a method it is the instance', ->
+      passes "struct OS\n  id :: Int\nf = (o :: OS) -> o.id\ns = {get: (cb) -> cb.call {id: 1}}\ns.get -> f @", parser
+      fails "struct OS\n  id :: Int\nf = (o :: OS) -> o.id\nblueprint K\n  name :: String\n  m: -> f @", parser, /expected OS/
+
+    it 'a pattern member with a default may be missing from a literal; one without may not', ->
+      passes "{width, height = width} = {width: 8}", parser
+      fails "{missingKey} = {a: 1}", parser, /missingKey/
+
+    it 'a nullable array member (T[]?) is optional', ->
+      passes "struct Day\n  id :: String\n  chips :: String[]?\nd :: Day = {id: 'c'}", parser
+      fails "struct Day\n  chips :: String[]?\nd :: Day = {chips: 1}", parser, /Day/
+
+    it 'generic functions declared on two lines, called with or without type arguments', ->
+      passes "parseInt<T> :: String -> T\nn = parseInt '3'", parser
+      passes "identity<T> :: T -> T\nidentity = (x) -> x\ny :: Int = identity<Int> 5\nz = identity 5", parser
+      fails "identity<T> :: T -> T\nidentity = (x) -> x\ny :: String = identity<Int> 5", parser, /String.*Int/
+
+    # the PEG fallback does not parse the one-line generic declaration (todos.md)
+    it 'generic functions declared on one line, with structural and generic return types', ->
+      return unless parser is 'fast'
+      passes "identity<T> :: T -> T = (x) -> x\ny :: Int = identity<Int> 5\nz = identity 5", parser
+      fails "identity<T> :: T -> T = (x) -> x\ny :: String = identity<Int> 5", parser, /String.*Int/
+      passes "box<T> :: T -> {v :: T} = (x) -> {v: x}\nz :: {v :: Int} = box<Int> 1", parser
+      passes "struct Box<T>\n  value :: T\nwrap<T> :: T -> Box<T> = (v) -> {value: v}\nb :: Box<Int> = wrap<Int> 1", parser
+      fails "struct Box<T>\n  value :: T\nwrap<T> :: T -> Box<T> = (v) -> {value: v}\nb :: Box<String> = wrap<Int> 1", parser, /Box<String>.*Box<Int>/
+
+    it 'generics instantiated with an array type keep the array', ->
+      passes "struct Box<T>\n  value :: T\nwords :: Box<String[]> = {value: ['one']}", parser
+      fails "struct Box<T>\n  value :: T\nwords :: Box<String[]> = {value: 1}", parser, /Box<String\[\]>/
 
     it 'generic structs are instantiated at the use site', ->
       passes "struct Box<T>\n  value :: T\nb :: Box<Int> = {value: 1}", parser

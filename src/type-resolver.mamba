@@ -3,17 +3,23 @@ _ = require './underscore'
 
 rewriteType = (scope, node, from, to) ->
   if node.nodeType is 'identifier'
-    # TODO: type arguments
+    # `Box<T>` as a return type: the type arguments are rewritten too (Box<T> -> Box<Int>)
+    for typeArg in node.identifier?.typeArguments ? []
+      rewriteType scope, typeArg, from, to
     if node.identifier?.typeArguments?.length
       typeArgs =
         for i, n in node.identifier.typeArguments
           resolved = resolveType(scope, i)
-          resolved.typeAnnotation
+          # a type parameter that is not bound here stays as itself
+          resolved?.typeAnnotation ? resolved
       ann = scope.getTypeByNode from.typeAnnotation # Check later
       if ann
         extendType scope, ann, typeArgs
     if node.identifier?.typeRef is from.identifier.typeRef
       node.identifier.typeRef = to.identifier.typeRef
+      # `Box<String[]>`: the given type's array/nullable flags travel with it
+      node.identifier.isArray = true if to.identifier.isArray
+      node.identifier.nullable = true if to.identifier.nullable
 
   else if node.nodeType is 'members'
     for prop in node.properties
@@ -28,39 +34,56 @@ rewriteType = (scope, node, from, to) ->
             typeArgs =
               for i, n in prop.typeAnnotation.identifier.typeArguments
                 resolved = resolveType(scope, i)
-                resolved.typeAnnotation
+                resolved?.typeAnnotation ? resolved
             ann = scope.getTypeByNode prop.typeAnnotation
             if ann
               extendType scope, ann, typeArgs
 
           if prop.typeAnnotation.identifier?.typeRef is from.identifier.typeRef
             prop.typeAnnotation.identifier.typeRef = to.identifier.typeRef
+            prop.typeAnnotation.identifier.isArray = true if to.identifier.isArray
+            prop.typeAnnotation.identifier.nullable = true if to.identifier.nullable
         when 'members'
           rewriteType scope, prop.typeAnnotation, from, to
 
 extendIdentifierType = (scope, node) ->
+  return unless node?.identifier?
+  # `Box<T>`: substitute inside the type arguments first (T -> the bound type)
+  for typeArg in node.identifier.typeArguments ? []
+    extendIdentifierType scope, typeArg
   ann = scope.getTypeByIdentifier(node.identifier)
+  # an unknown name (a type parameter the call did not bind) stays as it is
+  return unless ann?
   if ann.nodeType is 'identifier'
-    unless ann.typeAnnotation?
-      throw new Error 'identifier with annotation required'
+    return unless ann.typeAnnotation?
     from = node
     to = ann.typeAnnotation
     rewriteType scope, node, from, to
 
+# substitute the type parameters bound in `scope` throughout a function type: its arguments and
+# return type, which may be identifiers, nested function types or structural types ({v :: T})
+extendTypeNode = (scope, node) ->
+  return unless node?
+  switch node.nodeType
+    when 'identifier' then extendIdentifierType scope, node
+    when 'functionType' then extendFunctionType scope, node
+    when 'members'
+      for prop in node.properties when prop.typeAnnotation?
+        extendTypeNode scope, prop.typeAnnotation
+  return
+
 extendFunctionType = (scope, node) ->
-  extendIdentifierType scope, node.returnType
+  extendTypeNode scope, node.returnType
   for arg in node.arguments
-    if arg.nodeType is 'identifier'
-      extendIdentifierType scope, arg
-    else if arg.nodeType is 'functionType'
-      extendFunctionType scope, arg
+    extendTypeNode scope, arg
   node
 
 extendMembers = (scope, node, givenArgs) ->
   typeScope = new Scope scope
   if node.identifier?.typeArguments?.length
     for arg, n in node.identifier.typeArguments
-      givenArg = givenArgs[n]
+      # fewer type arguments than parameters (or an unresolved one): Any for the rest
+      givenArg = givenArgs?[n] ? {nodeType: 'identifier', identifier: {typeRef: 'Any'}}
 
       if givenArg?.identifier?.typeArguments?.length
         typeArgs = givenArg.identifier.typeArguments
@@ -75,7 +98,7 @@ extendMembers = (scope, node, givenArgs) ->
           identifier: _.cloneDeep givenArg.identifier
 
   for arg, n in node.identifier.typeArguments
-    givenArg = givenArgs[n]
+    givenArg = givenArgs?[n] ? {nodeType: 'identifier', identifier: {typeRef: 'Any'}}
     rewriteType typeScope, node, arg, givenArg
 
 extendType = (scope, node, givenArgs) ->

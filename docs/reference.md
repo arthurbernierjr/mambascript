@@ -1056,10 +1056,16 @@ String
 ^ : ^
 ```
 
-Checks performed: assignments to annotated variables, function argument and
-return types (including callbacks passed to typed functions), struct and
-`implements` member sets, nullability, arrays, generics instantiated at the call
-site, double declarations. Unknown patterns are accepted with a warning.
+Checks performed: assignments to annotated variables (including the value of an
+`if`, `consider` or comprehension, which must agree in every branch, and list
+literals, whose members must all fit the element type), function argument and
+return types (including nested `return`s, method bodies, callbacks passed to
+typed functions, and `make` against a constructor's typed parameters), struct
+member sets (a blueprint must define every member of a struct it `implements`;
+members typed `T?` or `T[]?` and pattern members with a default are optional),
+nullability, arrays, generics instantiated at the call site (or `Any` when no
+type arguments are given), double declarations. An unknown member of a typed
+value is `Any` (gradual typing). Unknown patterns are accepted with a warning.
 
 ## Standard library
 
