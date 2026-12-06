@@ -629,3 +629,322 @@ cart.mamba:2:10  SyntaxError  === is JavaScript; MambaScript spells it is
   See https://mambascript.org/docs/reference/errors#ms1124
 1 warning; the compile still finished
 ```
+
+## Control flow
+
+### 19. Everything is an expression
+
+**Explanation.** `if`, `consider`, `attempt` and loops all produce values, so they can sit on the
+right of `=`, be passed as arguments, or end a function (whose last expression is returned). An
+`if` without an `otherwise` gives `missing` when the test fails, and a loop used as a value
+collects its body into a list. The compiler turns statements into expressions only where a value
+is actually used, so a plain `if` statement still compiles to a plain `if`.
+
+**Demonstration.**
+```mamba
+order = {total: 42, paid: yes}
+
+status = if order.paid then 'ready to cook' otherwise 'awaiting payment'
+size = consider
+  when order.total > 100 then 'large'
+  when order.total > 20 then 'medium'
+  otherwise 'small'
+parsed = attempt JSON.parse '{"table": 4}' onFail then {table: 0}
+doubled = forEvery n in [1, 2, 3]
+  n * 2
+present status, size, parsed.table, doubled
+present (if no then 'never')
+```
+```text
+ready to cook medium 4 [ 2, 4, 6 ]
+undefined
+```
+
+### 20. `if`, `unless`, `otherwise` and postfix conditions
+
+**Explanation.** `if c then a otherwise b` fits on one line; the block form indents the branches
+and `otherwise` (or `else`) introduces the last one. `unless c` is `if not c`. Any statement can
+take its condition after it (`present x if ready`), which reads well for guards. Quirk: a postfix
+loop written after a one-line `if … then a else b` attaches to the `else` branch only, so
+parenthesise the `if` or write a block loop.
+
+**Demonstration.**
+```mamba
+stock = {ramen: 3, udon: 0}
+
+forEvery dish in ['ramen', 'udon', 'soba']
+  if stock[dish] > 0
+    present "#{dish}: #{stock[dish]} left"
+  else if stock[dish] is 0
+    present "#{dish}: sold out"
+  otherwise
+    present "#{dish}: not on the menu"
+
+present 'restock udon' unless stock.udon > 0
+present 'ramen is popular' if stock.ramen < 5
+labels = ((if n > 1 then 'many' else 'one') for n in [1, 2])
+present labels
+```
+```text
+ramen: 3 left
+udon: sold out
+soba: not on the menu
+restock udon
+ramen is popular
+[ 'one', 'many' ]
+```
+
+### 21. `consider`: a switch without fallthrough
+
+**Explanation.** `consider value` with `when a, b then …` branches and an `otherwise` compiles to a
+`switch` in which every branch ends on its own: there is no fallthrough and no `break` to forget.
+One `when` may list several values. `consider` with no subject tests each `when` as a boolean,
+which replaces an `if`/`else if` ladder. Comparison is strict (`===`).
+
+**Demonstration.**
+```mamba
+describeRank = (rank) ->
+  consider rank
+    when 'S', 'A' then 'elite'
+    when 'B' then 'veteran'
+    otherwise 'recruit'
+
+describeLevel = (level) ->
+  consider
+    when level >= 50 then 'guild master'
+    when level >= 10 then 'adventurer'
+    otherwise 'novice'
+
+present describeRank('A'), describeRank('B'), describeRank('Z')
+present describeLevel(60), describeLevel(12), describeLevel(1)
+present describeRank 'a'                # strict and case-sensitive
+```
+```text
+elite veteran recruit
+guild master adventurer novice
+recruit
+```
+
+### 22. `bail` inside `consider` leaves the `consider`
+
+**Explanation.** Because `consider` compiles to a JavaScript `switch`, a `bail` (break) inside a
+`when` leaves the `consider`, not the loop around it. This is the most common surprise for people
+coming from other languages. To stop the loop from inside a `consider`, label the loop and write
+`bail label` (see the next feature), or set a flag and test it after the `consider`.
+
+**Demonstration.**
+```mamba
+commands = ['move', 'quit', 'move', 'move']
+
+steps = 0
+forEvery command in commands
+  consider command
+    when 'move' then steps += 1
+    when 'quit' then bail          # leaves only the consider
+present 'without a label:', steps
+
+steps = 0
+reading: forEvery command in commands
+  consider command
+    when 'move' then steps += 1
+    when 'quit' then bail reading  # leaves the loop
+present 'with a label:', steps
+```
+```text
+without a label: 3
+with a label: 1
+```
+
+### 23. Labeled loops: `bail name` and `keepGoing name`
+
+**Explanation.** Writing `name:` before a `forEvery`, `while`, `until` or `loop` on its own line
+labels it, and `bail name` (break) or `keepGoing name` (continue) acts on that loop from inside a
+nested one. `bail name` outside the loop it names is MS1131. Quirk: the line is read as an object
+with one member whose value is a loop, so as the last line of a function it stays an object; put a
+result line after a labeled loop that ends a function.
+
+**Demonstration.**
+```mamba
+grid = [
+  ['.', '.', '.']
+  ['.', 'T', '.']
+  ['.', '.', 'T']
+]
+findTreasure = (grid) ->
+  found = nothing
+  rows: forEvery row, r in grid
+    forEvery cell, c in row
+      keepGoing rows if r is 0         # skip the whole first row
+      if cell is 'T'
+        found = [r, c]
+        bail rows
+  found
+present findTreasure grid
+```
+```text
+[ 1, 1 ]
+```
+
+### 24. Ranges, `by`, and the `[1...n]` quirk
+
+**Explanation.** `[a..b]` includes `b`, `[a...b]` stops before it, and `by step` sets the stride;
+in a loop a range compiles to a counted `for`, not an array. Without `by`, a range whose bounds are
+variables picks its direction at run time, so `[1...n]` with `n = 0` counts down and visits `1`
+once. Writing `by 1` pins the direction: it then runs zero times. A step with the wrong sign gives
+no iterations, never an endless loop.
+
+**Demonstration.**
+```mamba
+present (n for n in [1..5])
+present (n for n in [1...5])
+present (n for n in [0..10] by 5)
+present (n for n in [3..1])
+
+n = 0
+present 'no by:', (i for i in [1...n])
+present 'by 1:', (i for i in [1...n] by 1)
+present 'wrong sign:', (i for i in [1..5] by -1)
+present 'from the end:', (dish for dish in ['ramen', 'udon', 'soba'] by -1)
+```
+```text
+[ 1, 2, 3, 4, 5 ]
+[ 1, 2, 3, 4 ]
+[ 0, 5, 10 ]
+[ 3, 2, 1 ]
+no by: [ 1 ]
+by 1: []
+wrong sign: []
+from the end: [ 'soba', 'udon', 'ramen' ]
+```
+
+### 25. `forEvery` over lists and objects
+
+**Explanation.** `forEvery x in list` walks an array (`forEvery x, i in list` adds the index),
+`forEvery key, value of object` walks keys like `for … in`, and `forEvery own key of object` skips
+inherited keys. A `when` clause filters the iterations. `for` is a synonym of `forEvery`. Use `in`
+for arrays and `of` for objects; walking any other iterable is `from` (feature 61).
+
+**Demonstration.**
+```mamba
+guild = ['Ana', 'Ben', 'Cy', 'Dee']
+forEvery member, i in guild when i % 2 is 0
+  present "#{i}: #{member}"
+
+base = {gold: 10}
+loot = Object.create base
+loot.gems = 3
+loot.herbs = 7
+forEvery key, amount of loot
+  present 'of:', key, amount
+forEvery own key, amount of loot
+  present 'own:', key, amount
+```
+```text
+0: Ana
+2: Cy
+of: gems 3
+of: herbs 7
+of: gold 10
+own: gems 3
+own: herbs 7
+```
+
+### 26. `while`, `until`, `loop` and `keepGoing`
+
+**Explanation.** `while c` repeats while the test holds, `until c` while it does not, and `loop`
+forever (it compiles to `while (true)`), leaving with `bail`. `keepGoing` (continue) skips to the
+next iteration. Each of them also takes a postfix form (`x *= 2 until x > 100`). `break` and
+`continue` remain available, but the words say what happens.
+
+**Demonstration.**
+```mamba
+energy = 3
+while energy > 0
+  energy -= 1
+present 'energy left:', energy
+
+gold = 1
+gold *= 2 until gold > 100
+present 'gold:', gold
+
+turn = 0
+loop
+  turn += 1
+  keepGoing if turn % 2 is 0
+  bail if turn > 5
+  present 'odd turn', turn
+```
+```text
+energy left: 0
+gold: 128
+odd turn 1
+odd turn 3
+odd turn 5
+```
+
+### 27. `attempt`, `onFail`, `regardless` and `panic 'x'`
+
+**Explanation.** `attempt` / `onFail e` / `regardless` are `try` / `catch` / `finally`; `onFail`
+may omit the name. `panic value` throws, and a string (or interpolated string) operand becomes
+`new Error(...)`, so `panic 'out of stock'` gives a real `Error` with a stack. Anything else is
+thrown as it is. `regardless` runs whether or not anything failed, and its last line is not the
+value of the `attempt`.
+
+**Demonstration.**
+```mamba
+placeOrder = (dish, stock) ->
+  panic "#{dish} is out of stock" if stock[dish] is 0
+  panic {code: 404} unless stock[dish]?
+  "#{dish} ordered"
+
+forEvery dish in ['ramen', 'udon', 'soba']
+  attempt
+    present placeOrder dish, {ramen: 2, udon: 0}
+  onFail problem
+    if problem areYouA Error
+      present 'Error:', problem.message
+    otherwise
+      present 'code:', problem.code
+  regardless
+    present 'closing ticket for', dish
+```
+```text
+ramen ordered
+closing ticket for ramen
+Error: udon is out of stock
+closing ticket for udon
+code: 404
+closing ticket for soba
+```
+
+### 28. Word operators and chained comparisons
+
+**Explanation.** `is`, `isnt` (or `aint`), `and` (or `also`), `or` and `not` are the comparison and
+logic words; `is` is always strict (`===`) and there is no loose equality. `a < b < c` chains, and
+compiles to `a < b and b < c` with `b` evaluated once. `x in list` tests array membership and
+`object has 'key'` (or `'key' of object`) tests for a key. Compound assignment works with the words
+too: `ready also= checked`.
+
+**Demonstration.**
+```mamba
+level = 12
+present 10 <= level < 20
+present level is 12, level isnt 12, level aint '12'
+present not (level > 50) and (level > 1 or no)
+
+role = 'healer'
+present role in ['tank', 'healer', 'mage']
+player = {name: 'Mia', guild: nothing}
+present player has 'guild', 'title' of player
+ready = yes
+ready also= level > 20
+present ready
+```
+```text
+true
+true false true
+true
+true
+true false
+false
+```
