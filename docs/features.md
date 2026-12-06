@@ -1196,3 +1196,242 @@ X X .
 [ [ 1, 4 ], [ 2, 5 ], [ 3, 6 ] ]
 Dee
 ```
+
+## Objects
+
+### 37. Implicit objects, shorthand and braceless calls
+
+**Explanation.** An object can be written without braces, one `key: value` per indented line, like
+YAML; nested objects simply indent further. `{name, level}` is shorthand for
+`{name: name, level: level}`. A call whose last argument is an object can drop both the
+parentheses and the braces (`register name: 'Mia', level: 3`), and an implicit object may continue
+on the indented lines below a call. Quirk: an implicit object runs to the end of its line, so when
+the object is not the last argument, give it braces (`f {a: 1}, next`).
+
+**Demonstration.**
+```mamba
+register = (player) -> "#{player.name} joins at level #{player.level}"
+present register name: 'Mia', level: 3
+
+name = 'Ben'
+level = 7
+present register {name, level}
+
+guild =
+  name: 'Night Owls'
+  leader:
+    name: 'Cy'
+    class: 'mage'
+  members: 12
+present guild.leader.class, guild.members
+```
+```text
+Mia joins at level 3
+Ben joins at level 7
+mage 12
+```
+
+### 38. Object spread: `{defaults..., options..., key: value}`
+
+**Explanation.** `expression...` inside an object literal copies that object's own enumerable keys
+in place, in source order, shallowly, with later keys winning; it compiles to `Object.assign({}, …)`.
+Spreading `nothing` or `missing` adds nothing, so optional overrides need no guard. Objects written
+in place and parenthesised expressions spread too (`{{a: 1}..., b: 2}`). The dots go after the
+expression; `{...a}` is MS1128 with a hint.
+
+**Demonstration.**
+```mamba
+defaults = {spice: 'mild', size: 'regular', drink: 'tea'}
+order = {size: 'large'}
+noOverrides = nothing
+
+ticket = {defaults..., order..., noOverrides..., table: 4}
+present ticket
+present defaults.size
+present {{extraEgg: yes}..., ticket...}
+```
+```text
+{ spice: 'mild', size: 'large', drink: 'tea', table: 4 }
+regular
+{
+  extraEgg: true,
+  spice: 'mild',
+  size: 'large',
+  drink: 'tea',
+  table: 4
+}
+```
+
+### 39. Object rest: `{id, password, safe...} = user`
+
+**Explanation.** A `rest...` member inside an object pattern collects every own key the pattern did
+not name into a new object. The classic use is dropping fields before sending an object somewhere
+else, without mutating the original. A pattern may have only one rest member (MS1302), and it
+works in parameter lists too.
+
+**Demonstration.**
+```mamba
+account =
+  id: 42
+  name: 'Mia'
+  password: 'hunter2'
+  gold: 120
+
+{password, publicView...} = account
+present publicView
+present account.password
+
+describe = ({name, details...}) -> "#{name}: #{Object.keys(details).join ', '}"
+present describe account
+```
+```text
+{ id: 42, name: 'Mia', gold: 120 }
+hunter2
+Mia: id, password, gold
+```
+
+### 40. Nested destructuring with renames and defaults
+
+**Explanation.** Object patterns nest (`{address: {city}} = person`), rename (`{name: who}`), and
+take defaults (`{level = 1}`), which apply when the value is `nothing` or `missing` and may use
+names bound earlier in the same pattern. Patterns work everywhere a name is bound: assignments,
+parameters, loop variables and the `onFail` of an `attempt`. Quirk: a default only belongs where a
+value is taken apart; `x = {a = 1}` is MS1301.
+
+**Demonstration.**
+```mamba
+player =
+  name: 'Mia'
+  stats: {hp: 30, mp: nothing}
+  home: {city: 'Riverton'}
+
+{name: hero, stats: {hp, mp = 0}, home: {city, region = city}} = player
+present hero, hp, mp, city, region
+
+greet = ({name, greeting = 'Welcome'}) -> "#{greeting}, #{name}"
+present greet player
+
+attempt
+  panic {code: 403}
+onFail {code, reason = 'unknown'}
+  present code, reason
+```
+```text
+Mia 30 0 Riverton Riverton
+Welcome, Mia
+403 unknown
+```
+
+### 41. Computed keys: `{[expr]: value}`
+
+**Explanation.** A key in square brackets is computed: `{[key]: 10, ["#{key}Max"]: 100}`. Members
+keep their source order and each key expression runs once. In a pattern, `{[key]: current} = stats`
+reads `stats[key]`. Braces are required around an object with a computed key (MS1129 otherwise),
+because a bare `[key]: value` would read as a list.
+
+**Demonstration.**
+```mamba
+stat = 'strength'
+bonus = 5
+player = {name: 'Mia', [stat]: 12, ["#{stat}Max"]: 20}
+present player
+
+{[stat]: current} = player
+present current + bonus
+
+tally = (votes) ->
+  result = {}
+  result = {result..., [vote]: (result[vote] ? 0) + 1} for vote in votes
+  result
+present tally ['ramen', 'udon', 'ramen']
+```
+```text
+{ name: 'Mia', strength: 12, strengthMax: 20 }
+17
+{ ramen: 2, udon: 1 }
+```
+
+### 42. Soaks: `a?.b`, `a?[i]`, `f?()`
+
+**Explanation.** A `?` before an access soaks: if the value on its left is `nothing` or `missing`,
+the whole chain gives `missing` instead of throwing. It works on property access (`a?.b`), index
+access (`a?[i]`) and calls (`f?()` calls `f` only if it exists). On a name that was never declared
+it adds a `typeof` guard. Use it at the edges of a program where data may be partial; inside your
+own code a missing value is usually a bug worth seeing.
+
+**Demonstration.**
+```mamba
+players = [
+  {name: 'Mia', guild: {name: 'Night Owls', banner: ['owl', 'moon']}}
+  {name: 'Ben', guild: nothing, onLogin: -> 'Ben logs in'}
+]
+forEvery player in players
+  present player.name, player.guild?.name, player.guild?.banner?[1]
+  present player.onLogin?() ? 'no login hook'
+present settings?.theme
+```
+```text
+Mia Night Owls moon
+no login hook
+Ben undefined undefined
+Ben logs in
+undefined
+```
+
+### 43. `has`, `of`, `thanos` and own keys
+
+**Explanation.** `object has 'key'` (or `'key' of object`) is JavaScript's `'key' in object`: it
+sees inherited keys too. `thanos object.key` deletes a member (it compiles to `delete`) and gives
+`yes` on success. For a guard that ignores the prototype chain, use `Object.hasOwn object, 'key'`
+or walk with `forEvery own`. Quirk: `in` is not the key test; `x in list` is array membership.
+
+**Demonstration.**
+```mamba
+base = {currency: 'gold'}
+wallet = Object.create base
+wallet.coins = 10
+wallet.gems = 2
+
+present wallet has 'coins', wallet has 'currency', 'gems' of wallet
+present Object.hasOwn wallet, 'currency'
+present thanos wallet.gems
+present wallet has 'gems', Object.keys wallet
+present 'coins' in Object.keys(wallet)
+```
+```text
+true true true
+false
+true
+false [ 'coins' ]
+true
+```
+
+### 44. Grouping with `?=` on members
+
+**Explanation.** `target[key] ?= value` assigns only when the member is absent, which turns the
+"create the bucket if needed, then add" step of grouping and counting into one line. Because it
+tests for `nothing`/`missing` rather than truthiness, a count of `0` or an empty list is kept.
+`or=` would also work for lists, but it would wipe a stored `0`.
+
+**Demonstration.**
+```mamba
+orders = [
+  {table: 4, dish: 'ramen'}
+  {table: 2, dish: 'udon'}
+  {table: 4, dish: 'mochi'}
+]
+byTable = {}
+forEvery order in orders
+  byTable[order.table] ?= []
+  byTable[order.table].push order.dish
+present byTable
+
+counts = {ramen: 0}
+counts.ramen ?= 99
+counts.udon ?= 0
+present counts
+```
+```text
+{ '2': [ 'udon' ], '4': [ 'ramen', 'mochi' ] }
+{ ramen: 0, udon: 0 }
+```
