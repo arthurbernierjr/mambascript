@@ -108,7 +108,7 @@ The four ship-blocking compiler bugs are fixed on this branch (proved by `npm ru
   `skills/mambascript/`.
 - Benchmarks: `npm run bench:ts` (corpus and a typed-against-typed pair in `scripts/bench/`).
 
-## 6. Next: mambascript.org (the author's next instruction)
+## 6. Next: mambascript.org (the author's next instruction; full brief in `../mambascript.org/HANDOFF.md`)
 
 Verified 2026-12-06 with a real Chromium (the UI gate falls back to a DOM-only check when Chromium is
 missing, and that fallback once hid a 1440px overflow, so run the browser gate before believing a
