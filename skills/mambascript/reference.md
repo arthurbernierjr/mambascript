@@ -15,15 +15,15 @@
 | `a ? b` / `a orElse b` | `a != null ? a : b` |
 | `a?.b`, `a?[i]`, `f?()` | null-safe access and call |
 | `a ?= b` | `a != null ? a : a = b` |
-| `if c then x else y`, `x if c`, `unless c` | `if (c) {x} else {y}`, `if (!c)` |
+| `if c then x otherwise y`, `x if c`, `unless c` | `if (c) {x} else {y}`, `if (!c)` |
 | `consider v` / `when 1, 2 then …` / `otherwise …` | `switch (v) { case 1: case 2: … break; default: … }` |
 | `forEvery x in list` / `forEvery x, i in list` | indexed `for` loop |
 | `forEvery k, v of obj` / `forEvery own k of obj` | `for (k in obj)` (+ hasOwnProperty) |
 | `forEvery x from iterable` / `forEvery waitForIt x from s` | `for (x of iterable)` / `for await` |
-| `for i in [1..5]`, `[1...5]`, `by 2`, `[10..0]` | counted loops, inclusive/exclusive, step, descending |
+| `forEvery i in [1..5]`, `[1...5]`, `by 2`, `[10..0]` | counted loops, inclusive/exclusive, step, descending |
 | `while c`, `until c`, `loop` | `while (c)`, `while (!c)`, `while (true)` |
 | `bail`, `keepGoing`, `outer: forEvery …` + `bail outer` | `break`, `continue`, labels |
-| `(x * 2 for x in xs when x > 0)` | a collected array |
+| `(x * 2 forEvery x in xs when x > 0)` | a collected array |
 | `list[1..3]`, `list[2..]`, `list[-2..]` | `slice` |
 | `f = (a, b = 2, rest...) -> a + b` | function with default and rest |
 | `g = (x) => @x + x` | function with `this` captured (`this$`) |
@@ -46,6 +46,12 @@
 | `` `raw js` `` | evaluated in place (direct `eval`) |
 | `__LINE__`, `__FILENAME__`, `__MAMBA_VERSION__` | compile-time constants |
 
+Prefer the word forms `exists` and `orElse`; the symbolic entries above document
+compatibility and soaking. Prefer `isnt`; `aint` is its equivalent alias. Keep `_` for the
+bundled standard library, and use named unused variables in patterns or callback parameters.
+The compiled module imports `_` when needed; the interactive REPL instead exposes the
+library as `stdlib` and uses `_` for the previous result.
+
 ## A complete small program
 
 ```mamba
@@ -60,15 +66,18 @@ blueprint Menu
   constructor: (@items = []) ->
   add: (item :: Item) :: Menu ->
     @items.push item
-    this
-  total: :: Float -> (item.price for item in @items).reduce ((sum, p) -> sum + p), 0
+    @
+  total: :: Float -> _.reduce @items, ((sum, item) -> sum + item.price), 0
 
 loadMenu = (file :: String) :: Menu ->
   text = waitForIt readFile file, 'utf8'
   menu = make Menu
   forEvery line in text.split '\n' when line.trim()
     [name, price] = line.split ','
-    menu.add {name, price: parseFloat price}
+    amount = Number price
+    unless name?.trim() and price?.trim() and Number.isFinite(amount) and amount >= 0
+      panic 'Each menu row needs a name and a nonnegative price'
+    menu.add {name: name.trim(), price: amount}
   menu
 
 app = express()

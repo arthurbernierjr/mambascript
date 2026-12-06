@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 — 2026-12-05
+## 2.0.0 — 2026-12-06
 
 MambaScript 2.0 is the "final form" release: the language reads like a sentence,
 the type checker actually speaks up, the package has **zero runtime
@@ -31,7 +31,7 @@ course corpus compile and run against it.
   `share {a, b} from 'm'`, `share * from 'm'`, and `waitForIt import('m')` in
   both modes. ES-module output is bare, imports first, the stdlib imported.
   CommonJS output is unchanged (the new forms lower to `require`). Node runs
-  `.mamba` files as ES modules through `node --import mambascript/esm app.mamba`
+  `.mamba` files as ES modules through `node --import mambascript/esm.js app.mamba`
   (`esm.js`, `lib/esm-hooks.js`); `mamba app.mamba` picks the mode from
   `package.json`; the jest transform emits ES modules when jest runs in ESM
   mode. Errors MS3001–MS3004 cover nested grab patterns, grab/share below the

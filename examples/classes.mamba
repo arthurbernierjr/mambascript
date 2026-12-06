@@ -7,12 +7,12 @@ blueprint Person
     @name = name
     @age = age
 
-a :: Person = new Person 'arthur', 32
+a :: Person = make Person 'Bran', 32
 name :: String = a.name
 
 blueprint Guy inheritsFrom Person
 
-b :: Guy = new Guy 'paul', 29
+b :: Guy = make Guy 'Ivo', 29
 
 present a areYouA Person
 present b areYouA Person
@@ -21,11 +21,20 @@ present name
 blueprint Point
   x :: Int
   y :: Int
+  constructor: (x :: Int = 0, y :: Int = 0) ->
+    @x = x
+    @y = y
 
 struct Size
   width  :: Int
   height :: Int
 
 blueprint Region inheritsFrom Point implements Size
-region :: {x :: Int, width :: Int} = new Region
+  width :: Int
+  height :: Int
+  constructor: (width :: Int = 0, height :: Int = 0) ->
+    super()
+    @width = width
+    @height = height
+region :: {x :: Int, width :: Int} = make Region
 present region

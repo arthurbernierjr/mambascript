@@ -22,7 +22,7 @@ present 2-1e-15 < p+p+p+p+p+p < 2+1e-15
 
 # Rounding errors accumulate in loops
 i = 0
-i++ for angle in [0...2*Math.PI] by 1/3*Math.PI
+i++ forEvery angle in [0...2*Math.PI] by 1/3*Math.PI
 present i # Gives 7 iterations and not 6
 
 
@@ -89,12 +89,13 @@ present 'Itchy' isnt 'Scratchy'
 present '--- Logical operators ---'
 present yes and no
 present yes or no
-present !yes
+present not yes
 present not no
 
 # Exercise 1
 present '--- Exercise 1 ---'
-present ((4 >= 6) || ('grass' != 'green')) && !(((12 * 2) == 144) && true)
+# Intentional compatibility comparison: symbolic spelling first, native spelling next.
+present ((4 >= 6) || ('grass' != 'green')) && !(((12 * 2) == 144) && yes)
 
 present (4 >= 6 or 'grass' isnt 'green') and not(12 * 2 is 144 and yes)
 
@@ -105,7 +106,8 @@ present '--- End of Exercise ---'
 
 # Useless program
 present '--- Useless program ---'
-1; !no
+1
+not no
 present 'Nothing was intentionally output'
 
 # Variables
@@ -139,7 +141,9 @@ present Math.max 7, 4 + 100
 # Explore the environment - Try this in the REPL
 # present process
 # present console
-# present _
+# In the REPL, _ is the previous result; stdlib is the library.
+# In compiled source, free _ loads the library module.
+# present stdlib
 # present show
 
 # Questions
@@ -211,9 +215,10 @@ present 'forEvery with indented body'
 forEvery number in [0..12] by 2
   present number
 present 'forEvery with prepended body'
-present number for number in [0..12] by 2
+printNumber = (number :: Int) -> present number
+printNumber number forEvery number in [0..12] by 2
 present 'forEvery collecting results'
-numbers = (number for number in [0..12] by 2)
+numbers = (number forEvery number in [0..12] by 2)
 present numbers
 
 # Comments
@@ -265,7 +270,7 @@ forEvery counter in [0..20]
 forEvery counter in [0..20]
   if counter > 15
     present counter + '**'
-  else if counter > 10
+  otherwise if counter > 10
     present counter + '*'
   otherwise
     present counter
@@ -275,7 +280,7 @@ present '--- Exercise 5 ---'
 answer = waitForIt prompt 'You! What is the value of 2 + 2?', ''
 if answer is '4'
   present 'You must be a genius or something.'
-else if answer is '3' or answer is '5'
+otherwise if answer is '3' or answer is '5'
   present 'Almost!'
 otherwise
   present 'You are an embarrassment.'
@@ -324,7 +329,7 @@ present '--- Undefined variable ---'
 present mysteryVariable
 mysteryVariable = 'nothing'
 
-present console.log 'I am a side effect.'
+present present 'I am a side effect.'
 
 # Existential operator
 present '--- Existential operator ---'

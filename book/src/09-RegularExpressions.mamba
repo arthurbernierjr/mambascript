@@ -99,7 +99,7 @@ if parenthesized isnt nothing
 
 # Exercise 34
 present '--- Exercise 34 ---'
-extractDate = (string) ->
+extractDate = (string :: String) ->
   found = string.match /(\d\d?)\/(\d\d?)\/(\d{4})/
   if found is nothing
     panic make Error "No date found in '#{string}'."
@@ -134,7 +134,7 @@ eatOne = (match, amount, unit) ->
   amount = Number(amount) - 1
   if amount is 1
     unit = unit.slice 0, unit.length - 1
-  else if amount is 0
+  otherwise if amount is 0
     unit = unit + 's'
     amount = 'no'
   amount + ' ' + unit
@@ -145,7 +145,7 @@ present stock
 
 # Exercise 35
 present '--- Exercise 35 ---'
-escapeHTML = (text) ->
+escapeHTML = (text :: String) :: String ->
   replacements = [
     [/&/g, '&amp;']
     [/"/g, '&quot;']
@@ -157,7 +157,7 @@ escapeHTML = (text) ->
   text
 present escapeHTML '< " & " >'
 
-escapeHTML = (text) ->
+escapeHTML = (text :: String) :: String ->
   replacements =
     "<":  "&lt;"
     ">":  "&gt;"
@@ -173,7 +173,7 @@ present '--- End of Exercise ---'
 present '--- Word filter ---'
 badWords = ['ape', 'monkey', 'simian', 'gorilla', 'evolution']
 pattern = make RegExp badWords.join('|'), 'i'
-isAcceptable = (text) ->
+isAcceptable = (text :: String) :: Boolean ->
   !pattern.test text
 
 present isAcceptable 'Mmmm, grapes.'

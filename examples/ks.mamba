@@ -1,5 +1,5 @@
 # MambaView renders HTML from MambaScript functions; see also examples/mambaview.mamba
-{MambaView: black} = require '../lib/module'
+grab {MambaView: black} from '../lib/module'
 # Client-side web page
 webpage = black.render ->
   doctype 5
@@ -23,7 +23,7 @@ webpage = black.render ->
             li -> '2'
       footer -> 'This is the footer'
 # Server-side HTTP server
-http = require 'http'
+grab http from 'http'
 server = http.createServer (req, res) ->
   present "#{req.client.remoteAddress} #{req.method} #{req.url}"
   res.writeHead 200, 'Content-Type': 'text/html'

@@ -7,7 +7,8 @@ people = [
 ]
 
 present _.pluck people, 'name'
-present _.sortBy(people, (p) -> p.born).map (p) -> p.name
+byBirth = _.sortBy people, (person) -> person.born
+present _.pluck byBirth, 'name'
 present _.groupBy people, 'field'
 present _.max people, (p) -> p.born
 present _.range 1, 6

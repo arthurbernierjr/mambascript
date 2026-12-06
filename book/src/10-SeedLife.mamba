@@ -42,8 +42,7 @@ webpage = kup.render ->
 grab http from "http"
 grab fs from "fs"
 grab path from "path"
-MambaScript = require "../../lib/module"
-
+grab MambaScript from "../../lib/module"
 # A module written for Node uses `share`, which becomes module.exports;
 # this wrapper gives the browser a module object and puts what the
 # module shares on window, so the page can reach CircularPosition.
@@ -60,7 +59,7 @@ server = http.createServer (req, res) ->
       res.write webpage
       res.end()
       return
-    else if req.url is "/10-Circular.mamba"
+    otherwise if req.url is "/10-Circular.mamba"
       fs.readFile path.join(__dirname, req.url), "utf8", (err, data) ->
         if err then panic err
         res.writeHead 200, "Content-Type": "application/javascript"
@@ -75,7 +74,7 @@ if process.env.SMOOTH_LIVE
   server.listen 3389
   present "Server running at"
   present server.address()
-else
+otherwise
   present 'The page the server would send (the drawing script left out):'
   present webpage.replace /<script>[\s\S]*<\/script>/, '<script>...</script>'
   present 'Run with SMOOTH_LIVE=1 to start the server at http://localhost:3389/'

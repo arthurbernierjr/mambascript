@@ -16,26 +16,26 @@ present 'ALSO -->', 5 > 3 also 6 > 5
 
 # or, ||
 present '------- or --------'
-present 'OR -->', true or false
+present 'OR -->', yes or no
 
 # not
 present '-------NOT--------'
-present not true
+present not yes
 
 # is  and Booleans
 present '------- is  and Booleans --------'
 present 'Truthy Booleans true, on, yes'
 present 'Falsey Booleans false, off, no'
-present true is on
-present true is yes
-present false is off
-present false is no
+present yes is on
+present yes is yes
+present no is off
+present no is no
 
 
 # Types
 
 obj =  {
-  "KofuScript":	"JavaScript"
+  "MambaScript":	"JavaScript"
   "is": "==="
   "isnt":	"!=="
   "not":	"!"
@@ -50,7 +50,9 @@ obj =  {
 
 keys :: String[] = Object.keys obj
 
-forEvery key in keys then present "[#{key}] in KofuScript is equivalent to [#{obj[key]}] in JavaScript" unless key is 'KofuScript'
+printEquivalent = (key :: String) ->
+  present "[#{key}] in MambaScript is equivalent to [#{obj[key]}] in JavaScript"
+printEquivalent key forEvery key in keys when key isnt 'MambaScript'
 
 # Strings
 
@@ -79,7 +81,7 @@ myObj =
   name: 'arthur'
   age: 32
   lights: on
-  hair: true
+  hair: yes
 
 present myObj
 # Arrays
@@ -90,11 +92,11 @@ present otherArr
 
 # Loops & Control Flow
 
-forEvery number in [0..12] by 2 then present number
+printNumber = (number :: Int) -> present number
+printNumber number forEvery number in [0..12] by 2
 
-forEvery number in [0..10]
-  do (number) ->
-    present number * 3
+printTriple = (number :: Int) -> present number * 3
+printTriple number forEvery number in [0..10]
 
 # eat is a function that accepts a string and returns nothing
 eat :: String -> () = (food :: String ) ->
@@ -108,7 +110,7 @@ eat food forEvery food in  ['toast', 'cheese', 'wine'] when food isnt 'cheese'
 blueprint Human
   name :: String
   age :: Int
-  constructor: (age :: Int, name :: String) ->
+  constructor: (name :: String, age :: Int) ->
     @name = name
     @age = age
 
@@ -121,7 +123,7 @@ blueprint SuperHero inheritsFrom Human
     super name, age
     @powers = powers
 
-bigArt = new SuperHero 'Big Art', 33, 'flight', 'super strength'
+bigArt = make SuperHero 'Big Art', 33, 'flight', 'super strength'
 
 present bigArt
 

@@ -4,7 +4,7 @@ Each feature below is shown the same way: an **Explanation** (what it is, what i
 rule or quirk you must know, and when to reach for it) and a **Demonstration** (a complete program
 you can paste into a file and run with `mamba file.mamba`, followed by the exact output it prints).
 Every demonstration compiles under both parsers with type checking set to fail on error
-(`mamba --strict` and `mambascript --js --strict --parser peg`), and the output shown is the real
+(`mamba --strict` and `mamba --strict --parser peg`), and the output shown is the real
 output of running it.
 
 The examples follow the Super Coder course: orders, menus, guilds and players. Where MambaScript
@@ -84,7 +84,7 @@ present player.guild, player.title
 present player.guild is nothing, player.title is missing
 present nothing is missing
 lights = off
-present "lights are #{if lights then 'on' else 'off'}"
+present "lights are #{if lights then 'on' otherwise 'off'}"
 ```
 ```text
 true false
@@ -286,7 +286,7 @@ would compile to without them, so adding types never changes behaviour or speed.
 
 **Demonstration.**
 ```mamba
-MambaScript = require 'mambascript'
+grab MambaScript from 'mambascript'
 
 price :: Float = 6.5
 label = (name :: String, qty :: Int) :: String -> "#{qty} x #{name}"
@@ -320,7 +320,7 @@ itself be absent.
 
 **Demonstration.**
 ```mamba
-MambaScript = require 'mambascript'
+grab MambaScript from 'mambascript'
 firstError = (source) ->
   attempt
     MambaScript.cs2js source, typeCheck: 'error', filename: 'menu.mamba'
@@ -389,7 +389,7 @@ the rest of the program expects.
 
 **Demonstration.**
 ```mamba
-MambaScript = require 'mambascript'
+grab MambaScript from 'mambascript'
 
 struct Priced
   name :: String
@@ -428,7 +428,7 @@ open, so ordinary dynamic code is never flagged.
 
 **Demonstration.**
 ```mamba
-MambaScript = require 'mambascript'
+grab MambaScript from 'mambascript'
 firstError = (source) ->
   attempt
     MambaScript.cs2js source, typeCheck: 'error', filename: 'guild.mamba'
@@ -460,14 +460,14 @@ compiles
 **Explanation.** Because everything is an expression, the value of an `if`, a `consider` or a
 comprehension can be assigned to an annotated name, and the checker requires every branch (and
 every list member) to fit. When branches disagree the checker calls the value `Mixed`, so
-`n :: Int = if c then 1 else ''` is MS2001. A mixed list is not given that internal name: the
+`n :: Int = if c then 1 otherwise ''` is MS2001. A mixed list is not given that internal name: the
 message calls it a list of mixed values and names the member types, and the fix is to make the
 values agree or annotate the list `Any[]`. A list of objects that differ only in optional members
 still fits.
 
 **Demonstration.**
 ```mamba
-MambaScript = require 'mambascript'
+grab MambaScript from 'mambascript'
 firstError = (source) ->
   attempt
     MambaScript.cs2js source, typeCheck: 'error', filename: 'menu.mamba'
@@ -475,9 +475,9 @@ firstError = (source) ->
   onFail e
     e.message.split('\n')[0]
 
-present firstError "qty :: Int = if yes then 1 else 'one'"
+present firstError "qty :: Int = if yes then 1 otherwise 'one'"
 present firstError "prices :: Int[] = [1, 'two']"
-present firstError 'labels :: Int[] = ("#" + n for n in [1, 2, 3])'
+present firstError 'labels :: Int[] = ("#" + n forEvery n in [1, 2, 3])'
 loose :: Any[] = [1, 'two', nothing]
 present loose
 ```
@@ -497,7 +497,7 @@ parameter is checked against it. `()` is the `Void` type.
 
 **Demonstration.**
 ```mamba
-MambaScript = require 'mambascript'
+grab MambaScript from 'mambascript'
 
 add :: (Int, Int) -> Int = (a, b) -> a + b
 times :: Int * Int -> Int = (a, b) -> a * b
@@ -532,7 +532,7 @@ Fancy tier (generics at call sites); the plain form leaves the type argument out
 
 **Demonstration.**
 ```mamba
-MambaScript = require 'mambascript'
+grab MambaScript from 'mambascript'
 
 struct Box<T>
   value :: T
@@ -573,7 +573,7 @@ explicitly with `Number(big)` or `BigInt(n)`.
 
 **Demonstration.**
 ```mamba
-MambaScript = require 'mambascript'
+grab MambaScript from 'mambascript'
 
 gold = 9_007_199_254_740_993n
 present gold + 1n
@@ -610,7 +610,7 @@ problem goes to the `warn` callback and the compile continues.
 
 **Demonstration.**
 ```mamba
-MambaScript = require 'mambascript'
+grab MambaScript from 'mambascript'
 
 attempt
   MambaScript.cs2js 'total = 0\nif total === 0 then present total', filename: 'cart.mamba'
@@ -671,7 +671,7 @@ undefined
 **Explanation.** `if c then a otherwise b` fits on one line; the block form indents the branches
 and `otherwise` (or `else`) introduces the last one. `unless c` is `if not c`. Any statement can
 take its condition after it (`present x if ready`), which reads well for guards. Quirk: a postfix
-loop written after a one-line `if … then a else b` attaches to the `else` branch only, so
+loop written after a one-line `if … then a otherwise b` attaches to the `otherwise` branch only, so
 parenthesise the `if` or write a block loop.
 
 **Demonstration.**
@@ -681,14 +681,14 @@ stock = {ramen: 3, udon: 0}
 forEvery dish in ['ramen', 'udon', 'soba']
   if stock[dish] > 0
     present "#{dish}: #{stock[dish]} left"
-  else if stock[dish] is 0
+  otherwise if stock[dish] is 0
     present "#{dish}: sold out"
   otherwise
     present "#{dish}: not on the menu"
 
 present 'restock udon' unless stock.udon > 0
 present 'ramen is popular' if stock.ramen < 5
-labels = ((if n > 1 then 'many' else 'one') for n in [1, 2])
+labels = ((if n > 1 then 'many' otherwise 'one') forEvery n in [1, 2])
 present labels
 ```
 ```text
@@ -705,8 +705,8 @@ ramen is popular
 **Explanation.** `consider value` with `when a, b then …` branches and an `otherwise` compiles to a
 `switch` in which every branch ends on its own: there is no fallthrough and no `break` to forget.
 One `when` may list several values. `consider` with no subject tests each `when` as a boolean,
-which replaces an `if`/`else if` ladder. Comparison is strict (`===`).
-Fancy tier (`consider` without a subject, `when a, b then`); the plain form is an `if` / `else if` / `otherwise` ladder.
+which replaces an `if`/`otherwise if` ladder. Comparison is strict (`===`).
+Fancy tier (`consider` without a subject, `when a, b then`); the plain form is an `if` / `otherwise if` / `otherwise` ladder.
 
 **Demonstration.**
 ```mamba
@@ -803,16 +803,16 @@ no iterations, never an endless loop.
 
 **Demonstration.**
 ```mamba
-present (n for n in [1..5])
-present (n for n in [1...5])
-present (n for n in [0..10] by 5)
-present (n for n in [3..1])
+present (n forEvery n in [1..5])
+present (n forEvery n in [1...5])
+present (n forEvery n in [0..10] by 5)
+present (n forEvery n in [3..1])
 
 n = 0
-present 'no by:', (i for i in [1...n])
-present 'by 1:', (i for i in [1...n] by 1)
-present 'wrong sign:', (i for i in [1..5] by -1)
-present 'from the end:', (dish for dish in ['ramen', 'udon', 'soba'] by -1)
+present 'no by:', (i forEvery i in [1...n])
+present 'by 1:', (i forEvery i in [1...n] by 1)
+present 'wrong sign:', (i forEvery i in [1..5] by -1)
+present 'from the end:', (dish forEvery dish in ['ramen', 'udon', 'soba'] by -1)
 ```
 ```text
 [ 1, 2, 3, 4, 5 ]
@@ -963,9 +963,10 @@ false
 ### 29. Comprehensions
 
 **Explanation.** A loop in parentheses used as a value collects its body into a new list:
-`(dish.name for dish in menu when dish.vegan)` is a map and a filter in one sentence. It works over
-objects too (`(key for key, value of object)`), over ranges and over any iterable with `from`.
-Two `for`s nest: `([r, c] for c in cols for r in rows)` gives a list of lists. Use a comprehension
+`(dish.name forEvery dish in menu when dish.vegan)` is a map and a filter in one sentence. It also works over
+ranges and iterables with `from`. For object key/value pairs, use an explicit `forEvery own`
+block; the postfix key/value form is not supported with the native spelling.
+Two `forEvery` loops nest: `([r, c] forEvery c in cols forEvery r in rows)` gives a list of lists. Use a comprehension
 when it reads as one sentence; when the body grows past a line, write a block loop.
 Fancy tier beyond the simple form (nested and object comprehensions); the plain form is a `forEvery` loop that pushes onto a list.
 
@@ -976,11 +977,14 @@ menu = [
   {name: 'tofu bowl', price: 7, vegan: yes}
   {name: 'salad', price: 5, vegan: yes}
 ]
-present (dish.name for dish in menu when dish.vegan)
-present (dish.price * 2 for dish in menu)
+present (dish.name forEvery dish in menu when dish.vegan)
+present (dish.price * 2 forEvery dish in menu)
 stock = {ramen: 0, tofu: 4, salad: 2}
-present (name for name, count of stock when count > 0)
-present ("#{row}#{seat}" for seat in [1..2] for row in ['A', 'B'])
+available = []
+forEvery own name, count of stock when count > 0
+  available.push name
+present available
+present ("#{row}#{seat}" forEvery seat in [1..2] forEvery row in ['A', 'B'])
 ```
 ```text
 [ 'tofu bowl', 'salad' ]
@@ -1043,7 +1047,7 @@ present ['taco'...]
 
 prices = make Map [['ramen', 9], ['udon', 8]]
 present [prices.values()...]
-countdown = -> yield n for n in [3..1]; return
+countdown = -> yield n forEvery n in [3..1]; return
 present [countdown()...]
 ```
 ```text
@@ -1059,9 +1063,9 @@ present [countdown()...]
 
 **Explanation.** `[a, b] = list` takes a list apart, `[first, rest...] = list` collects the rest,
 and the rest may sit in the middle: `[head, middle..., last]`. `[a, b] = [b, a]` swaps two
-variables. There are no holes (`[a, , b]` is an error): name the place you skip, by convention
-`_`. Quirk: `_` is then a real variable in that scope and hides the standard library `_`, so use
-another name (`skip`) in code that also calls `_.something`.
+variables. There are no holes (`[a, , b]` is an error): name the place you skip, for example
+`unusedItem`. Reserve `_` for the standard library in every program. Binding it in a pattern,
+parameter or loop can suppress automatic library loading elsewhere in the file.
 
 **Demonstration.**
 ```mamba
@@ -1119,6 +1123,8 @@ laid out one step per line. Quirk: the dot attaches to the innermost expression,
 written without parentheses (`.map (x) -> x * 2`) the next `.filter` would attach to `x * 2`.
 Wrap every callback in a chain in parentheses: `.map((x) -> x * 2)`. The fallback parser also
 needs parentheses for an implicit call on a continuation line (`.join(', ')`).
+These native array methods demonstrate continuation syntax; ordinary collection transformations
+prefer the bundled helpers shown in feature 78.
 
 **Demonstration.**
 ```mamba
@@ -1182,8 +1188,8 @@ undefined
 ### 36. Grids: lists of lists
 
 **Explanation.** Nested lists are written one row per line with no commas between the rows, and
-nested comprehensions build or transform them: the inner loop of `(f(cell) for cell in row)` sits
-inside the outer `for row in grid`. Indexing is ordinary (`grid[r][c]`), and `forEvery row, r in
+nested comprehensions build or transform them: the inner loop of `(f(cell) forEvery cell in row)` sits
+inside the outer `forEvery row in grid`. Indexing is ordinary (`grid[r][c]`), and `forEvery row, r in
 grid` gives both the row and its number. This is the shape of every board, map and seating chart in
 the course.
 Fancy tier (nested comprehensions); the plain form is two nested `forEvery` loops pushing rows.
@@ -1194,11 +1200,11 @@ seating = [
   ['Ana', 'Ben', nothing]
   [nothing, 'Cy', 'Dee']
 ]
-taken = ((if seat? then 'X' else '.') for seat in row for row in seating)
+taken = ((if seat? then 'X' otherwise '.') forEvery seat in row forEvery row in seating)
 forEvery row in taken
   present row.join ' '
 
-transpose = (grid) -> ((row[c] for row in grid) for c in [0...grid[0].length])
+transpose = (grid) -> ((row[c] forEvery row in grid) forEvery c in [0...grid[0].length])
 present transpose [[1, 2, 3], [4, 5, 6]]
 present seating[1][2]
 ```
@@ -1354,7 +1360,7 @@ present current + bonus
 
 tally = (votes) ->
   result = {}
-  result = {result..., [vote]: (result[vote] ? 0) + 1} for vote in votes
+  result = {result..., [vote]: (result[vote] ? 0) + 1} forEvery vote in votes
   result
 present tally ['ramen', 'udon', 'ramen']
 ```
@@ -1468,7 +1474,7 @@ blueprint Player
 
   pickUp: (item) ->
     @inventory.push item
-    this
+    @
 
   describe: -> "#{@name} (level #{@level}) carries #{@inventory.join(', ') or 'nothing'}"
 
@@ -1531,7 +1537,7 @@ blueprint Ticket
   @issued = 0
   @forTable: (table) ->
     @issued += 1
-    make this "T#{@issued}", table
+    make @ "T#{@issued}", table
   constructor: (@id, @table) ->
 
 blueprint RushTicket inheritsFrom Ticket
@@ -1565,7 +1571,7 @@ blueprint Counter
 
 counter = make Counter 'orders'
 handlers = [counter.bound, counter.bound]
-handler() for handler in handlers
+handler() forEvery handler in handlers
 present counter.clicks
 
 loose = counter.plain
@@ -1597,7 +1603,7 @@ present (make Menu ['udon', 'soba']).count()
 kids = make KidsMenu
 present kids areYouA KidsMenu, kids areYouA Menu, kids areYouA Array
 present not (kids areYouA Array)
-present (new Menu).count()
+present (make Menu).count()
 ```
 ```text
 1
@@ -1837,13 +1843,13 @@ Fancy tier (`do` and IIFE idioms); the plain form is
 shared = []
 forEvery table in [1, 2, 3]
   shared.push -> "table #{table}"
-present (callback() for callback in shared)
+present (callback() forEvery callback in shared)
 
 captured = []
 forEvery table in [1, 2, 3]
   do (table) ->
     captured.push -> "table #{table}"
-present (callback() for callback in captured)
+present (callback() forEvery callback in captured)
 
 total = do (base = 10, tip = 2) -> base + tip
 present total
@@ -1876,7 +1882,7 @@ qty = 2
 present shout"#{qty} bowls of #{dish}, please"
 
 escape = (pieces, values...) ->
-  safe = (String(v).replace(/</g, '&lt;') for v in values)
+  safe = (String(v).replace(/</g, '&lt;') forEvery v in values)
   pieces.reduce (html, piece, i) -> html + safe[i - 1] + piece
 present escape"<p>#{'<b>chef</b>'} says hi to #{dish}</p>"
 ```
@@ -2048,7 +2054,7 @@ blueprint Combo inheritsFrom Dish
 
 ramen = make Dish 'ramen', 9
 order = [ramen, (make Special 'udon', 10), (make Combo 'lunch set', ramen, make Dish 'tea', 2)]
-present dish.label() for dish in order
+present dish.label() forEvery dish in order
 ```
 ```text
 ramen: $9.00
@@ -2094,14 +2100,14 @@ returns a new blueprint inheriting from it is a mixin: `blueprint Player inherit
 Greets Character` stacks two of them on a base, and `super` still reaches through the chain. This
 works because the parent of `inheritsFrom` is any expression. It also suits the type checker: a
 blueprint whose parent the checker cannot see stays open, whereas methods copied in with
-`Object.assign Player.prototype, Greets` are invisible to it, so `--strict` reports each use as
+`_.extend Player.prototype, Greets` are invisible to it, so `--strict` reports each use as
 MS2009.
 
 **Demonstration.**
 ```mamba
 Serializable = (Base) ->
   blueprint Serialized inheritsFrom Base
-    toJSONString: -> JSON.stringify this
+    toJSONString: -> JSON.stringify @
 
 Greets = (Base) ->
   blueprint Greeting inheritsFrom Base
@@ -2240,7 +2246,7 @@ blueprint Gold
   constructor: (@amount) ->
   toString: -> "#{@amount}g"
   valueOf: -> @amount
-  equals: (other) -> +this is +other
+  equals: (other) -> +@ is +other
 
 purse = make Gold 120
 price = make Gold 75
@@ -2349,7 +2355,7 @@ blueprint Queue
     item
 
 kitchen = make Queue
-kitchen.enqueue "ticket #{n}" for n in [1..3]
+kitchen.enqueue "ticket #{n}" forEvery n in [1..3]
 present kitchen.dequeue(), kitchen.size()
 kitchen.enqueue 'ticket 4'
 present (kitchen.dequeue() while kitchen.size() > 0)
@@ -2372,10 +2378,10 @@ Destructuring in the loop variable (`forEvery [k, v], i in bucket`) names the pa
 ```mamba
 blueprint HashMap
   constructor: (@size = 8) ->
-    @buckets = ([] for i in [0...@size])
+    @buckets = ([] forEvery i in [0...@size])
   hash: (key) ->
     h = 0
-    h = (h * 31 + key.charCodeAt(i)) % @size for i in [0...key.length]
+    h = (h * 31 + key.charCodeAt(i)) % @size forEvery i in [0...key.length]
     h
   set: (key, value) ->
     bucket = @buckets[@hash key]
@@ -2388,7 +2394,7 @@ blueprint HashMap
     missing
 
 prices = make HashMap
-prices.set dish, dish.length for dish in ['ramen', 'udon', 'soba']
+prices.set dish, dish.length forEvery dish in ['ramen', 'udon', 'soba']
 prices.set 'udon', 8
 present prices.get('ramen'), prices.get('udon'), prices.get('eel')
 ```
@@ -2464,7 +2470,7 @@ bfs = (start, goal) ->
 
 dfs = (node, seen = make Set) ->
   seen.add node
-  dfs next, seen for next in graph.get(node) when not seen.has next
+  dfs next, seen forEvery next in graph.get(node) when not seen.has next
   [seen...]
 
 present bfs('inn', 'tower').join ' -> '
@@ -2507,7 +2513,7 @@ blueprint Heap
       i = m
     top
 urgent = make Heap (a, b) -> b.priority - a.priority
-urgent.push {dish: d, priority: p} for [d, p] in [['tea', 1], ['ramen', 5], ['mochi', 3]]
+urgent.push {dish: d, priority: p} forEvery [d, p] in [['tea', 1], ['ramen', 5], ['mochi', 3]]
 present (urgent.pop().dish while urgent.size())
 ```
 ```text
@@ -2532,17 +2538,19 @@ blueprint Trie
     node.end = yes
   words: (node, prefix) ->
     yield prefix if node.end
-    yield from @words child, prefix + char for own char, child of node.children
+    forEvery own char, child of node.children
+      yield from @words child, prefix + char
     return
   startsWith: (prefix) ->
     node = @root
     forEvery char in prefix
       node = node.children[char]
-      return [] unless node?
+      return [] unless node exists
     [@words(node, prefix)...]
 
 menu = make Trie
-menu.insert dish for dish in ['ramen', 'rice', 'risotto', 'udon']
+insertDish = (dish :: String) -> menu.insert dish
+insertDish dish forEvery dish in ['ramen', 'rice', 'risotto', 'udon']
 present menu.startsWith 'ri'
 present menu.startsWith 'r'
 present menu.startsWith 'x'
@@ -2557,11 +2565,11 @@ present menu.startsWith 'x'
 
 ### 78. map, filter, reduce, or a comprehension
 
-**Explanation.** The array methods work as in JavaScript, and a comprehension often says the same
-thing in fewer symbols: `(o.price for o in orders when o.table is 4)` is a filter and a map. Use
-`reduce` for folding to one value, with the seed as the last argument and the callback in
-parentheses: `.reduce(((sum, p) -> sum + p), 0)`. Pick whichever reads as a sentence; mixing both
-in one chain is fine.
+**Explanation.** Prefer the bundled collection helpers for data transformations. `_.filter`
+selects orders, `_.pluck` extracts a field, and `_.reduce values, callback, seed` folds them into
+one value. A comprehension is also useful when teaching loop expressions:
+`(o.price forEvery o in orders when o.table is 4)` combines filtering and mapping. Here both
+forms produce the same prices; `_.every` and `_.some` answer collection-wide questions.
 
 **Demonstration.**
 ```mamba
@@ -2570,15 +2578,14 @@ orders = [
   {dish: 'udon', table: 2, price: 8}
   {dish: 'mochi', table: 4, price: 3}
 ]
-viaMethods = orders
-  .filter((order) -> order.table is 4)
-  .map((order) -> order.price)
-viaComprehension = (order.price for order in orders when order.table is 4)
-present viaMethods, viaComprehension
+tableOrders = _.filter orders, (order) -> order.table is 4
+viaLibrary = _.pluck tableOrders, 'price'
+viaComprehension = (order.price forEvery order in orders when order.table is 4)
+present viaLibrary, viaComprehension
 
-bill = viaComprehension.reduce ((sum, price) -> sum + price), 0
+bill = _.reduce viaComprehension, ((sum, price) -> sum + price), 0
 present "table 4 owes #{bill}"
-present orders.every((order) -> order.price > 2), orders.some((order) -> order.price > 8)
+present _.every(orders, (order) -> order.price > 2), _.some(orders, (order) -> order.price > 8)
 ```
 ```text
 [ 9, 3 ] [ 9, 3 ]
@@ -2630,7 +2637,7 @@ present [10, 8, 4].map happyHour
 
 curry = (fn) ->
   collect = (args...) ->
-    if args.length >= fn.length then fn args... else (more...) -> collect args..., more...
+    if args.length >= fn.length then fn args... otherwise (more...) -> collect args..., more...
 
 ticket = curry (table, dish, qty) -> "table #{table}: #{qty} x #{dish}"
 present ticket(4)('ramen')(2)
@@ -2665,7 +2672,7 @@ memoize = (fn) ->
 calls = 0
 fib = memoize (n) ->
   calls += 1
-  if n < 2 then n else fib(n - 1) + fib(n - 2)
+  if n < 2 then n otherwise fib(n - 1) + fib(n - 2)
 present fib(40), "after #{calls} calls"
 
 square = _.memoize (n) ->
@@ -2716,7 +2723,11 @@ true
 is nothing to install: using `_` in a program inserts `var _ = require('mambascript/stdlib')`, and
 no global is created. It covers collections (`pluck`, `groupBy`, `sortBy`, `max`), arrays (`uniq`,
 `flatten`, `zip`), functions (`memoize`, `once`, `compose`) and objects (`cloneDeep`, `isEqual`).
-Chain with `_(list).chain()…value()`; there is no `_.chain`.
+Chain with `_(list).chain()…value()`; there is no `_.chain`. Keep `_` free for this library,
+including in parameters and destructuring. In the interactive REPL, `_` instead holds the last
+result and `stdlib` names the library. `groupBy`, `indexBy` and `countBy` accept field names;
+`sortBy`, `min` and `max` require functions when selecting by a field. `extend` mutates its
+target, so pass a fresh `{}` when you want a shallow copy.
 
 **Demonstration.**
 ```mamba
@@ -2727,7 +2738,8 @@ orders = [
 ]
 present _.pluck orders, 'dish'
 present _.keys _.groupBy orders, (order) -> order.table
-present _.sortBy(orders, (order) -> order.price).map (order) -> order.dish
+ranked = _.sortBy orders, (order) -> order.price
+present _.pluck ranked, 'dish'
 present _.uniq([4, 2, 4]), _.flatten([[1, [2]], 3]), _.zip(['a', 'b'], [1, 2])
 present _(orders).chain().pluck('price').max().value()
 present _.isEqual {a: [1, 2]}, {a: [1, 2]}
@@ -2760,8 +2772,8 @@ naturals = ->
   loop
     yield n++
 
-mapLazy = (source, fn) -> yield fn value for value from source; return
-filterLazy = (source, test) -> yield value for value from source when test value; return
+mapLazy = (source, fn) -> yield fn value forEvery value from source; return
+filterLazy = (source, test) -> yield value forEvery value from source when test value; return
 take = (source, count) ->
   forEvery value from source
     yield value
@@ -2783,21 +2795,21 @@ checked only 8 numbers
 ### 85. MambaView: HTML templates as functions
 
 **Explanation.** MambaView renders HTML from a MambaScript function in which every tag is a
-function: `div '#menu.card', -> li dish for dish in @dishes`. The data object is `@` inside the
+function: `div '#menu.card', -> li dish forEvery dish in @dishes`. The data object is `@` inside the
 template, a leading `'#id.class'` string sets the id and classes, an attribute object comes next,
 and the content is a string, number or a function body. `MambaView.render template, data` returns
 the HTML string, and `MambaView.compile` returns a reusable function.
 
 **Demonstration.**
 ```mamba
-{MambaView} = require 'mambascript'
+grab {MambaView} from 'mambascript'
 
 menuPage = ->
   div '#menu.card', ->
     h1 @title
     ul ->
       forEvery dish in @dishes
-        li {class: (if dish.vegan then 'vegan' else nothing)}, "#{dish.name} $#{dish.price}"
+        li {class: (if dish.vegan then 'vegan' otherwise nothing)}, "#{dish.name} $#{dish.price}"
     p 'sold out today' if @dishes.length is 0
 
 data =
@@ -2865,8 +2877,8 @@ createHero = (kind, name) ->
   panic "no hero class called #{kind}" unless Hero?
   make Hero name
 
-party = (createHero kind, name for [kind, name] in [['mage', 'Cy'], ['warrior', 'Ana']])
-present ("#{hero.name} the #{hero.constructor.name} (#{hero.hp} hp)" for hero in party)
+party = (createHero kind, name forEvery [kind, name] in [['mage', 'Cy'], ['warrior', 'Ana']])
+present ("#{hero.name} the #{hero.constructor.name} (#{hero.hp} hp)" forEvery hero in party)
 attempt createHero 'bard', 'Lu'
 onFail problem then present problem.message
 ```
@@ -2888,9 +2900,9 @@ blueprint Emitter
   constructor: -> @listeners = {}
   on: (event, listener) ->
     (@listeners[event] ?= []).push listener
-    => @listeners[event] = (l for l in @listeners[event] when l isnt listener)
+    => @listeners[event] = (l forEvery l in @listeners[event] when l isnt listener)
   emit: (event, data...) ->
-    listener data... for listener in @listeners[event]?.slice() ? []
+    listener data... forEvery listener in @listeners[event]?.slice() ? []
     return
 
 kitchen = make Emitter
@@ -2996,11 +3008,11 @@ blueprint Waiter
   undo: -> @history.pop()?.undo()
 
 waiter = make Waiter
-waiter.execute addDish dish for dish in ['ramen', 'gyoza', 'mochi']
+waiter.execute addDish dish forEvery dish in ['ramen', 'gyoza', 'mochi']
 present order
 waiter.undo()
 present order
-waiter.undo() for i in [1..5]
+waiter.undo() forEvery i in [1..5]
 present order
 ```
 ```text
@@ -3012,24 +3024,34 @@ present order
 ### 92. Builder with Decision
 
 **Explanation.** A builder assembles a complex object step by step. Decision, shipped with the
-compiler (`require 'mambascript/decision'`), is a builder for UI trees: `Decision(Pragma)` returns
+compiler (`grab Decision from 'mambascript/decision'`), is a builder for UI trees: `Decision(Pragma)` returns
 tag functions (`div`, `li`, `$`) that call `Pragma.createElement`, so it drives React, Preact or any
 object with `createElement` and `isValidElement`. A `'#id.class'` selector sets the id and class
 name, and a function argument's body collects the children. Here the pragma is a few lines that
-print HTML.
+print escaped text and attribute values for these fixed tags and attribute names. It is a teaching
+renderer, not a replacement for React or MambaView: it does not implement event handlers, void
+elements, arbitrary attribute validation or a complete HTML serialization contract.
 Fancy tier (Decision); the plain form is calling `Html.createElement 'div', {id: 'lunch'}, …` directly.
 
 **Demonstration.**
 ```mamba
-Decision = require 'mambascript/decision'
-attrsOf = (props) -> ("#{if k is 'className' then 'class' else k}=\"#{v}\"" for own k, v of props).join ' '
+grab Decision from 'mambascript/decision'
+escapeHtml = (value) -> String(value).replace /[&<>"]/g, (char) ->
+  {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[char]
+attrsOf = (props) :: String ->
+  attrs = []
+  forEvery own key, value of props
+    name = if key is 'className' then 'class' otherwise key
+    attrs.push "#{name}=\"#{escapeHtml value}\""
+  attrs.join ' '
 Html =
-  createElement: (type, props, children...) -> {type, props: props ? {}, children}
+  createElement: (type, props, children...) -> {type, props: props orElse {}, children}
   isValidElement: (node) -> node?.type?
 render = (node) ->
-  return String(node) unless Html.isValidElement node
-  open = [node.type, attrsOf node.props].filter(Boolean).join ' '
-  "<#{open}>#{(render child for child in node.children).join ''}</#{node.type}>"
+  return escapeHtml(node) unless Html.isValidElement node
+  open = _.compact([node.type, attrsOf node.props]).join ' '
+  children = _.map node.children, render
+  "<#{open}>#{children.join ''}</#{node.type}>"
 
 {div, h2, ul, li} = Decision Html
 menu = div '#lunch.card', ->
@@ -3053,7 +3075,7 @@ top-level `waitForIt` is a top-level `await`. `grab` and `share` sit at the top 
 
 **Demonstration.**
 ```mamba
-MambaScript = require 'mambascript'
+grab MambaScript from 'mambascript'
 grab {join, basename: nameOf} from 'path'
 
 present join('menus', 'lunch.json'), nameOf '/menus/dinner.json'
@@ -3105,7 +3127,7 @@ insertionPoint = (items, target) ->
   [lo, hi] = [0, items.length]
   while lo < hi
     mid = (lo + hi) >> 1
-    if items[mid] < target then lo = mid + 1 else hi = mid
+    if items[mid] < target then lo = mid + 1 otherwise hi = mid
   lo
 
 levels = [1, 4, 9, 16, 25, 36]
@@ -3132,7 +3154,7 @@ mergeSort = (items) ->
   [left, right] = [mergeSort(items[...mid]), mergeSort(items[mid..])]
   merged = []
   while left.length and right.length
-    merged.push (if left[0] <= right[0] then left.shift() else right.shift())
+    merged.push (if left[0] <= right[0] then left.shift() otherwise right.shift())
   [merged..., left..., right...]
 
 present mergeSort([38, 27, 43, 3, 9, 82, 10]).join ' '
@@ -3140,7 +3162,7 @@ present [10, 9, 1].sort(), [10, 9, 1].sort (a, b) -> a - b
 
 players = [{name: 'Cy', level: 5}, {name: 'Ana', level: 9}, {name: 'Ben', level: 5}]
 byLevelThenName = (a, b) -> (b.level - a.level) or a.name.localeCompare b.name
-present (p.name for p in players.sort byLevelThenName)
+present (p.name forEvery p in players.sort byLevelThenName)
 ```
 ```text
 3 9 10 27 38 43 82
@@ -3162,7 +3184,7 @@ pairWithSum = (prices, budget) ->
   while i < j
     sum = prices[i] + prices[j]
     return [prices[i], prices[j]] if sum is budget
-    if sum < budget then i += 1 else j -= 1
+    if sum < budget then i += 1 otherwise j -= 1
   nothing
 
 isPalindrome = (text) ->
@@ -3202,7 +3224,7 @@ longestUnique = (text) ->
   best
 
 bestStreak = (scores, size) ->
-  sum = scores[...size].reduce ((a, b) -> a + b), 0
+  sum = _.reduce scores[...size], ((a, b) -> a + b), 0
   best = sum
   forEvery i in [size...scores.length] by 1
     sum += scores[i] - scores[i - size]
@@ -3246,7 +3268,7 @@ menu = [
   {name: 'tea', price: 2}
   {name: 'mochi', price: 3}
 ]
-present combos(menu, 9).map((combo) -> combo.join ' + ')
+present _.map combos(menu, 9), (combo) -> combo.join ' + '
 ```
 ```text
 [ 'ramen', 'gyoza + tea + mochi' ]
@@ -3268,13 +3290,13 @@ fewestCoins = (coins, amount) ->
   forEvery total in [1..amount] by 1
     forEvery coin in coins when coin <= total
       best[total] = Math.min best[total], best[total - coin] + 1
-  if best[amount] is Infinity then -1 else best[amount]
+  if best[amount] is Infinity then -1 otherwise best[amount]
 
 countWays = (coins, amount) ->
   ways = Array(amount + 1).fill 0
   ways[0] = 1
   forEvery coin in coins
-    ways[total] += ways[total - coin] for total in [coin..amount] by 1
+    ways[total] += ways[total - coin] forEvery total in [coin..amount] by 1
   ways[amount]
 
 present fewestCoins([1, 5, 10, 25], 63), fewestCoins([5], 3)
@@ -3299,8 +3321,8 @@ groups (here, guild alliances) faster than a graph search per query. Comprehensi
 ```mamba
 blueprint UnionFind
   constructor: (n) ->
-    @parent = (i for i in [0...n] by 1)
-    @size = (1 for i in [0...n] by 1)
+    @parent = (i forEvery i in [0...n] by 1)
+    @size = (1 forEvery i in [0...n] by 1)
     @groups = n
   find: (x) ->
     @parent[x] = @find @parent[x] unless @parent[x] is x
@@ -3316,7 +3338,7 @@ blueprint UnionFind
 
 guilds = ['Owls', 'Wolves', 'Hawks', 'Bears', 'Foxes']
 alliances = make UnionFind guilds.length
-alliances.union a, b for [a, b] in [[0, 1], [2, 3], [1, 0], [3, 4]]
+alliances.union a, b forEvery [a, b] in [[0, 1], [2, 3], [1, 0], [3, 4]]
 present alliances.groups
 present alliances.find(4) is alliances.find(2), alliances.find(0) is alliances.find(2)
 ```
