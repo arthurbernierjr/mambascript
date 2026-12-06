@@ -12,7 +12,7 @@ and REPL suites are documented in [legacy-types-and-repl.md](legacy-types-and-re
 Jest counts 613 legacy tests today (315 in the files below, 298 in the type and REPL files); the
 "695" in the commit message is not what jest reports and does not match a count of the `test` calls in
 the moved files either (614 definitions, two of them the `testRepl` helpers), so treat it as a stale
-figure. Under the default parser 35 legacy tests are skipped (25 in the files below), under
+figure. Under the default parser 35 legacy tests are skipped (21 in the files below), under
 `MAMBA_PARSER=peg` 36.
 
 ## How the suites run (`tdd/legacy/_harness.mamba`)
