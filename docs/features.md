@@ -2235,3 +2235,300 @@ true 45
 1g < 5g < 50g
 false true
 ```
+
+## Complex data structures
+
+### 70. Linked list
+
+**Explanation.** A node blueprint with `(@val = 0, @next = nothing) ->` is the whole definition,
+and `reduceRight` builds a list from an array in one line. Reversal is the classic pointer dance,
+and destructuring assignment does it without a temporary: `[node.next, prev, node] = [prev, node,
+node.next]` evaluates the right side first. A generator method makes the list walkable with
+`forEvery … from` and spreadable with `[list...]`.
+
+**Demonstration.**
+```mamba
+blueprint ListNode
+  constructor: (@val = 0, @next = nothing) ->
+
+fromArray = (items) -> items.reduceRight ((next, val) -> make ListNode val, next), nothing
+walk = (node) ->
+  while node?
+    yield node.val
+    node = node.next
+  return
+
+reverse = (head) ->
+  prev = nothing
+  node = head
+  [node.next, prev, node] = [prev, node, node.next] while node?
+  prev
+
+orders = fromArray ['ramen', 'udon', 'soba']
+present [walk(orders)...]
+present [walk(reverse orders)...]
+present [walk(nothing)...]
+```
+```text
+[ 'ramen', 'udon', 'soba' ]
+[ 'soba', 'udon', 'ramen' ]
+[]
+```
+
+### 71. Stack
+
+**Explanation.** An array is a stack: `push` and `pop` work on the end in O(1). The classic stack
+problem, matching brackets, reads cleanly with a lookup object and a `consider` with no subject
+deciding what each character does. `stack.at(-1)` peeks at the top without removing it, and an
+empty stack's `pop()` gives `missing`, which a soak or `?` handles.
+
+**Demonstration.**
+```mamba
+pairs = {')': '(', ']': '[', '}': '{'}
+
+balanced = (text) ->
+  stack = []
+  forEvery char in text
+    consider
+      when char in ['(', '[', '{'] then stack.push char
+      when pairs[char]?
+        return no unless stack.pop() is pairs[char]
+  stack.length is 0
+
+present balanced('{order: [1, (2)]}'), balanced('([)]'), balanced('((')
+undo = ['add ramen', 'add udon']
+present undo.at(-1), undo.pop(), undo.pop(), undo.pop()
+```
+```text
+true false false
+add udon add udon add ramen undefined
+```
+
+### 72. Queue
+
+**Explanation.** `shift()` on an array is O(n), so a busy queue keeps a head index instead and
+compacts only now and then; `push` stays O(1) at the tail. Wrapping that in a blueprint with a
+`size` method and an iterator gives a queue that reads like the problem: tickets in, tickets out,
+first come first served.
+
+**Demonstration.**
+```mamba
+blueprint Queue
+  constructor: ->
+    @items = []
+    @head = 0
+  enqueue: (item) -> @items.push item
+  size: -> @items.length - @head
+  dequeue: ->
+    return nothing if @size() is 0
+    item = @items[@head]
+    @head += 1
+    if @head > 32 and @head * 2 > @items.length
+      @items = @items[@head..]
+      @head = 0
+    item
+
+kitchen = make Queue
+kitchen.enqueue "ticket #{n}" for n in [1..3]
+present kitchen.dequeue(), kitchen.size()
+kitchen.enqueue 'ticket 4'
+present (kitchen.dequeue() while kitchen.size() > 0)
+present kitchen.dequeue()
+```
+```text
+ticket 1 2
+[ 'ticket 2', 'ticket 3', 'ticket 4' ]
+null
+```
+
+### 73. Hash map with separate chaining
+
+**Explanation.** Writing the hash map yourself shows how `Map` works inside: a hash function picks
+a bucket, each bucket is a list of `[key, value]` pairs, and lookups scan only one bucket.
+Destructuring in the loop variable (`forEvery [k, v], i in bucket`) names the pair. In real code use
+`make Map`, which keeps insertion order and accepts any key.
+
+**Demonstration.**
+```mamba
+blueprint HashMap
+  constructor: (@size = 8) ->
+    @buckets = ([] for i in [0...@size])
+  hash: (key) ->
+    h = 0
+    h = (h * 31 + key.charCodeAt(i)) % @size for i in [0...key.length]
+    h
+  set: (key, value) ->
+    bucket = @buckets[@hash key]
+    forEvery [k], i in bucket when k is key
+      return bucket[i][1] = value
+    bucket.push [key, value]
+  get: (key) ->
+    forEvery [k, v] in @buckets[@hash key] when k is key
+      return v
+    missing
+
+prices = make HashMap
+prices.set dish, dish.length for dish in ['ramen', 'udon', 'soba']
+prices.set 'udon', 8
+present prices.get('ramen'), prices.get('udon'), prices.get('eel')
+```
+```text
+5 8 undefined
+```
+
+### 74. Binary search tree with generator traversals
+
+**Explanation.** Each traversal of a tree is a recursive generator: `yield from` delegates to the
+left and right subtrees, so in-order, pre-order and post-order differ only in where the node's own
+`yield` sits. A guard, `return unless node?`, ends the recursion. In-order traversal of a
+BST visits the values sorted, which is the quickest correctness check.
+
+**Demonstration.**
+```mamba
+blueprint TreeNode
+  constructor: (@val, @left = nothing, @right = nothing) ->
+
+insert = (node, val) ->
+  return make TreeNode val unless node?
+  if val < node.val then node.left = insert node.left, val
+  otherwise node.right = insert node.right, val
+  node
+
+inOrder = (node) ->
+  return unless node?
+  yield from inOrder node.left
+  yield node.val
+  yield from inOrder node.right
+
+preOrder = (node) ->
+  return unless node?
+  yield node.val
+  yield from preOrder node.left
+  yield from preOrder node.right
+
+root = [50, 30, 70, 20, 40, 60].reduce ((tree, score) -> insert tree, score), nothing
+present [inOrder(root)...]
+present [preOrder(root)...]
+```
+```text
+[ 20, 30, 40, 50, 60, 70 ]
+[ 50, 30, 20, 40, 70, 60 ]
+```
+
+### 75. Graph: BFS and DFS
+
+**Explanation.** An adjacency list is a `Map` from a node to its neighbours, built from an edge
+list in one loop. Breadth-first search uses a queue and finds the fewest hops; depth-first search
+recurses with a `Set` of visited nodes passed as a default parameter. `forEvery [a, b] in edges`
+destructures each edge, and `?` in `graph.get(a) ? []` treats a missing node as having no
+neighbours.
+
+**Demonstration.**
+```mamba
+edges = [['inn', 'market'], ['inn', 'gate'], ['market', 'castle'], ['gate', 'castle'], ['castle', 'tower']]
+graph = make Map
+forEvery [a, b] in edges
+  graph.set a, [(graph.get(a) ? [])..., b]
+  graph.set b, [(graph.get(b) ? [])..., a]
+
+bfs = (start, goal) ->
+  queue = [[start]]
+  seen = make Set [start]
+  while queue.length
+    path = queue.shift()
+    return path if path.at(-1) is goal
+    forEvery next in graph.get(path.at(-1)) when not seen.has next
+      seen.add next
+      queue.push [path..., next]
+  nothing
+
+dfs = (node, seen = make Set) ->
+  seen.add node
+  dfs next, seen for next in graph.get(node) when not seen.has next
+  [seen...]
+
+present bfs('inn', 'tower').join ' -> '
+present dfs('inn').join ', '
+```
+```text
+inn -> market -> castle -> tower
+inn, market, castle, gate, tower
+```
+
+### 76. Binary heap (priority queue)
+
+**Explanation.** JavaScript has no built-in heap, so the course writes one: a complete binary tree
+stored in an array, with the parent of `i` at `(i - 1) >> 1`. Swapping two elements is one
+destructuring line, `bail` ends the sift as soon as order is restored, and a comparator parameter
+with a default turns the same blueprint into a min-heap or a max-heap.
+
+**Demonstration.**
+```mamba
+blueprint Heap
+  constructor: (@cmp = ((a, b) -> a - b)) -> @a = []
+  size: -> @a.length
+  push: (x) ->
+    i = @a.push(x) - 1
+    while i > 0
+      p = (i - 1) >> 1
+      bail if @cmp(@a[i], @a[p]) >= 0
+      [@a[i], @a[p]] = [@a[p], @a[i]]
+      i = p
+  pop: ->
+    [top, last] = [@a[0], @a.pop()]
+    return top unless @a.length
+    [@a[0], i] = [last, 0]
+    loop
+      [l, r, m] = [2 * i + 1, 2 * i + 2, i]
+      m = l if l < @a.length and @cmp(@a[l], @a[m]) < 0
+      m = r if r < @a.length and @cmp(@a[r], @a[m]) < 0
+      bail if m is i
+      [@a[i], @a[m]] = [@a[m], @a[i]]
+      i = m
+    top
+urgent = make Heap (a, b) -> b.priority - a.priority
+urgent.push {dish: d, priority: p} for [d, p] in [['tea', 1], ['ramen', 5], ['mochi', 3]]
+present (urgent.pop().dish while urgent.size())
+```
+```text
+[ 'ramen', 'mochi', 'tea' ]
+```
+
+### 77. Trie
+
+**Explanation.** A trie stores words one character per level, so every word sharing a prefix
+shares a path. Each node is a plain object of children plus an `end` flag; `node.children[char] ?=
+{children: {}, end: no}` creates a branch only when needed. Prefix search walks down once and then
+collects the words below with a recursive generator.
+
+**Demonstration.**
+```mamba
+blueprint Trie
+  constructor: -> @root = {children: {}, end: no}
+  insert: (word) ->
+    node = @root
+    forEvery char in word
+      node = node.children[char] ?= {children: {}, end: no}
+    node.end = yes
+  words: (node, prefix) ->
+    yield prefix if node.end
+    yield from @words child, prefix + char for own char, child of node.children
+    return
+  startsWith: (prefix) ->
+    node = @root
+    forEvery char in prefix
+      node = node.children[char]
+      return [] unless node?
+    [@words(node, prefix)...]
+
+menu = make Trie
+menu.insert dish for dish in ['ramen', 'rice', 'risotto', 'udon']
+present menu.startsWith 'ri'
+present menu.startsWith 'r'
+present menu.startsWith 'x'
+```
+```text
+[ 'rice', 'risotto' ]
+[ 'ramen', 'rice', 'risotto' ]
+[]
+```
