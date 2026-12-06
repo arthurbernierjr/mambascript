@@ -57,7 +57,7 @@ describe 'ydkjs: ES6 & Beyond', ->
       expect(compile "x = 1").toBe 'var x;\nx = 1;'
 
     it 'the compiler has a version and a pair of parsers that agree', ->
-      expect(MambaScript.VERSION).toBe '2.0.0'
+      expect(MambaScript.VERSION).toBe (require '../../package.json').version
       src = "{a, b = 2, rest...} = o\nf = (xs...) -> xs.length"
       fast = MambaScript.js MambaScript.compile MambaScript.parse(src, {parser: 'fast', typeCheck: 'off', raw: yes}), {bare: yes}
       peg = MambaScript.js MambaScript.compile MambaScript.parse(src, {parser: 'peg', typeCheck: 'off', raw: yes}), {bare: yes}

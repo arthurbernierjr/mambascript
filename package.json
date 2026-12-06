@@ -1,8 +1,8 @@
 {
   "name": "mambascript",
   "author": "arthurbernierjr",
-  "version": "2.0.0",
-  "homepage": "https://github.com/arthurbernierjr/mambascript",
+  "version": "2.0.1",
+  "homepage": "https://mambascript.org",
   "bugs": "https://github.com/arthurbernierjr/mambascript/issues",
   "description": "MambaScript: JavaScript that reads like a sentence. blueprint, forEvery, waitForIt, attempt/onFail, grab/share; a gradual type system that warns; zero runtime dependencies. Built from the CoffeeScript Redux lineage for people who struggle with syntax before they struggle with ideas.",
   "keywords": [
@@ -23,7 +23,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git://github.com/arthurbernierjr/mambascript.git"
+    "url": "git+https://github.com/arthurbernierjr/mambascript.git"
   },
   "scripts": {
     "build": "node scripts/build.js",
@@ -83,6 +83,7 @@
     "docs/vs-coffeescript.md",
     "docs/vs-iced-coffeescript.md",
     "docs/vs-typescript.md",
-    "jest.js"
+    "jest.js",
+    "docs/assets/mambascript-2.0.png"
   ]
 }

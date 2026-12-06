@@ -1,0 +1,23 @@
+# Known parser metadata differences must not hide changes to emitted code or behavior.
+grab M from '../../lib/module'
+grab vm from 'vm'
+
+checkBoth = (source :: String, expected) ->
+  outputs = []
+  forEvery parser in ['fast', 'peg']
+    ast = M.parse source, {parser, typeCheck: 'error', raw: yes, optimise: yes}
+    js = M.js M.compile ast, {bare: yes}
+    context = {}
+    vm.runInNewContext js, context
+    expect(context.result).toBe expected
+    outputs.push js
+  expect(outputs[0]).toBe outputs[1]
+
+describe 'semantics behind known parser metadata differences', ->
+  it 'preserves typed constructor defaults and property assignment', ->
+    checkBoth "blueprint Actor\n  constructor: (@name :: String, @hp :: Number = 20) ->\na = make Actor 'Aria'\nresult = a.name + ':' + a.hp", 'Aria:20'
+    return
+
+  it 'preserves aliased object defaults for present and missing properties', ->
+    checkBoth "hero = {name: 'Aria', manaCost: 10}\n{guild: guild = 'Unaffiliated'} = hero\n{manaCost: manaCost = 0} = hero\nresult = guild + ':' + manaCost", 'Unaffiliated:10'
+    return

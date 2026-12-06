@@ -1,4 +1,4 @@
-# Files where the PEG parser (the oracle) is known to be wrong; one path fragment per line.
+# Known parser metadata/grammar differences; one path fragment per line.
 # Each entry names the grammar rule at fault so it can be retired with the PEG parser.
 tdd/classes/test.spec.mamba   # grammar.pegjs:630 `super(...).length`: PEG keeps only the first access after super
 tdd/legacy/classes.spec.mamba   # same super(...).length grammar bug (legacy suite, line 521)
@@ -10,3 +10,6 @@ tdd/errors/tagged-backtick.mamba   # the fast parser rejects tag`…` with a hin
 tdd/ydkjs/types-grammar.spec.mamba   # grammar.pegjs: a comment line that follows a nested block (before the dedent) is included in the previous function literal's raw text; the fast parser ends the function at the block (positions and trees agree)
 tdd/errors/js-await.mamba   # the fast parser rejects `await x` with a hint (MS1124); the PEG grammar reads a call of await
 tdd/errors/js-async.mamba   # the fast parser rejects `async ->` with a hint (MS1124); the PEG grammar reads a call of async
+mambascript.org/public/assets/src/learn/3-10-blueprints-and/actor-blueprints.mamba   # existing in published 2.0.0: typed @hp default has different MemberAccessOp raw text/source maps; JS and runtime agree. See docs/RELEASE-2.0.1-QA.md.
+mambascript.org/public/assets/src/learn/3-3-the-proving-grounds/breaks.mamba   # existing in published 2.0.0: aliased object default has different DefaultParam column; JS, source maps and runtime agree. See docs/RELEASE-2.0.1-QA.md.
+mambascript.org/public/assets/src/learn/3-3-the-proving-grounds/unpack.mamba   # existing in published 2.0.0: aliased object default has different DefaultParam column; JS, source maps and runtime agree. See docs/RELEASE-2.0.1-QA.md.

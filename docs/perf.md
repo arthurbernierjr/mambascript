@@ -89,6 +89,6 @@ annotation) compiled with checking twenty times per round: there TypeScript's fi
 (creating the program and the checker) dominates, so MambaScript is faster by about thirty times
 for one file, while over a whole corpus TypeScript wins as the table shows. The honest summary: TypeScript is the faster
 compiler; MambaScript is fast enough that a full build of a real application
-(the 15 files of `../mamba-cookout`) takes a fraction of a second, and its
+(the 15-file API corpus used in this benchmark) takes a fraction of a second, and its
 parser is not the bottleneck. The next lever is the back end
 (`docs/perf.md`, "Where the time goes").

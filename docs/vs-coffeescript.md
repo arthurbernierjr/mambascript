@@ -1,7 +1,7 @@
 # MambaScript against CoffeeScript 2
 
-MambaScript grew out of CoffeeScript Redux and TypedCoffeeScript, so it has
-CoffeeScript's indentation, its `->` and `=>`, its comprehensions, ranges,
+MambaScript grew out of CoffeeScript Redux and TypedCoffeeScript. The languages
+share indentation-based syntax, `->` and `=>`, comprehensions, ranges,
 heregexes, `is`/`isnt`/`and`/`or`/`not`/`yes`/`no`/`on`/`off`. It is not a
 CoffeeScript superset and does not try to be: it adds sentence keywords, a
 gradual type checker and stricter line rules, and it drops a handful of
