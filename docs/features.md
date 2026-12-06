@@ -124,6 +124,7 @@ false
 then evaluates `b`; unlike `or`, it keeps `0`, `''` and `no`. `x ?= v` assigns only when `x` is
 absent and, unlike `x or= v`, it also declares `x`, so it works as the first line that mentions a
 name. `or=` and `and=` need the name to exist already (assign it earlier in the file).
+Fancy tier (`?=` and `orElse` chains); the plain form is `cache = {} unless cache?`.
 
 **Demonstration.**
 ```mamba
@@ -218,6 +219,8 @@ Today's menu:
 (`g i m s u y d v`). A heregex `///…///` ignores whitespace and `#` comments and interpolates
 `#{…}`, so a long pattern can be laid out and annotated line by line; it compiles to a `RegExp`
 built from the pieces. Reach for a heregex whenever a pattern needs a comment to be understood.
+Fancy tier (heregex with interpolation); the plain form is
+`make RegExp '^' + prefix + '-(\\d{4})-(\\d+)$', 'i'`.
 
 **Demonstration.**
 ```mamba
@@ -245,6 +248,7 @@ true
 an error (MS1115). A backtick literal is JavaScript evaluated where it stands, with the surrounding
 variables in scope (it compiles to a direct `eval`). Keep backticks for the rare lesson about a
 JavaScript-only behaviour, such as loose `==`, which MambaScript does not have.
+Fancy tier (macros and embedded JavaScript); the plain form is ordinary MambaScript with a `# differs from JavaScript:` comment.
 
 **Demonstration.**
 ```mamba
@@ -523,6 +527,7 @@ menu.mamba:2:1  TypeError  expected Int, but this value is String
 parameters are `Any` for that call. Like all types, the angle brackets are erased. (The one-line
 form `identity<T> :: T -> T = (x) -> x` type-checks, but the fallback parser miscompiles it in 2.0,
 so declare the type and the value on separate lines.)
+Fancy tier (generics at call sites); the plain form leaves the type argument out (`identity 3`).
 
 **Demonstration.**
 ```mamba
@@ -700,6 +705,7 @@ ramen is popular
 `switch` in which every branch ends on its own: there is no fallthrough and no `break` to forget.
 One `when` may list several values. `consider` with no subject tests each `when` as a boolean,
 which replaces an `if`/`else if` ladder. Comparison is strict (`===`).
+Fancy tier (`consider` without a subject, `when a, b then`); the plain form is an `if` / `else if` / `otherwise` ladder.
 
 **Demonstration.**
 ```mamba
@@ -762,6 +768,7 @@ labels it, and `bail name` (break) or `keepGoing name` (continue) acts on that l
 nested one. `bail name` outside the loop it names is MS1131. Quirk: the line is read as an object
 with one member whose value is a loop, so as the last line of a function it stays an object; put a
 result line after a labeled loop that ends a function.
+Fancy tier; the plain form sets a `found` flag and tests it after the inner loop.
 
 **Demonstration.**
 ```mamba
@@ -924,6 +931,7 @@ logic words; `is` is always strict (`===`) and there is no loose equality. `a < 
 compiles to `a < b and b < c` with `b` evaluated once. `x in list` tests array membership and
 `object has 'key'` (or `'key' of object`) tests for a key. Compound assignment works with the words
 too: `ready also= checked`.
+Fancy tier (chained comparisons); the plain form is `10 <= level and level < 20`.
 
 **Demonstration.**
 ```mamba
@@ -958,6 +966,7 @@ false
 objects too (`(key for key, value of object)`), over ranges and over any iterable with `from`.
 Two `for`s nest: `([r, c] for c in cols for r in rows)` gives a list of lists. Use a comprehension
 when it reads as one sentence; when the body grows past a line, write a block loop.
+Fancy tier beyond the simple form (nested and object comprehensions); the plain form is a `forEvery` loop that pushes onto a list.
 
 **Demonstration.**
 ```mamba
@@ -986,6 +995,7 @@ present ("#{row}#{seat}" for seat in [1..2] for row in ['A', 'B'])
 slice is always a copy (`list[..]` clones), so the original is never touched. Quirk: assigning to
 a slice (`list[1..2] = x`) is not supported (MS1105); replace a stretch with
 `list.splice 1, 2, x...`.
+Fancy tier (ranges as slices); the plain form is `queue.slice 1, 4`.
 
 **Demonstration.**
 ```mamba
@@ -1175,6 +1185,7 @@ nested comprehensions build or transform them: the inner loop of `(f(cell) for c
 inside the outer `for row in grid`. Indexing is ordinary (`grid[r][c]`), and `forEvery row, r in
 grid` gives both the row and its number. This is the shape of every board, map and seating chart in
 the course.
+Fancy tier (nested comprehensions); the plain form is two nested `forEvery` loops pushing rows.
 
 **Demonstration.**
 ```mamba
@@ -1328,6 +1339,7 @@ Welcome, Mia
 keep their source order and each key expression runs once. In a pattern, `{[key]: current} = stats`
 reads `stats[key]`. Braces are required around an object with a computed key (MS1129 otherwise),
 because a bare `[key]: value` would read as a list.
+Fancy tier; the plain form is `player = {name: 'Mia'}` followed by `player[stat] = 12`.
 
 **Demonstration.**
 ```mamba
@@ -1358,6 +1370,7 @@ the whole chain gives `missing` instead of throwing. It works on property access
 access (`a?[i]`) and calls (`f?()` calls `f` only if it exists). On a name that was never declared
 it adds a `typeof` guard. Use it at the edges of a program where data may be partial; inside your
 own code a missing value is usually a bug worth seeing.
+Fancy tier (soak chains); the plain form is `if player.guild? then player.guild.name`.
 
 **Demonstration.**
 ```mamba
@@ -1509,6 +1522,7 @@ Inside a static method `@` is the blueprint, so `make this args` builds an insta
 blueprint the method was called on, which subclasses inherit. Quirk: `inheritsFrom` copies the
 parent's static properties onto the child when it is declared, so each keeps its own count from
 then on. Use static methods for named constructors and registries.
+Fancy tier (executable blueprint bodies and `@` statics); the plain form is `Ticket.issued = 0` after the blueprint.
 
 **Demonstration.**
 ```mamba
@@ -1690,6 +1704,7 @@ method after the blueprint is declared (the checker counts it as a member), and 
 extends a built-in. Blueprints have no `get x()` accessors, no `#private` fields and no
 `static x = 1` class fields: use `_private` properties by convention, a method, `@x = 1` in the
 body, or `Object.defineProperty` on `Blueprint.prototype` when a getter is truly needed.
+Fancy tier (`::` prototype patching); the plain form is a method inside the blueprint body.
 
 **Demonstration.**
 ```mamba
@@ -1813,6 +1828,8 @@ loop variable and sees its last value. `do (x) -> …` calls a function immediat
 argument, giving each iteration its own copy. Reach for `do` whenever a loop creates callbacks
 that run later (timers, event handlers, promises); `forEvery … in list` with `.forEach` or `.map`
 avoids the problem too.
+Fancy tier (`do` and IIFE idioms); the plain form is
+`[1, 2, 3].forEach (table) -> captured.push -> "table #{table}"`.
 
 **Demonstration.**
 ```mamba
@@ -1843,6 +1860,7 @@ value is called with the list of string pieces followed by the interpolated valu
 becomes `${…}` in the output. Heredocs work too (`sql"""…"""`). With a space, `tag "…"` is an
 ordinary call with one string. Backticks are embedded JavaScript, so
 `` tag`…` `` is MS1132. Use tags for escaping, translation and query builders.
+Fancy tier; the plain form is an ordinary call, `shout ['', ' bowls of ', ', please'], qty, dish`.
 
 **Demonstration.**
 ```mamba
@@ -1937,6 +1955,7 @@ that pauses at each `yield`. `yield from other` delegates to another iterable, `
 takes the value passed to `next`, and `forEvery x from iterable` walks any iterable (generators,
 strings, `Map`, `Set`). Quirk: a loop at the end of a generator still collects its values, so end
 the generator with a bare `return` when it should not have a final value.
+Fancy tier (`yield` as an expression); the plain form keeps the running total in a blueprint with an `add` method.
 
 **Demonstration.**
 ```mamba
@@ -2997,6 +3016,7 @@ tag functions (`div`, `li`, `$`) that call `Pragma.createElement`, so it drives 
 object with `createElement` and `isValidElement`. A `'#id.class'` selector sets the id and class
 name, and a function argument's body collects the children. Here the pragma is a few lines that
 print HTML.
+Fancy tier (Decision); the plain form is calling `Html.createElement 'div', {id: 'lunch'}, …` directly.
 
 **Demonstration.**
 ```mamba
