@@ -2532,3 +2532,263 @@ present menu.startsWith 'x'
 [ 'ramen', 'rice', 'risotto' ]
 []
 ```
+
+## Functional programming
+
+### 78. map, filter, reduce, or a comprehension
+
+**Explanation.** The array methods work as in JavaScript, and a comprehension often says the same
+thing in fewer symbols: `(o.price for o in orders when o.table is 4)` is a filter and a map. Use
+`reduce` for folding to one value, with the seed as the last argument and the callback in
+parentheses: `.reduce(((sum, p) -> sum + p), 0)`. Pick whichever reads as a sentence; mixing both
+in one chain is fine.
+
+**Demonstration.**
+```mamba
+orders = [
+  {dish: 'ramen', table: 4, price: 9}
+  {dish: 'udon', table: 2, price: 8}
+  {dish: 'mochi', table: 4, price: 3}
+]
+viaMethods = orders
+  .filter((order) -> order.table is 4)
+  .map((order) -> order.price)
+viaComprehension = (order.price for order in orders when order.table is 4)
+present viaMethods, viaComprehension
+
+bill = viaComprehension.reduce ((sum, price) -> sum + price), 0
+present "table 4 owes #{bill}"
+present orders.every((order) -> order.price > 2), orders.some((order) -> order.price > 8)
+```
+```text
+[ 9, 3 ] [ 9, 3 ]
+table 4 owes 12
+true true
+```
+
+### 79. Compose and pipe
+
+**Explanation.** `compose` applies functions right to left and `pipe` left to right; both are one
+line with a rest parameter and `reduce`. Small single-purpose functions (`trim`, `lower`,
+`slugify`) then combine into a pipeline without temporary variables. The standard library also has
+`_.compose`.
+
+**Demonstration.**
+```mamba
+compose = (fns...) -> (x) -> fns.reduceRight ((value, fn) -> fn value), x
+pipe = (fns...) -> (x) -> fns.reduce ((value, fn) -> fn value), x
+
+trim = (text) -> text.trim()
+lower = (text) -> text.toLowerCase()
+dashes = (text) -> text.replace /\s+/g, '-'
+slugify = pipe trim, lower, dashes
+present slugify '  Spicy Miso Ramen '
+
+addTax = (price) -> price * 1.5
+round = (price) -> Math.round price
+present compose(round, addTax)(9)
+present _.compose(round, addTax)(9)
+```
+```text
+spicy-miso-ramen
+14
+14
+```
+
+### 80. Currying and partial application
+
+**Explanation.** Chained arrows make curried functions directly: `(rate) -> (price) -> …` takes
+one argument at a time, and supplying the first gives a specialised function. A general `curry`
+helper collects arguments until it has `fn.length` of them, using rest and spread. Partial
+application is the same idea with `bind` or a closure: fix some arguments now, pass the rest later.
+
+**Demonstration.**
+```mamba
+discount = (rate) -> (price) -> price - price * rate
+happyHour = discount 0.5
+present [10, 8, 4].map happyHour
+
+curry = (fn) ->
+  collect = (args...) ->
+    if args.length >= fn.length then fn args... else (more...) -> collect args..., more...
+
+ticket = curry (table, dish, qty) -> "table #{table}: #{qty} x #{dish}"
+present ticket(4)('ramen')(2)
+present ticket(4, 'udon')(1)
+forTable2 = ticket.bind nothing, 2
+present forTable2 'mochi', 3
+```
+```text
+[ 5, 4, 2 ]
+table 4: 2 x ramen
+table 4: 1 x udon
+table 2: 3 x mochi
+```
+
+### 81. Memoization
+
+**Explanation.** A memoizing wrapper keeps a `Map` from arguments to results in a closure, so a
+repeated call returns the stored answer. `cache.get(key) ? compute()` is not enough when a result
+may be `nothing`, so test `cache.has key`. The standard library's `_.memoize` does the same for
+one-argument functions. Memoizing a recursive function only helps when the recursion calls the
+memoized name, as `fib` does here.
+
+**Demonstration.**
+```mamba
+memoize = (fn) ->
+  cache = make Map
+  (args...) ->
+    key = JSON.stringify args
+    cache.set key, fn(args...) unless cache.has key
+    cache.get key
+
+calls = 0
+fib = memoize (n) ->
+  calls += 1
+  if n < 2 then n else fib(n - 1) + fib(n - 2)
+present fib(40), "after #{calls} calls"
+
+square = _.memoize (n) ->
+  present "computing #{n}"
+  n * n
+present square(9), square(9)
+```
+```text
+102334155 after 41 calls
+computing 9
+81 81
+```
+
+### 82. Immutable updates with spread
+
+**Explanation.** Instead of changing an object, build a new one: `{order..., status: 'paid'}`
+copies the order and overrides one key, and `[list..., item]` appends without `push`. Nested data
+needs a spread at each level that changes. The originals stay intact, so earlier versions can be
+compared, undone or rendered side by side; `Object.freeze` turns an accidental write into a
+silent no-op (or an error in strict-mode code).
+
+**Demonstration.**
+```mamba
+order = Object.freeze
+  table: 4
+  items: ['ramen']
+  status: 'open'
+  tip: {rate: 0.1}
+
+paid = {order..., status: 'paid'}
+more = {order..., items: [order.items..., 'mochi']}
+generous = {order..., tip: {order.tip..., rate: 0.2}}
+order.status = 'hacked'
+
+present order.status, order.items, order.tip.rate
+present paid.status, more.items, generous.tip.rate
+present paid.items is order.items
+```
+```text
+open [ 'ramen' ] 0.1
+paid [ 'ramen', 'mochi' ] 0.2
+true
+```
+
+### 83. The standard library `_`
+
+**Explanation.** `_` is Underscore ported to MambaScript and shipped inside the compiler, so there
+is nothing to install: using `_` in a program inserts `var _ = require('mambascript/stdlib')`, and
+no global is created. It covers collections (`pluck`, `groupBy`, `sortBy`, `max`), arrays (`uniq`,
+`flatten`, `zip`), functions (`memoize`, `once`, `compose`) and objects (`cloneDeep`, `isEqual`).
+Chain with `_(list).chain()…value()`; there is no `_.chain`.
+
+**Demonstration.**
+```mamba
+orders = [
+  {dish: 'ramen', table: 4, price: 9}
+  {dish: 'udon', table: 2, price: 8}
+  {dish: 'mochi', table: 4, price: 3}
+]
+present _.pluck orders, 'dish'
+present _.keys _.groupBy orders, (order) -> order.table
+present _.sortBy(orders, (order) -> order.price).map (order) -> order.dish
+present _.uniq([4, 2, 4]), _.flatten([[1, [2]], 3]), _.zip(['a', 'b'], [1, 2])
+present _(orders).chain().pluck('price').max().value()
+present _.isEqual {a: [1, 2]}, {a: [1, 2]}
+setup = _.once -> present 'kitchen opened'
+setup()
+setup()
+```
+```text
+[ 'ramen', 'udon', 'mochi' ]
+[ '2', '4' ]
+[ 'mochi', 'udon', 'ramen' ]
+[ 4, 2 ] [ 1, 2, 3 ] [ [ 'a', 1 ], [ 'b', 2 ] ]
+9
+true
+kitchen opened
+```
+
+### 84. Lazy pipelines with generators
+
+**Explanation.** Generator helpers (`mapLazy`, `filterLazy`, `take`) pass values along one at a
+time, so a pipeline over an endless source does only the work its consumer asks for. Each helper is a
+`forEvery … from` loop that yields, and a `return` so the generator does not collect its loop.
+Quirk: a `return` inside a loop that ends a generator fails to compile in 2.0, so leave such a loop
+with `bail` and put the `return` after it. Use this when the source is large, infinite, or expensive per item.
+
+**Demonstration.**
+```mamba
+naturals = ->
+  n = 1
+  loop
+    yield n++
+
+mapLazy = (source, fn) -> yield fn value for value from source; return
+filterLazy = (source, test) -> yield value for value from source when test value; return
+take = (source, count) ->
+  forEvery value from source
+    yield value
+    count -= 1
+    bail if count is 0
+  return
+
+checked = 0
+squares = mapLazy naturals(), (n) -> checked += 1; n * n
+evenSquares = filterLazy squares, (n) -> n % 2 is 0
+present [take(evenSquares, 4)...]
+present "checked only #{checked} numbers"
+```
+```text
+[ 4, 16, 36, 64 ]
+checked only 8 numbers
+```
+
+### 85. MambaView: HTML templates as functions
+
+**Explanation.** MambaView renders HTML from a MambaScript function in which every tag is a
+function: `div '#menu.card', -> li dish for dish in @dishes`. The data object is `@` inside the
+template, a leading `'#id.class'` string sets the id and classes, an attribute object comes next,
+and the content is a string, number or a function body. `MambaView.render template, data` returns
+the HTML string, and `MambaView.compile` returns a reusable function.
+
+**Demonstration.**
+```mamba
+{MambaView} = require 'mambascript'
+
+menuPage = ->
+  div '#menu.card', ->
+    h1 @title
+    ul ->
+      forEvery dish in @dishes
+        li {class: (if dish.vegan then 'vegan' else nothing)}, "#{dish.name} $#{dish.price}"
+    p 'sold out today' if @dishes.length is 0
+
+data =
+  title: 'Lunch'
+  dishes: [{name: 'ramen', price: 9, vegan: no}, {name: 'tofu', price: 7, vegan: yes}]
+present MambaView.render menuPage, data
+
+render = MambaView.compile menuPage
+present render title: 'Dinner', dishes: []
+```
+```text
+<div id="menu" class="card"><h1>Lunch</h1><ul><li>ramen $9</li><li class="vegan">tofu $7</li></ul></div>
+<div id="menu" class="card"><h1>Dinner</h1><ul></ul><p>sold out today</p></div>
+```
