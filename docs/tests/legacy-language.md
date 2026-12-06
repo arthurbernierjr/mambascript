@@ -226,8 +226,10 @@ This file is listed in `tdd/parser/parity-exceptions.txt` because of the `super(
 
 - "basic classes, again, but in the manual prototype style" (no comment, pre-existing in 0.x):
   chained `ThirdChild extends SecondChild extends FirstChild extends Base` as one statement and
-  `super` inside functions assigned to `Base::func` after the fact. The chained `extends` operator is
-  CoffeeScript-only; keep skipped.
+  `super` inside functions assigned to `Base::func` after the fact. Re-tried while writing classic.md:
+  the body passes today under both parsers (both `ok` assertions are true; `extends` used as an
+  operator is right-associative and `super` in a `::func` assignment finds the parent). Un-skip it here
+  and in `tdd/classes/test.spec.mamba`.
 - "classes with static-level implicit objects" (pre-existing): expects `@static = one: 1` followed by
   a dedented `two: 2` to leave `two` on the prototype, but `@static = one: 1,` (trailing comma) to pull
   `two` into the static. Today both forms put `two` inside the static object (`A['static'] = {one: 1,
@@ -849,9 +851,10 @@ No skips, no changes. The 2.0 change that `regardless` no longer returns its las
 | try-catch-finally | 7 | 0 | – |
 | **total** | **315** | **21** | |
 
-Of the 21 skips, three could be un-skipped today after a hand check (`destructuring splats`,
-`jashkenas/coffee-script#1513`, and `#1722` for its first two assertions); five hide compiler crashes
+Of the 21 skips, four could be un-skipped today after a hand check (`destructuring splats`,
+`jashkenas/coffee-script#1513`, `#1722` for its first two assertions, and "basic classes, again, but in
+the manual prototype style"); five hide compiler crashes
 or miscompiles that their "Currently syntax error" comments no longer describe (`class extends this`,
 `super` with reserved names, `super nums...`, the `return` inside a collected loop, the `if` in a
 slice bound); three are live bugs (`#1274` twice, `#1871`); two wait for the leading-dot chaining fix
-(`todos.md` item 1); the remaining nine are CoffeeScript-only layouts that 2.0 does not want.
+(`todos.md` item 1); the remaining eight are CoffeeScript-only layouts that 2.0 does not want.
