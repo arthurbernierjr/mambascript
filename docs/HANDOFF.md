@@ -8,7 +8,10 @@ map to docs. The compiler coverage gate passes too. No compiler implementation c
 
 The compiler README and reference now document the verified ESM preload command as
 `node --import mambascript/esm.js app.mamba` (the extensionless form fails in Node).
-Next: reconcile the course map, write Unit 3's 19 sessions, then the remaining units in PRD order.
+Follow-up: the course map now teaches MambaScript 2.0 throughout, with 79 sessions across 27
+suggested weeks. Goat Cafe has been restyled to match KingChrissy's near-black and champagne-gold
+design; all 45 cafe tests and strict dual-parser checks pass.
+Next: write Unit 3's 19 sessions, then the remaining units in PRD order.
 The older handoff below records the starting state; its missing ecosystem pages and design work
 are now completed. Nothing has been pushed, published or deployed.
 
