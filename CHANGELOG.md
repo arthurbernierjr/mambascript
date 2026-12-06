@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.1 — 2026-12-06
+
+- Refresh the README with MambaScript 2.0 branding, a runnable native-language
+  introduction, current starter instructions and public documentation links.
+- Remove stale sibling-directory links, test counts and already-shipped roadmap items.
+- Describe the indentation-based syntax directly and correctly identify `present`
+  as an existing MambaScript builtin, not a new 2.0 keyword.
+- Include the approved README logo in the npm package and point package metadata
+  to the public documentation site and HTTPS source repository.
+
 ## 2.0.0 — 2026-12-06
 
 MambaScript 2.0 is the "final form" release: the language reads like a sentence,
@@ -136,8 +146,8 @@ course corpus compile and run against it.
   `MAMBA_PARSER=peg` select the previous parser, kept for one release as a
   fallback and as the oracle for `scripts/parity.js`; `mambascript --tokens`
   prints the token stream.
-- **Built-in globals** `present`, `complain` and `_` are declared with a real
-  `var` when a program uses them. **Standard library**: `_` (Underscore ported
+- **Builtin bindings**: the existing `present` output helper now uses a real
+  `var` declaration; `complain` and `_` also receive declarations when used. **Standard library**: `_` (Underscore ported
   to MambaScript) is auto-available as `var _ = require('mambascript/stdlib')`,
   also `MambaScript.stdlib`; added `_.cloneDeep` and `_.once`.
 - **Automatic `require` hook** (`require 'mambascript'` or `node -r
