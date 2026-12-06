@@ -644,10 +644,12 @@ JavaScript; MambaScript spells it differently" (the Fix line shows `grab`);
 `export x` is MS1124 "export is JavaScript; MambaScript spells it
 differently" (fix: `share {x}`); `function hi() {}`, `var x = 1`,
 `let x = 1`, `const x = 1` are each MS1124 "… is JavaScript; MambaScript
-spells it differently". `await` and `async` are **not** keywords and are not
-rejected: `x = await p` compiles to a call, `x = await(p)`, which throws
-`ReferenceError: await is not defined` when it runs, and `f = async -> 1`
-compiles to `async(function () { return 1; })`. Write `waitForIt`.
+spells it differently". `await` and `async` are not keywords, but written the
+JavaScript way they are MS1124 with a hint: `x = await p` reports "await is
+JavaScript; MambaScript spells it waitForIt" and `f = async -> 1` reports
+"async is JavaScript; MambaScript needs no async keyword". Used alone as
+names (`x = await`, `async = 1`) they stay ordinary identifiers. Write
+`waitForIt`.
 
 ```mamba
 grab fs from 'fs'
@@ -836,9 +838,8 @@ B.prototype.n = function () {
 real divergence from both CoffeeScript 2 and JavaScript, and the one to
 remember when porting: `super()` means "the parent's version with everything
 I was given"; to pass a subset, name the arguments (`super a, b`). A splat in
-a `super` call (`super args...`, `super arguments...`) is not supported and,
-as of 2.0.0, crashes the compiler with an internal "this.instanceof is not
-a function" instead of a diagnostic (found while writing this page). Native
+a `super` call works as in CoffeeScript (`super args...` and `super 'x', args...`
+compile to `.apply(this, …)` in constructors, methods and statics). Native
 `class` output is on the roadmap.
 
 ### 2.12 `new.target`, getters and setters, `#private`, class fields, decorators

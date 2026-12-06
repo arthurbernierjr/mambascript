@@ -1,0 +1,10 @@
+js-await.mamba:1:5  SyntaxError  await is JavaScript; MambaScript spells it waitForIt
+
+> 1 | x = await fetch url
+    |     ^^^^^
+
+  MambaScript waits on a promise with waitForIt, and the function that contains it becomes async by itself. Written as await, this line would compile to a call of a function named await.
+
+  Fix: write waitForIt in place of await: result = waitForIt fetchUser id.
+
+  See https://mambascript.org/docs/reference/errors#ms1124

@@ -61,6 +61,10 @@ describe.each(parsers) 'blueprints (%s)', (parser) ->
   it 'make(X).method() constructs X and then calls the method (the PEG fallback rejects the form)', ->
     expect(first "blueprint Clock\n  year: -> 2026\npresent make(Clock).year()", parser).toBe 2026 if parser is 'fast'
 
+  it 'super with spread arguments in a constructor, a method and a static', ->
+    src = "blueprint A\n  constructor: (xs...) -> @n = xs.length\n  m: (xs...) -> xs.join '-'\n  @s: (xs...) -> xs.length\nblueprint B inheritsFrom A\n  constructor: (args...) -> super args...\n  m: (args...) -> super 'x', args...\n  @s: (args...) -> super args...\nb = make B 1, 2, 3\npresent [b.n, b.m(1, 2), B.s(1, 2), b.m()]"
+    expect(first src, parser).toEqual [3, 'x-1-2', 2, 'x']
+
   it 'an external constructor function', ->
     src = "ctor = (@x) ->\nblueprint P\n  constructor: ctor\npresent (make P 4).x"
     expect(first src, parser).toBe 4
