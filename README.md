@@ -4,8 +4,8 @@
 
 **Typed, sentence-like JavaScript. Zero dependencies.**
 
-MambaScript is a compile-to-JavaScript language with CoffeeScript's indentation
-and a vocabulary chosen so that code reads out loud: `blueprint`, `forEvery`,
+MambaScript is a compile-to-JavaScript language with indentation-based syntax
+and a vocabulary designed to read like plain language: `blueprint`, `forEvery`,
 `also`, `thanos`, `waitForIt`, `attempt … onFail … regardless`. Optional type
 annotations are checked at compile time and *warn* rather than nag. The compiler,
 its JavaScript printer, source maps, a standard library (`_`), an HTML template
@@ -13,26 +13,22 @@ engine (MambaView) and a React element builder (Decision) all ship in one
 package with no runtime dependencies.
 
 ```mamba
-grab {readFile} from 'fs/promises'
+foods :: String[] = ['lettuce', 'steak', 'burger', 'steak']
 
-blueprint Greeter
-  name :: String
-  constructor: (name :: String) ->
-    @name = name
+printFood = (food :: String) -> present food
+printFood food forEvery food in _.uniq foods when food isnt 'lettuce'
 
-  greet: ->
-    template = waitForIt readFile 'hello.txt', 'utf8'
-    attempt
-      template.replace '{name}', @name
-    onFail err
-      complain err.message
-      "Hello, #{@name}"
+welcome = (name :: String) :: String ->
+  panic 'A name is required' unless name.length
+  if name is 'Mamba' then 'Welcome home' otherwise "Welcome, #{name}"
 
-g = make Greeter 'Art'
-present waitForIt g.greet()
-
-share {Greeter}
+present welcome 'Mamba'
 ```
+
+[Documentation](https://mambascript.org/docs/) ·
+[Learn](https://mambascript.org/learn/) ·
+[Book](https://mambascript.org/book/) ·
+[Examples](https://mambascript.org/examples/)
 
 ## Install
 
@@ -47,91 +43,64 @@ mamba                          # REPL
 Inside a project, `npm install mambascript` and either compile ahead of time or
 register the `require` hook (see [Using with Node and Jest](#using-with-node-and-jest)).
 
-## Start here (from this repository)
+## Start an application
 
-Everything below is tested on Node 18 to 24 with nothing installed but jest.
+Use **Node.js 22.11 or newer** for the application starters. The compiler itself
+supports Node.js 18 or newer.
 
-```
-git clone https://github.com/arthurbernierjr/mambascript && cd mambascript
-npm install                 # jest, the only dev dependency
-npm install -g .            # links THIS checkout as the global `mamba` / `mambascript`
-mamba examples/keywords.mamba
-npm test                    # 187 specs, written in MambaScript
+```bash
+npx create-mamba-app@latest --template static --yes my-site
+npx create-mamba-app@latest --template fullstack --yes my-app
 ```
 
-`npm install -g .` creates a symlink, so after `npm run build` the global
-commands use the new compiler immediately; nothing to reinstall.
+Choose one, enter its directory, and run `npm run dev`. The static starter has
+one MambaView page and a browser counter. The full-stack starter has a React +
+Decision screen, a counter, and an Express greeting endpoint. Both include
+MambaScript branding, plain CSS, tests and strict compilation checks. Add your
+own application features as you build.
 
-**Playground.** A sibling project with an Express server, a MambaView page, a
-Decision + React page and a 0.5.x legacy page lives in
-[`../mamba-playground`](../mamba-playground) (`npm install && npm start`,
-then open <http://localhost:3030>). Its README lists every script.
+The separate `api` template includes resource routes and authentication.
+See [create-mamba-app](https://www.npmjs.com/package/create-mamba-app) for options.
+`mamba init my-app` creates a smaller command-line project with a first test.
 
-**Examples.** Each file in `examples/` runs with `mamba <file>`:
+## Editor support
 
-| File | Shows |
-|---|---|
-| `keywords.mamba` | every 2.0 sentence keyword, one per line, commented |
-| `async.mamba` | `waitForIt`, `waitForAll`, implicit async |
-| `errors.mamba` | type warnings with code frames (program still runs); try `--strict` |
-| `stdlib.mamba` | the `_` standard library |
-| `modules/main.mamba` | `grab … from` and `share` across two files |
-| `classes.mamba`, `struct.mamba`, `generics.mamba`, `nullable.mamba` | blueprints, structs and the type system |
-| `mambaview.mamba`, `ks.mamba` | MambaView HTML server on <http://localhost:3389> (Ctrl-C to stop) |
-| `decision.mamba` | Decision element builder with a fake React pragma |
-| `pipeline.mamba` | using the compiler as a library: source → AST → JS |
-| `basics.mamba`, `function.mamba`, `existential.mamba`, `ira.mamba`, `dominique.mamba`, `sandbox.mamba` | classic syntax, unchanged since 0.5 |
-| `require-extension/foo.mamba` | the `require` hook loading `.mamba` files |
-
-**Editors.** Atom: the `language-mambascript` package highlights `.mamba`
-files (version 0.2.0 knows the 2.0 words). VS Code: the extension in
-[`../mambascript-vscode-extension`](../mambascript-vscode-extension)
-(`code --install-extension *.vsix`). Both include snippets for `blueprint`,
-`attempt`, `grab`, `share`, `waitForIt` and `consider`.
+The [MambaScript VS Code extension](https://github.com/mambascript/language-mambascript)
+provides syntax highlighting, indentation and native-language snippets. Its
+extension identifier is `ArthurBernierJr.language-mambascript`. For a packaged
+VSIX, use VS Code's **Extensions: Install from VSIX** command.
 
 ## 60-second tour
 
-The program above compiles to this JavaScript (header comment stripped):
+Save the program above as `hello.mamba` and run `mamba hello.mamba`. It prints:
 
-```js
-var g, Greeter, readFile;
-var present = console.log, complain = console.warn;
-readFile = require('fs/promises').readFile;
-Greeter = function () {
-  function Greeter(name) {
-    this.name = name;
-  }
-  Greeter.prototype.greet = async function () {
-    var err, template;
-    template = await readFile('hello.txt', 'utf8');
-    try {
-      return template.replace('{name}', this.name);
-    } catch (e$) {
-      err = e$;
-      complain(err.message);
-      return 'Hello, ' + this.name;
-    }
-  };
-  return Greeter;
-}();
-g = new Greeter('Art');
-present(await g.greet());
-module.exports.Greeter = Greeter;
+```text
+steak
+burger
+Welcome home
 ```
 
-What happened:
+- `String[]` and typed function signatures document and check your data.
+- `_` is the bundled standard library; `_.uniq` removes duplicate foods.
+- A named function and `forEvery … when` express a filtered action in one line.
+- `unless` reads a negative guard naturally; `panic` raises an error.
+- `if … then … otherwise …` returns a value. Functions return their final expression.
+- `present` prints output. `isnt` is the preferred inequality word; `aint` is its alias.
 
-- `grab {readFile} from 'fs/promises'` is a `require`.
-- `blueprint` is a class; `make Greeter 'Art'` is `new Greeter('Art')`.
-- `greet` uses `waitForIt`, so it became an `async function` by itself.
-- `attempt` / `onFail` is `try` / `catch`; `complain` is `console.warn`,
-  `present` is `console.log`, both declared for you.
-- `share {Greeter}` exports it.
-- `name :: String` is a type annotation. Hand `make Greeter 42` to the compiler
-  and it tells you, with a code frame, that `Int` is not a `String`.
+## Explore the source
 
-Because the file awaits at the top level too, the whole program is wrapped in an
-async function and run immediately.
+```bash
+git clone https://github.com/arthurbernierjr/mambascript
+cd mambascript
+npm install
+node bin/mamba examples/keywords.mamba
+npm test -- --runInBand
+```
+
+The repository's `examples/` directory covers keywords, async functions,
+standard-library helpers, blueprints, types, modules, MambaView and Decision.
+Run an example with `node bin/mamba examples/<name>.mamba`. See the public
+[playground guide](https://mambascript.org/examples/playground/) for interactive experimentation.
 
 ## Why MambaScript
 
@@ -194,6 +163,7 @@ compiled output for each is in [docs/reference.md](docs/reference.md).
 
 | MambaScript | JavaScript | Example |
 |---|---|---|
+| `present` | `console.log` | `present 'hi'` |
 | `blueprint` | `class` | `blueprint Human` |
 | `inheritsFrom` | `extends` | `blueprint Hero inheritsFrom Human` |
 | `implements` | structural type check | `blueprint Box implements Size` |
@@ -225,6 +195,8 @@ compiled output for each is in [docs/reference.md](docs/reference.md).
 | `a?.b` | soak | `user?.profile?.name` |
 | `a ?= b` | assign if null | `options ?= {}` |
 
+`present` has been part of MambaScript since before 2.0.
+
 ### New in 2.0
 
 | MambaScript | JavaScript | Example |
@@ -232,8 +204,7 @@ compiled output for each is in [docs/reference.md](docs/reference.md).
 | `waitForIt` | `await` (function becomes `async`) | `res = waitForIt fetch url` |
 | `waitForAll` | `await Promise.all` | `waitForAll [a(), b()]` |
 | `panic` | `throw new Error` / rethrow | `panic 'boom'`, `panic err` |
-| `attempt` / `onFail` / `regardless` | `try` / `catch` / `finally` | see tour |
-| `present` | `console.log` | `present 'hi'` |
+| `attempt` / `onFail` / `regardless` | `try` / `catch` / `finally` | see Errors below |
 | `complain` | `console.warn` | `complain 'careful'` |
 | `otherwise` | `else`, `default:` | `if a then b otherwise c` |
 | `consider` | `switch` | `consider n` |
@@ -251,8 +222,9 @@ compiled output for each is in [docs/reference.md](docs/reference.md).
 | `share {a, b}` | `module.exports.a = a; …` | `share {add, sub}` |
 | `make` | `new` | `make Human 'Art', 33` |
 
-All the 2.0 words are reserved: you cannot name a variable `share` or `make`.
-`from` is only a keyword after `grab`.
+Language keywords such as `share` and `make` are reserved. `present` and
+`complain` are builtin values; avoid shadowing them. `from` is contextual in
+module declarations, iterator loops and `yield from`.
 
 ## Types
 
@@ -283,12 +255,16 @@ When something does not line up:
 
 ```
 $ mamba -c app.mamba
-app.mamba:1:1 TypeError required:
-Int
-assignee:
-String
-1 : age :: Int = 'thirty'
-^ : ^
+app.mamba:1:1  TypeError  age is declared as Int, but this value is String
+
+> 1 | age :: Int = 'thirty'
+    | ^^^^^^^^^^^^^^^^^^^^^
+
+  age :: Int means every value assigned to age must be Int. The value on this line is String.
+
+  Fix: make the value Int, or change the annotation to age :: String if String is what you meant.
+
+  See https://mambascript.org/docs/reference/errors#ms2001
 ```
 
 | Mode | How | What happens |
@@ -405,8 +381,7 @@ page = MambaView.render layout, {name: 'mamba'}
 ## Decision
 
 Decision builds elements for React, Preact or any `createElement` pragma, with
-the same tag-function style as MambaView. This is the pattern used on
-mambascript.org:
+the same tag-function style as MambaView. Use it to build a React interface:
 
 ```mamba
 grab Decision from 'mambascript/decision'
@@ -481,7 +456,7 @@ From a JavaScript entry point that never mentions the package, use Node's
 preload flag instead: `node -r mambascript index.js`. The old
 `require('mambascript').register()` still works and is now a no-op.
 
-Jest needs one line in `package.json`:
+Add this Jest configuration inside `package.json`:
 
 ```json
 "jest": {
@@ -495,13 +470,9 @@ Jest needs one line in `package.json`:
 MambaScript (`describe`, `it`, `expect`); end each `it` body with an explicit
 `return` so the implicit return value is not handed to jest.
 
-**Reference project.** [`../mamba-cookout`](../mamba-cookout) is a complete
-Express 5 API (JWT auth, bcrypt passwords, an in-memory Mongoose-shaped store,
-MambaView pages) written in 2.0 with a supertest suite that boots it and hits
-every route, under both parsers and with the type checker in error mode. It is
-a rewrite of a production MambaScript 0.5 app and shows the shape of a real
-project: `grab`/`share` modules, `blueprint`s, `waitForIt` handlers, typed
-config, `mambascript/jest`.
+**Example applications.** Explore the [public examples](https://mambascript.org/examples/)
+for MambaView sites, Express APIs and Decision interfaces. Application starters
+are intentionally smaller; they provide the structure for your own project.
 
 Source maps: `mambascript --js --source-map-file`, and the hook maps runtime
 stack traces back to `.mamba` lines.
@@ -556,11 +527,13 @@ Tests and examples can use it right away.
 - Unchanged: `require('mambascript').register()`, `grab {MambaView} from 'mambascript'`,
   `grab Decision from 'mambascript/decision'`, `Decision(React).$`.
 
-## Roadmap
+## Current capabilities and limits
 
-Native ESM `import`/`export` behind `grab`/`share`, object rest/spread and
-destructuring defaults, `??`, `let`/`const` output, `--watch`, a single
-unified CLI, and porting `vendor/` to MambaScript.
+Version 2.0 already supports native ES module output through `grab`/`share`,
+object rest and spread, destructuring defaults, generators and tagged templates.
+See the [changelog](CHANGELOG.md) and [language reference](docs/reference.md)
+for their syntax and limits. The type checker is gradual; it does not provide
+TypeScript's complete type system. Use `--strict` to reject detected type errors.
 
 ## Credits
 
