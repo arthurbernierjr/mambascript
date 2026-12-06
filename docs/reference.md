@@ -998,7 +998,7 @@ top level (MS3002) and `grab` destructures one level deep (MS3001). `import`
 and `export` themselves are JavaScript words: the error says how to spell
 them (MS1124).
 
-Running: `node --import mambascript/esm app.mamba` compiles `.mamba` files on
+Running: `node --import mambascript/esm.js app.mamba` compiles `.mamba` files on
 import (Node 22 or later for CommonJS files loaded through the hook), and
 `mamba app.mamba` picks ES-module mode from `package.json`. With jest, the
 `mambascript/jest` transform emits ES modules when jest runs in ESM mode
