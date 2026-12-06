@@ -2412,10 +2412,15 @@ class Parser
     if @at(T.QUESTION) and not @spaceBefore(@i)
       @next()
       obj.nullable = yes
-    if @at(T.LBRACKET) and @kindAt(@i + 1) is T.RBRACKET
+    depth = 0
+    while @at(T.LBRACKET) and @kindAt(@i + 1) is T.RBRACKET
       @next()
       @next()
+      depth++
+    if depth > 0
+      # `T[]` is an array; `T[][]` an array of arrays (arrayDepth counts the brackets)
       obj.isArray = yes
+      obj.arrayDepth = depth if depth > 1
     if @at(T.QUESTION) and not @spaceBefore(@i)
       @next()
       obj.wholeNullable = yes

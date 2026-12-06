@@ -1013,7 +1013,7 @@ Annotations are optional. Whatever you leave out is `Any`.
 | `(a :: T, b :: U) -> …` | parameter types |
 | `(a) :: T -> …` | return type |
 | `T?` | nullable |
-| `T[]`, `T?[]`, `T[]?` | arrays |
+| `T[]`, `T[][]`, `T?[]`, `T[]?` | arrays, arrays of arrays, nullable elements, a nullable array |
 | `(A, B) -> R`, `A * B -> R` | function types |
 | `A -> B -> C` | curried function type |
 | `()` | `Void` |
