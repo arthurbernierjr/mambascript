@@ -52,18 +52,22 @@ Int, but this value is String`, a frame, a fix).
 
 ## Speed
 
-Corpus: 110 programs, 629 KB of MambaScript; the JavaScript it compiles to (766 KB) is TypeScript's input. Best of 5 rounds after a warm-up; node v24.13.0, typescript 5.9.3, MambaScript 2.0.0, 2026-12-05.
+Corpus: 126 programs, 728 KB of MambaScript; the JavaScript it compiles to (887 KB) is TypeScript's input. Best of 5 rounds after a warm-up; node v24.13.0, typescript 5.9.3, MambaScript 2.0.0, 2026-12-06.
 
 | | MambaScript | TypeScript | how |
 |---|---|---|---|
-| cold start, one small file (CLI) | 67 ms | 47 ms | node itself: 19 ms |
-| parse only | 19551 KB/s | 17832 KB/s | MambaScript.parse vs ts.createSourceFile |
-| transpile, no type check | 612 KB/s | 3053 KB/s | full compile (typeCheck off) vs ts.transpileModule |
-| compile with type checking | 528 KB/s (1191 ms) | 1278 KB/s (599 ms + 0 ms lib.d.ts) | typeCheck warn vs createProgram + getPreEmitDiagnostics + emit, skipLibCheck |
-| resident memory after the checked run | 653 MB | 730 MB | same process, TypeScript measured after MambaScript |
+| cold start, one small file (CLI) | 69 ms | 50 ms | node itself: 17 ms |
+| parse only | 18098 KB/s | 16253 KB/s | MambaScript.parse vs ts.createSourceFile |
+| transpile, no type check | 539 KB/s | 2692 KB/s | full compile (typeCheck off) vs ts.transpileModule |
+| compile with type checking | 467 KB/s (1560 ms) | 1110 KB/s (799 ms + 0 ms lib.d.ts) | typeCheck warn vs createProgram + getPreEmitDiagnostics + emit, skipLibCheck |
+| typed program, checked compile (same annotated program in both languages) | 3.87 ms | 114.80 ms (+ lib.d.ts once) | scripts/bench/typed.mamba vs typed.ts, 20 compiles per round |
+| resident memory after the checked run | 629 MB | 687 MB | same process, TypeScript measured after MambaScript |
 
-TypeScript is the faster compiler: five times on transpile-only, about 2.4x
-with type checking on. The parsers are equally fast. For one small file both
+TypeScript is the faster compiler over a corpus: five times on transpile-only,
+about 2.4x with type checking on. The parsers are equally fast. For one small
+annotated program (the typed row, the same order service in both languages)
+MambaScript's checked compile is about thirty times faster, because TypeScript
+pays a fixed cost per program to create the checker. For one small file both
 CLIs start in well under 100 ms. In practice a full build of a real
 MambaScript application (the 15 files of the Cookout API) takes a fraction of a
 second, so compile time is not where either language is chosen.
