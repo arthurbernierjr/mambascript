@@ -1435,3 +1435,280 @@ present counts
 { '2': [ 'udon' ], '4': [ 'ramen', 'mochi' ] }
 { ramen: 0, udon: 0 }
 ```
+
+## Blueprints
+
+### 45. `blueprint` with `@` parameters
+
+**Explanation.** `blueprint Name` declares a class (`class` is a synonym). Inside it, `@x` means
+`this.x`, and a constructor parameter written `@name` assigns itself to `this.name`, so most
+constructors have an empty body. Methods are `name: (args) -> body` lines, and their last
+expression is returned. A blueprint compiles to an ES5 constructor function with prototype methods,
+which is why some ES2015 class features are missing (features 52 and 53).
+
+**Demonstration.**
+```mamba
+blueprint Player
+  constructor: (@name, @level = 1) ->
+    @inventory = []
+
+  pickUp: (item) ->
+    @inventory.push item
+    this
+
+  describe: -> "#{@name} (level #{@level}) carries #{@inventory.join(', ') or 'nothing'}"
+
+mia = make Player 'Mia', 5
+mia.pickUp('sword').pickUp('potion')
+present mia.describe()
+present (make Player 'Ben').describe()
+```
+```text
+Mia (level 5) carries sword, potion
+Ben (level 1) carries nothing
+```
+
+### 46. `inheritsFrom` and `super`
+
+**Explanation.** `blueprint Hero inheritsFrom Player` extends another blueprint. In the
+constructor, `super args` calls the parent constructor; in a method, `super()` calls the parent's
+method of the same name (a bare `super` passes the current arguments along). A child that does not
+define a constructor gets the parent's. Inherited methods can be overridden and extended, and
+`@` always refers to the instance.
+
+**Demonstration.**
+```mamba
+blueprint Player
+  constructor: (@name) ->
+  greet: -> "I am #{@name}"
+  power: -> 10
+
+blueprint Mage inheritsFrom Player
+  constructor: (name, @element) ->
+    super name
+  greet: -> "#{super()}, master of #{@element}"
+  power: -> super * 3
+
+blueprint Squire inheritsFrom Player
+
+present (make Mage 'Cy', 'fire').greet()
+present (make Mage 'Cy', 'fire').power()
+present (make Squire 'Dee').greet()
+```
+```text
+I am Cy, master of fire
+30
+I am Dee
+```
+
+### 47. Static members: `@name:` and `@count = 0`
+
+**Explanation.** Inside a blueprint body, a member written with `@` belongs to the blueprint
+itself, not to instances: `@create: ->` is a static method and `@count = 0` a static property.
+Inside a static method `@` is the blueprint, so `make this args` builds an instance of whichever
+blueprint the method was called on, which subclasses inherit. Quirk: `inheritsFrom` copies the
+parent's static properties onto the child when it is declared, so each keeps its own count from
+then on. Use static methods for named constructors and registries.
+
+**Demonstration.**
+```mamba
+blueprint Ticket
+  @issued = 0
+  @forTable: (table) ->
+    @issued += 1
+    make this "T#{@issued}", table
+  constructor: (@id, @table) ->
+
+blueprint RushTicket inheritsFrom Ticket
+
+first = Ticket.forTable 4
+second = RushTicket.forTable 2
+present first.id, first.table
+present second.id, second areYouA RushTicket
+present Ticket.issued, RushTicket.issued
+```
+```text
+T1 4
+T1 true
+1 1
+```
+
+### 48. Bound methods with `=>`
+
+**Explanation.** A method written with `=>` instead of `->` is bound to its instance when the
+instance is made, so it keeps `@` when passed around as a callback (an event handler, a
+`setTimeout`, `list.map`). A plain `->` method detached from its object loses `this` (the compiled code is not in
+strict mode, so `this` becomes the global object and `@clicks += 1` quietly gives `NaN`). Bind only the
+methods you actually hand out, since every instance gets its own copy of each bound method.
+
+**Demonstration.**
+```mamba
+blueprint Counter
+  constructor: (@label) -> @clicks = 0
+  bound: => @clicks += 1
+  plain: -> @clicks += 1
+
+counter = make Counter 'orders'
+handlers = [counter.bound, counter.bound]
+handler() for handler in handlers
+present counter.clicks
+
+loose = counter.plain
+present 'a detached plain method sees no instance:', loose(), counter.clicks
+```
+```text
+2
+a detached plain method sees no instance: NaN 2
+```
+
+### 49. `make` and `areYouA`
+
+**Explanation.** `make Blueprint args` is `new Blueprint(args)`, with the same implicit-call rules
+as any call, and `value areYouA Blueprint` is `instanceof`. Write `(make Store).snapshot()` to call
+a method on a fresh instance. Quirk: `make Store.load()` constructs `Store.load`, and the fast
+parser reads `make(Store).snapshot()` as CoffeeScript's `new(Store).snapshot()`, but the fallback
+parser rejects that spelling, so prefer the parenthesised `(make Store)`. `new` still works.
+
+**Demonstration.**
+```mamba
+blueprint Menu
+  constructor: (@dishes = ['ramen']) ->
+  count: -> @dishes.length
+
+blueprint KidsMenu inheritsFrom Menu
+
+present (make Menu).count()
+present (make Menu ['udon', 'soba']).count()
+kids = make KidsMenu
+present kids areYouA KidsMenu, kids areYouA Menu, kids areYouA Array
+present not (kids areYouA Array)
+present (new Menu).count()
+```
+```text
+1
+2
+true true false
+true
+1
+```
+
+### 50. Custom errors: `inheritsFrom Error`
+
+**Explanation.** A blueprint can extend `Error`, and `panic make OrderError …` throws an instance
+that `onFail` can test with `areYouA`. Quirk: because a blueprint compiles to an ES5 constructor,
+`super message` calls `Error` without letting it fill in `this`, so the message is empty: assign
+`@message` (and `@name`) yourself. The checker treats a blueprint extending something it cannot see,
+such as `Error`, as open, so extra members are never flagged.
+
+**Demonstration.**
+```mamba
+blueprint OrderError inheritsFrom Error
+  constructor: (message, @table) ->
+    super message
+    @message = message
+    @name = 'OrderError'
+
+serve = (table) ->
+  panic make OrderError 'the soup is cold', table if table is 4
+  "served table #{table}"
+
+forEvery table in [2, 4]
+  attempt
+    present serve table
+  onFail problem
+    present problem areYouA OrderError, problem areYouA Error
+    present "#{problem.name}: #{problem.message} (table #{problem.table})"
+```
+```text
+served table 2
+true true
+OrderError: the soup is cold (table 4)
+```
+
+### 51. Typed `@` parameters and `implements`
+
+**Explanation.** Constructor parameters that assign themselves can carry types and defaults at the
+same time: `constructor: (@name :: String, @level :: Int = 1) ->`. Typed constructor parameters
+give `make` its argument types, an instance carries the constructor's `@` members for the checker
+(so `{name, level} = player` type-checks), and `implements` ties the blueprint to a struct. As
+with all annotations, nothing of this reaches the JavaScript.
+
+**Demonstration.**
+```mamba
+struct Member
+  name :: String
+  level :: Int
+
+blueprint Recruit implements Member
+  constructor: (@name :: String, @level :: Int = 1) ->
+  promote: :: Int -> @level += 1
+
+roster :: Member[] = [(make Recruit 'Ana'), (make Recruit 'Ben', 4)]
+roster[0].promote()
+forEvery member in roster
+  {name, level} = member
+  present "#{name} is level #{level}"
+```
+```text
+Ana is level 2
+Ben is level 4
+```
+
+### 52. `{@state..., key: value}`: spreading `this`
+
+**Explanation.** Object spread accepts `@` members, so `{@state..., done: yes}` copies the
+instance's `state` into a new object with one change. That is the immutable-update idiom of React
+reducers and stores, written in a blueprint method. The copy is shallow: nested objects are shared
+until they are spread too.
+
+**Demonstration.**
+```mamba
+blueprint OrderStore
+  constructor: ->
+    @state = {items: [], paid: no, table: 4}
+    @history = []
+
+  update: (changes) ->
+    @history.push @state
+    @state = {@state..., changes...}
+
+store = make OrderStore
+store.update items: ['ramen']
+store.update paid: yes
+present store.state
+present store.history.length, store.history[0].paid
+```
+```text
+{ items: [ 'ramen' ], paid: true, table: 4 }
+2 false
+```
+
+### 53. Prototype patching with `::`, and no getters or private fields
+
+**Explanation.** `Blueprint::name` is `Blueprint.prototype.name`, so `Menu::discount = ->` adds a
+method after the blueprint is declared (the checker counts it as a member), and `String::shout`
+extends a built-in. Blueprints have no `get x()` accessors, no `#private` fields and no
+`static x = 1` class fields: use `_private` properties by convention, a method, `@x = 1` in the
+body, or `Object.defineProperty` on `Blueprint.prototype` when a getter is truly needed.
+
+**Demonstration.**
+```mamba
+blueprint Menu
+  constructor: (@_prices = {ramen: 9, udon: 8}) ->
+
+Menu::cheapest = -> Math.min Object.values(@_prices)...
+Object.defineProperty Menu.prototype, 'size', get: -> Object.keys(@_prices).length
+
+menu = make Menu
+present menu.cheapest(), menu.size
+
+String::shout = -> "#{@toUpperCase()}!"
+present 'order up'.shout()
+thanos String::shout
+present typeof 'x'.shout
+```
+```text
+8 2
+ORDER UP!
+undefined
+```
