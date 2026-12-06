@@ -507,9 +507,12 @@ walkAssignOp = (node, scope) ->
         return unless checkType scope, node, left, right
 
     if preAnnotation?
+      ident = createIdentifier(left)
+      # `identity<T> :: T -> T = (x) -> x`: the type parameters belong to the declared name
+      ident.typeArguments = left.typeArguments if left.typeArguments?.length
       scope.addVar
         nodeType: 'variable'
-        identifier: createIdentifier(left)
+        identifier: ident
         typeAnnotation: preAnnotation
 
     else if right.typeAnnotation? and not right.typeAnnotation.implicit and left?.typeAnnotation.implicit
@@ -619,6 +622,9 @@ walkIdentifier = (node, scope) ->
 # sharing the member entries; deep-copying them for each `this` was a quarter
 # of a compile on class-heavy code.
 walkThis = (node, scope) ->
+  if scope.thisUnknown
+    node.typeAnnotation = ImplicitAny
+    return
   node.typeAnnotation =
     nodeType: 'members'
     implicit: true
@@ -662,10 +668,14 @@ walkMemberAccess = (node, scope) ->
 walkArrayInializer = (node, scope) ->
   for member in node.members
     walk member, scope
-  ann = scope.getHighestCommonType node.members.map (m) -> m.typeAnnotation
+  memberTypes = node.members.map (m) -> m.typeAnnotation
+  ann = scope.getHighestCommonType memberTypes
 
   if ann?.identifier?
     ann.identifier.isArray = true
+  # members that share no single type: keep every member's type, so a `Day[]` annotation can check
+  # each one (objects that differ only in optional members fit; 1 and 'two' do not fit Int[])
+  ann.memberTypes = memberTypes if ann?.mixed
   node.typeAnnotation = ann
 
 walkRange = (node, scope) ->
@@ -688,11 +698,17 @@ walkObjectInitializer = (node, scope) ->
     walk member.expression, nextScope
   for {expression, key, computed} in node.members when key? and not computed
     walk expression, nextScope
+    ann = expression.typeAnnotation
+    if expression instanceof MS.DefaultParam
+      # `{height = width} = …`: a member with a default may be missing from the value
+      ann = _.cloneDeep(expression.param?.typeAnnotation ? ImplicitAny)
+      ann.identifier ?= {typeRef: 'Any'}
+      ann.identifier.nullable = true
     props.push
       implicit: true
       identifier: createIdentifier(key)
       nodeType: 'identifier'
-      typeAnnotation: expression.typeAnnotation
+      typeAnnotation: ann
 
   node.typeAnnotation ?=
     properties: props
@@ -742,12 +758,18 @@ walkClass = (node, scope) ->
   # the annotation trees: annotations are cloned before they are mutated
   # everywhere else, and deep-copying them here was a quarter of a compile.
   # has parent class?
+  # `implements S`: S's members type the blueprint's @ members, and every one of them must be
+  # defined by the blueprint (a field, a constructor @ parameter or assignment, or a method)
+  implementsPending = {}
   if node.implementArguments?.length
     for implArg in node.implementArguments
       parentAnnotation = scope.getTypeByIdentifier(implArg.identifier) # TODO: member access
       if parentAnnotation?.properties?.length
         parentAnnotation?.properties?.map (prop) ->
-          classScope.addThis _.clone(prop)
+          entry = _.clone(prop)
+          entry.pendingImplements = implArg.identifier.typeRef
+          implementsPending[prop.identifier?.typeRef] = entry
+          classScope.addThis entry
 
   # has parent class?
   if node.parent?
@@ -767,6 +789,7 @@ walkClass = (node, scope) ->
   # collect @values first for recursive
   if node.body?.statements?
     for statement in node.body.statements when statement.nodeType is 'vardef'
+      delete implementsPending[statement.name?.identifier?.typeRef] unless statement.isStatic
       if statement.isStatic
         staticAnn.properties.push
           nodeType: 'variable'
@@ -774,6 +797,42 @@ walkClass = (node, scope) ->
           typeAnnotation: _.cloneDeep statement.expr
       else
         walkVardef statement, classScope
+
+  # the constructor's `@name` parameters and `@name = …` assignments are members of every instance
+  if node.ctor?.expression instanceof MS.Function
+    ctor = node.ctor.expression
+    addInstanceMember = (name, ann) ->
+      return unless name?
+      delete implementsPending[name]
+      return if classScope.getThis name
+      classScope.addThis
+        nodeType: 'variable'
+        identifier: {typeRef: name}
+        typeAnnotation: ann ? ImplicitAny
+    for param in ctor.parameters ? []
+      target = if param instanceof MS.DefaultParam then param.param else param
+      if target instanceof MS.MemberAccessOp and target.expression instanceof MS.This
+        addInstanceMember target.memberName, target.typeAnnotation
+    bodyStatements = if ctor.body instanceof MS.Block then ctor.body.statements else (if ctor.body? then [ctor.body] else [])
+    for statement in bodyStatements when statement instanceof MS.AssignOp
+      target = statement.assignee
+      if target instanceof MS.MemberAccessOp and target.expression instanceof MS.This
+        addInstanceMember target.memberName, target.typeAnnotation
+
+  # without a `constructor :: A -> ()` declaration, the typed parameters
+  # (`constructor: (@name :: String, count :: Int) ->`) give `make` its argument types
+  if node.ctor? and not classScope.getConstructorType()?
+    do ->
+      params = node.ctor.expression?.parameters ? []
+      argTypes = for param in params
+        target = if param instanceof MS.DefaultParam then param.param else param
+        target = target.expression if target instanceof MS.Rest
+        target?.typeAnnotation ? ImplicitAny
+      if _.some(argTypes, (t) -> not t.implicit)
+        classScope.addThis
+          nodeType: 'variable'
+          identifier: {typeRef: '_constructor_'}
+          typeAnnotation: {nodeType: 'functionType', arguments: argTypes, returnType: {nodeType: 'identifier', identifier: {typeRef: 'Void'}}}
 
   val =
     nodeType: 'variable'
@@ -805,6 +864,14 @@ walkClass = (node, scope) ->
   if node.body instanceof MS.Block
     for statement in node.body.statements when statement.nodeType isnt 'vardef'
       walk statement, classScope
+      # a method (`name: -> …`) or any other member the body assigns defines it
+      if statement instanceof MS.ClassProtoAssignOp and statement.assignee instanceof MS.Identifier
+        delete implementsPending[statement.assignee.data]
+      else if statement instanceof MS.AssignOp and statement.assignee instanceof MS.MemberAccessOp and statement.assignee.expression instanceof MS.This
+        delete implementsPending[statement.assignee.memberName]
+
+  for name, entry of implementsPending
+    reporter.add_error node, "#{className} implements #{entry.pendingImplements} but does not define #{name}", {code: 'MS2008', why: "implements promises every member of #{entry.pendingImplements}; #{name} is in the struct but nothing in #{className} defines it: no field (#{name} :: …), no @#{name} in the constructor, no method named #{name}.", fix: "define #{name} in #{className}, or drop it from the struct."}
 
 # TODO: move
 addValuesByInitializer = (scope, initializerNode, preAnnotation = null) ->
@@ -840,9 +907,12 @@ walkFunction = (node, scope, preAnnotation = null) ->
   functionScope = new Scope scope
   if scope instanceof ClassScope # TODO: fat arrow
     functionScope._this = scope._this
-
-  if node instanceof MS.BoundFunction
+  else if node instanceof MS.BoundFunction
     functionScope._this = scope._this
+    functionScope.thisUnknown = scope.thisUnknown
+  else
+    # a plain -> that is not a method: whoever calls it decides what @ is
+    functionScope.thisUnknown = true
 
   if preAnnotation?
     if node.typeAnnotation?
@@ -954,7 +1024,8 @@ walkFunctionApplication = (node, scope) ->
     typeScope = new Scope scope
     typeArguments = node.function.typeArguments
     for arg, n in type.identifier?.typeArguments
-      givenArg = typeArguments?[n]
+      # `identity 5` with no <Int>: the parameter is Any for this call (gradual)
+      givenArg = typeArguments?[n] ? {nodeType: 'identifier', identifier: {typeRef: 'Any'}}
       typeScope.addType
         nodeType: 'identifier'
         identifier: _.cloneDeep arg.identifier

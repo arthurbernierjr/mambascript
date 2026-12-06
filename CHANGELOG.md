@@ -84,6 +84,19 @@ course corpus compile and run against it.
 
 **Types and diagnostics**
 
+- **The checker checks what it claimed to** (2026-12-05, after the corpora and the docs pages found
+  the gaps): the value of an `if`, `consider` or comprehension must agree with the annotation in
+  every branch (`n :: Int = if c then 1 else ''` is MS2001, as is a mixed list `xs :: Int[] = [1,
+  'two']`; a list of objects that differ only in optional members fits `Day[]`); nested `return`s
+  and method bodies are checked against the declared return type; `implements` requires the
+  blueprint to define every member of the struct (MS2008); the typed parameters of a constructor
+  give `make` its argument types; an instance carries the constructor's `@` members, so `{x, y} =
+  pt` type-checks; `@` inside a plain `->` callback is `Any` (a method's `@` stays the instance); a
+  pattern member with a default, and a struct member typed `T[]?`, may be missing; generic
+  functions work when declared on one line (`identity<T> :: T -> T = (x) -> x`), when called
+  without type arguments (the parameters are `Any` for that call), with structural return types
+  (`T -> {v :: T}`), with generic return types (`T -> Box<T>` is `Box<Int>` at `wrap<Int> 1`) and
+  with array type arguments (`Box<String[]>`), none of which crash the checker any more.
 - **Type checking that reports**: errors print `file:line:col  TypeError` with a
   code frame (`x is declared as Int, but this value is String`). Modes `off` /
   `warn` (default) / `error`; `--strict` and `--no-typecheck` on both CLIs;

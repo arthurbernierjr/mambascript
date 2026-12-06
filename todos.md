@@ -11,6 +11,7 @@ and ES-module output with a Node loader. What comes next, roughly in order:
 1. PEG fallback: a statement that starts with `(` (`(f)()`, `(d) = 4`) fails with an internal "v is not defined" in the generated grammar; the fast parser compiles both.
 1. A default on an `@` target in an object pattern (`{@name, @level = 1} = options`) does not parse in either parser; `{@name, @level} = options` does.
 1. PEG fallback: a dotted generic struct name (`struct Entity.Id<A, B>`) used unqualified (`obj :: Id<Int> = …`) crashes the type walker with "Cannot read properties of null (reading 'nodeType')" (the fast parser reports the type error); `tdd/legacy/type-walker.spec.mamba` skips that case under the PEG.
+1. PEG fallback: a generic function declared on one line (`identity<T> :: T -> T = (x) -> x`) loses its type parameters, and `wrap<T> :: T -> Box<T> = …` is a syntax error; the two-line form (`name<T> :: …` then `name = …`) works in both parsers.
 1. PEG fallback: `make(Date).getFullYear()` is rejected (`unexpected "("`); the fast parser constructs `Date` and calls the method.
 1. `??` and native `?.` output (ES2020) behind an output-target option; `let`/`const` emission; native `**` (so BigInt exponents work); native `class` output, so `blueprint X inheritsFrom <an ES6 class>` can call `super()` (ES5 constructors cannot invoke a class constructor without `new`: mamba-sites).
 1. `mamba --watch` for compile-on-save.
@@ -43,46 +44,21 @@ Still open:
 
 ## Type checker regressions found by the resurrected 0.x suites (2026-12-05)
 `tdd/legacy/type-walker.spec.mamba` has nine `test.skip` cases the 0.x checker rejected and 2.0 accepts
-(search `TODO(type-checker)`). All are real gaps, to fix in the types conformance work:
-- an `if`/`switch`/comprehension used as a value whose branches disagree (`Int` and `String`) is not
-  checked against the annotation (`n :: Int = if c then 1 else ''`, `x :: String = switch …`, `arr :: Number[] = (i for i in [1, 2, ''])`);
-- `return` statements inside nested blocks are not checked against the declared return type;
-- a member read on a variable declared as a parent class (`b :: A = new B; b.b`) is accepted although `A` has no `b`;
-- a method whose declared member type is `Number -> Number` may return a `String`;
-- a `constructor :: String -> ()` annotation is not compared with the constructor's parameter list;
-- a mixed array literal is accepted for a typed array (`xs :: Int[] = [1, 'two']`; `['two']` alone is rejected);
-- `implements` only compares the members a blueprint declares, so a blueprint that declares none of
-  the struct's members passes (`tdd/lang/types.spec.mamba`, the two `it.skip` cases);
-- destructuring an instance of a blueprint whose fields are assigned in the constructor (`{x, y} = pt`
-  with `constructor: (@x, @y) ->`) is rejected with MS2001 "expected {x :: Any, y :: Any}, but this value
-  is {}" under `--strict`; the instance type should carry the `@` assignments, or the pattern should be
-  accepted gradually (`book/src/A1-LanguageExtras.mamba`);
-- `@` inside a plain `->` callback (and inside blueprint methods passed as callbacks) is typed as the
-  enclosing scope's object, so `s.get -> f @` reports "expected OS, but this value is {}"
-  (`mamba-goat-cafe/models/order.mamba`): `this` in a `->` should be `Any` unless the function is a
-  method of a known blueprint;
-- a destructuring default makes a missing key an error against a record literal written in place
-  (`{width, height = width} = {width: 8}` is MS2001 under `--strict`; against a variable it passes):
-  a defaulted member should be optional;
-- an object literal whose members come from `Any` values does not fit a struct (`(json :: String) :: Player ->
-  raw = JSON.parse json; {name: raw.name, level: raw.level}` is MS2001 "expected Player, but this value is
-  {name :: Any, level :: Any}") although an `Any` variable fits any slot: a literal of `Any` members should
-  be gradual too;
-- generics instantiated with an array type do not match (`words :: Box<String[]> = {value: ['one']}` is
-  rejected while `Box<Int>` works);
-- a typed `@` parameter (`constructor: (@name :: String) ->`) parses and compiles (2026-12-05) but the
-  checker does not check the call against it (`make G 5` passes under `--strict`);
-- a struct member typed `T[]?` is treated as required (`struct Day` with `chips :: String[]?`, then
-  `d :: Day = {id: 'c'}` is rejected; `Boolean?`/`Any?` members may be missing): the nullable flag on
-  an array member must mean optional too;
+(search `TODO(type-checker)`). Fixed on 2026-12-05 (see the CHANGELOG): branch values of `if`/
+`consider`/comprehensions, nested `return`s, method return types, constructor annotations, mixed
+array literals, `implements` completeness, typed `@` parameters, blueprint-instance destructuring,
+`@` inside plain callbacks, pattern defaults against literals, generics (one-line declarations, calls
+without type arguments, structural and generic return types, array type arguments), `T[]?` members.
+Still open:
+- a member read on a variable declared as a parent class (`b :: A = make B; b.b`) is accepted: an
+  unknown member on a typed value is `Any` by the gradual rule, which also keeps dynamically added
+  properties usable; a strict-mode option could make unknown members of a declared struct an error;
 - nested array types `String[][]` are a syntax error in both parsers (the type model has a boolean
   `isArray`, not an element type), and the checker infers `[['a']]` as `String[]`: give arrays an
   element type (mamba-sites used `Any[]`);
-- generics: a generic function called without type arguments crashes the checker (`reading
-  'identifier'`), a generic function type with a structural return crashes (`reading 'typeRef'`), a
-  generic struct return type is not instantiated (`Box<T>` vs `Box<Int>`), `make Cell 5` on
-  `blueprint Cell<A>` without `<Int>` reports "expected A, but this value is Int" (docs agent,
-  2026-12-05): infer or default the type arguments to `Any` instead of crashing.
+- the nine 0.x type-checker rejections skipped in `tdd/legacy/type-walker.spec.mamba` (down-casts,
+  class return types, unmatched constructor arguments in the 0.x spelling) are to be re-tried one by
+  one against the new rules.
 The tenth case (`f :: Int -> Int = (@n) -> n`, an untyped `Any` body) is accepted on purpose: 2.0 types are gradual.
 
 ## Output target (2026-12-05)
