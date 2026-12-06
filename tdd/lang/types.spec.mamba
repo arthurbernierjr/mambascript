@@ -56,6 +56,16 @@ describe.each(parsers) 'types (%s)', (parser) ->
       passes "n :: Int = if yes then 1 else 2", parser
       fails "arr :: Number[] = (i for i in [1, 2, ''])", parser, /Mixed/
 
+    it 'nested array types: T[][] and deeper', ->
+      passes "grid :: String[][] = [['a'], ['b', 'c']]\ncube :: Int[][][] = [[[1]]]\nempty :: Int[][] = []", parser
+      fails "grid :: String[][] = ['a']", parser, /String\[\]\[\], but this value is String\[\]/
+      fails "grid :: String[] = [['a']]", parser, /String\[\], but this value is String\[\]\[\]/
+      fails "grid :: Int[][] = [[1], ['x']]", parser, /Int\[\]\[\]/
+      passes "grid :: Int[][] = [[1, 2], [3]]\nforEvery row in grid\n  r :: Int[] = row\n  forEvery cell in row\n    c :: Int = cell\nflat :: Int[] = []\nforEvery row in grid\n  forEvery cell in row\n    flat.push cell\nrows :: Int[][] = (row for row in grid)\n[first] = grid\nn :: Int[] = first", parser
+      fails "grid :: Int[][] = [[1, 2]]\nforEvery row in grid\n  r :: Int = row", parser, /Int, but this value is Int\[\]/
+      passes "sum = (m :: Int[][]) :: Int -> 0\nsum [[1], [2]]\nstruct Board\n  cells :: String[][]\nb :: Board = {cells: [['x']]}\nm :: Int[][]? = nothing\nstruct Box<T>\n  value :: T\nbx :: Box<Int[][]> = {value: [[1]]}", parser
+      fails "sum = (m :: Int[][]) :: Int -> 0\nsum [1, 2]", parser, /expected Int\[\]\[\], but this value is Int\[\]/
+
     it 'structural object types', ->
       passes "p :: {x :: Int, y :: Int} = {x: 1, y: 2}", parser
       fails "p :: {x :: Int, y :: Int} = {x: 1}", parser, /y/
