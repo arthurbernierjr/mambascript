@@ -1567,7 +1567,7 @@ a detached plain method sees no instance: NaN 2
 as any call, and `value areYouA Blueprint` is `instanceof`. Write `(make Store).snapshot()` to call
 a method on a fresh instance. Quirk: `make Store.load()` constructs `Store.load`, and the fast
 parser reads `make(Store).snapshot()` as CoffeeScript's `new(Store).snapshot()`, but the fallback
-parser rejects that spelling, so prefer the parenthesised `(make Store)`. `new` still works.
+parser rejects `make(` with parentheses anywhere, so prefer `(make Store)`. `new` still works.
 
 **Demonstration.**
 ```mamba
@@ -1998,4 +1998,240 @@ serving ticket 1
 serving ticket 2
 serving ticket 3
 served 3
+```
+
+## OOP
+
+### 63. Polymorphism: one message, many blueprints
+
+**Explanation.** Different blueprints can answer the same method name in their own way, and code
+that calls the method does not need to know which blueprint it holds. With `inheritsFrom` the
+shared behaviour lives in the parent and each child overrides only what differs, calling `super()`
+to extend rather than replace. Prefer this over a `consider` on a `type` field whenever new kinds
+are likely to be added.
+
+**Demonstration.**
+```mamba
+blueprint Dish
+  constructor: (@name, @base) ->
+  price: -> @base
+  label: -> "#{@name}: $#{@price().toFixed 2}"
+
+blueprint Special inheritsFrom Dish
+  price: -> super() * 0.8
+
+blueprint Combo inheritsFrom Dish
+  constructor: (name, parts...) ->
+    super name, 0
+    @parts = parts
+  price: -> @parts.reduce ((sum, part) -> sum + part.price()), 1
+
+ramen = make Dish 'ramen', 9
+order = [ramen, (make Special 'udon', 10), (make Combo 'lunch set', ramen, make Dish 'tea', 2)]
+present dish.label() for dish in order
+```
+```text
+ramen: $9.00
+udon: $8.00
+lunch set: $12.00
+```
+
+### 64. Abstract methods with `panic`
+
+**Explanation.** MambaScript has no `abstract` keyword; a parent blueprint declares the methods its
+children must supply by giving them a body that panics. `panic 'text'` throws a real `Error`, and
+an interpolated message can name the blueprint that forgot (`@constructor.name`). The template
+method pattern follows naturally: the parent's method calls the abstract step, and each child
+fills it in. For a compile-time guarantee instead, use a `struct` with `implements` (feature 12).
+
+**Demonstration.**
+```mamba
+blueprint Shape
+  area: -> panic "#{@constructor.name} must define area"
+  describe: -> "#{@constructor.name} with area #{@area().toFixed 1}"
+
+blueprint Circle inheritsFrom Shape
+  constructor: (@r) ->
+  area: -> Math.PI * @r * @r
+
+blueprint Blob inheritsFrom Shape
+
+present (make Circle 2).describe()
+attempt
+  present (make Blob).describe()
+onFail problem
+  present problem.message
+```
+```text
+Circle with area 12.6
+Blob must define area
+```
+
+### 65. Mixins as blueprint factories
+
+**Explanation.** A blueprint inherits from one parent, but a function that takes a parent and
+returns a new blueprint inheriting from it is a mixin: `blueprint Player inheritsFrom Serializable
+Greets Character` stacks two of them on a base, and `super` still reaches through the chain. This
+works because the parent of `inheritsFrom` is any expression. It also suits the type checker: a
+blueprint whose parent the checker cannot see stays open, whereas methods copied in with
+`Object.assign Player.prototype, Greets` are invisible to it, so `--strict` reports each use as
+MS2009.
+
+**Demonstration.**
+```mamba
+Serializable = (Base) ->
+  blueprint Serialized inheritsFrom Base
+    toJSONString: -> JSON.stringify this
+
+Greets = (Base) ->
+  blueprint Greeting inheritsFrom Base
+    hello: -> "#{@name} waves"
+
+blueprint Character
+  constructor: (@name) ->
+
+blueprint Player inheritsFrom Serializable Greets Character
+  constructor: (name, @level) ->
+    super name
+
+blueprint Shopkeeper inheritsFrom Greets Character
+
+mia = make Player 'Mia', 3
+present mia.toJSONString(), mia.hello()
+present (make Shopkeeper 'Odo').hello()
+present (make Shopkeeper 'Odo').toJSONString?() ? 'not serializable'
+```
+```text
+{"level":3,"name":"Mia"} Mia waves
+Odo waves
+not serializable
+```
+
+### 66. Composition and delegation
+
+**Explanation.** Instead of inheriting, a blueprint can hold other objects and forward calls to
+them. Constructor `@` parameters make the parts explicit, defaults supply standard parts, and a
+caller can pass a different part to change behaviour without a new subclass. A forwarding method
+is a one-liner, and `@part?.method()` tolerates an optional part.
+
+**Demonstration.**
+```mamba
+blueprint Wallet
+  constructor: (@gold = 0) ->
+  pay: (amount) ->
+    panic "short by #{amount - @gold} gold" if amount > @gold
+    @gold -= amount
+
+blueprint Player
+  constructor: (@name, @wallet = (make Wallet), @pet = nothing) ->
+  buy: (item, cost) ->
+    @wallet.pay cost
+    "#{@name} bought #{item}, #{@wallet.gold} gold left"
+  petSound: -> @pet?.speak() ? 'silence'
+
+rich = make Player 'Mia', (make Wallet 50), {speak: -> 'meow'}
+present rich.buy('sword', 30), rich.petSound()
+attempt (make Player 'Ben').buy 'shield', 5
+onFail problem then present problem.message
+```
+```text
+Mia bought sword, 20 gold left meow
+short by 5 gold
+```
+
+### 67. Iterable blueprints with `Symbol.iterator`
+
+**Explanation.** Giving a blueprint a `Symbol.iterator` method written as a generator makes every
+instance iterable, so `forEvery x from guild`, `[guild...]` and `Array.from guild` all work. Add it
+with `Guild::[Symbol.iterator] = -> yield from @members`. Quirk: the type checker does not yet count
+a splat constructor parameter (`(@members...) ->`) as a member, so assign the list in the body.
+
+**Demonstration.**
+```mamba
+blueprint Guild
+  constructor: (@name, members...) ->
+    @members = members
+  add: (member) -> @members.push member
+
+Guild::[Symbol.iterator] = ->
+  forEvery member in @members
+    yield "#{member} of #{@name}"
+  return
+
+owls = make Guild 'Night Owls', 'Ana', 'Ben'
+owls.add 'Cy'
+forEvery line from owls
+  present line
+present [owls...].length
+```
+```text
+Ana of Night Owls
+Ben of Night Owls
+Cy of Night Owls
+3
+```
+
+### 68. Encapsulation with closures
+
+**Explanation.** Blueprints have no `#private` fields, and `_name` properties are private only by
+convention. When state must be truly hidden, keep it in a local variable of a factory function and
+return an object of methods that close over it; nothing outside can reach the variable. Each call
+to the factory makes a fresh, independent copy of the state.
+
+**Demonstration.**
+```mamba
+makeVault = (pin) ->
+  gold = 0
+  attempts = 0
+  check = (entered) ->
+    attempts += 1
+    panic 'vault locked' if attempts > 3
+    panic 'wrong pin' unless entered is pin
+  deposit: (amount) -> gold += amount
+  withdraw: (entered, amount) ->
+    check entered
+    gold -= amount
+
+vault = makeVault 1234
+vault.deposit 100
+present vault.withdraw 1234, 30
+present vault.gold, Object.keys vault
+attempt vault.withdraw 1111, 10
+onFail problem then present problem.message
+```
+```text
+70
+undefined [ 'deposit', 'withdraw' ]
+wrong pin
+```
+
+### 69. `toString`, `valueOf` and `Symbol.toPrimitive`
+
+**Explanation.** A blueprint controls how its instances print and compare by defining `toString`
+(used by `String(x)` and `join`) and `valueOf` (used by `<`, `>` and
+arithmetic). Quirk: string interpolation compiles to `+` concatenation, not a JavaScript template
+literal, so when `valueOf` exists `"#{x}"` uses it; write `"#{String x}"` to get `toString`. Note that `is` compares identity, not
+value, so two equal-looking instances are never `is` each other; compare `+a is +b` or define an
+`equals` method.
+
+**Demonstration.**
+```mamba
+blueprint Gold
+  constructor: (@amount) ->
+  toString: -> "#{@amount}g"
+  valueOf: -> @amount
+  equals: (other) -> +this is +other
+
+purse = make Gold 120
+price = make Gold 75
+present "the purse holds #{purse}, or #{String purse}"
+present purse > price, purse - price
+present [(make Gold 5), (make Gold 50), (make Gold 1)].sort((a, b) -> a - b).join ' < '
+present (make Gold 7) is (make Gold 7), (make Gold 7).equals(make Gold 7)
+```
+```text
+the purse holds 120, or 120g
+true 45
+1g < 5g < 50g
+false true
 ```
