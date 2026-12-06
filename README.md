@@ -1,6 +1,6 @@
-![MambaScript](https://user-images.githubusercontent.com/38284764/95914203-5f86c500-0d73-11eb-9e58-0ce19999ce13.png)
+![MambaScript 2.0 — code that reads like a sentence](https://raw.githubusercontent.com/arthurbernierjr/mambascript/master/docs/assets/mambascript-2.0.png)
 
-# MambaScript
+# MambaScript 2.0
 
 **Typed, sentence-like JavaScript. Zero dependencies.**
 
