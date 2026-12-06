@@ -6,7 +6,7 @@ the generated JavaScript does not drift, that the sister sites still compile, th
 has a page, a test and an example, and that the fast parser stays fast. For each gate: what it
 runs, where it runs, what it proves, and what it would miss.
 
-**Totals (jest, 2026-12-05):** the jest-run gates are 9 files and 166 tests, all passing, none
+**Totals (jest, 2026-12-05):** the jest-run gates are 7 files and 160 tests, all passing, none
 pending: `tdd/parser/lexer` 16, `parse` 13, `positions` 2, `tables` 4, `parity` 2;
 `tdd/errors/errors` 53; `tdd/golden/golden` 70 (35 programs × 2 parsers). The script gates are not
 jest tests.
