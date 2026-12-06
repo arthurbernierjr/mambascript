@@ -13,6 +13,8 @@ and ES-module output with a Node loader. What comes next, roughly in order:
 1. PEG fallback: a dotted generic struct name (`struct Entity.Id<A, B>`) used unqualified (`obj :: Id<Int> = …`) crashes the type walker with "Cannot read properties of null (reading 'nodeType')" (the fast parser reports the type error); `tdd/legacy/type-walker.spec.mamba` skips that case under the PEG.
 1. PEG fallback: a generic function declared on one line (`identity<T> :: T -> T = (x) -> x`) loses its type parameters, and `wrap<T> :: T -> Box<T> = …` is a syntax error; the two-line form (`name<T> :: …` then `name = …`) works in both parsers.
 1. PEG fallback: `make(Date).getFullYear()` is rejected (`unexpected "("`); the fast parser constructs `Date` and calls the method.
+1. Chained soaks evaluate the middle link twice: `a?.b?.c` tests `a.b` and then reads `a.b` again (a getter runs twice; CoffeeScript caches it). Deferred to 2.1 by the author on 2026-12-06: cache each soaked intermediate in a temporary.
+1. PEG fallback: `await p` / `async ->` compile to calls; the fast parser rejects them with MS1124 (listed in `tdd/parser/parity-exceptions.txt`).
 1. `??` and native `?.` output (ES2020) behind an output-target option; `let`/`const` emission; native `**` (so BigInt exponents work); native `class` output, so `blueprint X inheritsFrom <an ES6 class>` can call `super()` (ES5 constructors cannot invoke a class constructor without `new`: mamba-sites).
 1. `mamba --watch` for compile-on-save.
 1. Fold the `mambascript` low-level CLI into `mamba` (one command, sub-commands).

@@ -1380,8 +1380,15 @@ class Parser
           return node
         return @rp new CS.This(), t
       when IDENT
+        word = @text t
+        if (word is 'await' or word is 'async') and @canStartImplicitArg(t + 1, no)
+          # `await p` / `async -> …` written by habit would compile to a call of an undefined function
+          if word is 'await'
+            @fail 'await is JavaScript; MambaScript spells it waitForIt', t, {code: 'MS1124', why: 'MambaScript waits on a promise with waitForIt, and the function that contains it becomes async by itself. Written as await, this line would compile to a call of a function named await.', fix: 'write waitForIt in place of await: result = waitForIt fetchUser id.'}
+          else
+            @fail 'async is JavaScript; MambaScript needs no async keyword', t, {code: 'MS1124', why: 'A function becomes async by itself when its body uses waitForIt or waitForAll. Written as async, this line would compile to a call of a function named async.', fix: 'drop async and use waitForIt inside the function: load = -> waitForIt fetchUser id.'}
         @next()
-        node = @rp new CS.Identifier(@text t), t
+        node = @rp new CS.Identifier(word), t
         node.typeArguments = null
         return node
       when T.LBRACKET then return @parseArrayOrRange()

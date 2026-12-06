@@ -45,9 +45,9 @@ fetchUser = (id, cb) ->
 
 **MambaScript 2.0**: `waitForIt` waits for a promise and gives its value;
 the function is compiled as `async function` and returns a promise; callers
-`waitForIt` it in turn. `await` and `defer` are not keywords: `x = await p`
-compiles to a *call* `await(p)` and throws `ReferenceError: await is not
-defined` when it runs, and `defer` is a plain name you may use.
+`waitForIt` it in turn. `await` is not a keyword, but `x = await p` is
+rejected with MS1124 "await is JavaScript; MambaScript spells it waitForIt";
+`defer` is a plain name you may use.
 
 ```mamba
 fetchUser = (id) ->
@@ -410,12 +410,10 @@ becomes a top-level `await` in an ES module.
 ### 3.1 `await`, `defer`, `autocb`, `iced` as words
 
 In MambaScript none is reserved. `defer = (x) -> x` compiles and runs;
-`await p` compiles to the call `await(p)` and fails at run time (1.1); a
-parameter named `autocb` is an ordinary parameter and is never called for
-you; there is no `iced` object. An Iced file therefore does not fail to
-compile in MambaScript: it fails to run, with `ReferenceError: await is not
-defined` (or a silent no-op for `autocb`). That is the first thing to look
-for when porting.
+`await p` is a compile error with a hint (MS1124, 1.1), so every Iced
+`await` line is found at compile time; a parameter named `autocb` is an
+ordinary parameter and is never called for you (a silent no-op: look for it
+when porting); there is no `iced` object.
 
 ```mamba
 defer = (x) -> x
@@ -470,9 +468,8 @@ helper; bare `super` forwards every argument; `super()` passes none;
 **MambaScript 2.0**: the same ES5 output (`extends$`, `A.__super__`), so
 porting Iced classes is close to mechanical, with two differences: `super()`
 **forwards every argument** (it means the same as bare `super`, unlike
-CoffeeScript 1 where it passes none), and a splat after `super`
-(`super args...`) crashes the 2.0.0 compiler with an internal error rather
-than a diagnostic; name the arguments (`super a, b`). `super.m()` is MS1117
+CoffeeScript 1 where it passes none); a splat after `super`
+(`super args...`) compiles to `.apply(this, …)` as in Iced. `super.m()` is MS1117
 "super followed by a property access is not supported" in both.
 
 ```mamba
