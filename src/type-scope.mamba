@@ -236,7 +236,8 @@ class Scope
     if retA and retB then b
     else if retA then a
     else if retB then b
-    else ImplicitAny
+    # values that share no type: a mixed list fits Any[] but not Int[] or String[]
+    else {nodeType: 'identifier', implicit: true, identifier: {typeRef: 'Mixed'}, mixed: true}
 
 class ClassScope extends Scope
   getConstructorType: ->

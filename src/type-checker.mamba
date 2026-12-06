@@ -78,7 +78,9 @@ isAcceptableStruct = (scope, left, right) ->
     rprop = _.find right.properties, (rp) ->
       rp.identifier?.typeRef is lprop.identifier?.typeRef
     unless rprop?
-      return lprop.typeAnnotation?.identifier?.nullable
+      # `name :: T?` and `name :: T[]?` members may be missing (so may a pattern member with a default)
+      id = lprop.typeAnnotation?.identifier
+      return !!(id?.nullable or id?.wholeNullable)
     return isAcceptable scope, lprop.typeAnnotation, rprop.typeAnnotation
 
 # isAcceptableFunction :: Scope * TypeAnnotation * TypeAnnotation -> Boolean
@@ -126,6 +128,13 @@ isAcceptable = (scope, left, right) ->
   isAnyArray = (ann) -> ann?.identifier?.typeRef is 'Any' and !!ann.identifier.isArray
   if isAnyArray(leftAnnotation) or isAnyArray(rightAnnotation)
     return true if !!leftAnnotation.identifier?.isArray and !!rightAnnotation.identifier?.isArray
+  # a list literal whose members share no single type: every member must fit the element type
+  if rightAnnotation.mixed and rightAnnotation.memberTypes? and leftAnnotation.identifier?.isArray
+    elementType = _.cloneDeep leftAnnotation
+    delete elementType.identifier.isArray
+    delete elementType.identifier.wholeNullable
+    delete elementType.mixed
+    return _.every rightAnnotation.memberTypes, (t) -> isAcceptable scope, elementType, t
   # an object literal (members) satisfies the plain `Object` type
   if leftAnnotation.identifier?.typeRef is 'Object' and not leftAnnotation.identifier.isArray
     return true if rightAnnotation.nodeType is 'members'
@@ -164,8 +173,8 @@ isAcceptable = (scope, left, right) ->
     if rightAnnotation.nodeType is 'primitiveIdentifier'
       if leftAnnotation.identifier.typeRef is 'Void'
         return true
-      leftNullable = !! left.identifier.nullable
-      rightNullable = !! right.identifier.nullable
+      leftNullable = !!(left.identifier.nullable or left.identifier.wholeNullable)
+      rightNullable = !!(right.identifier.nullable or right.identifier.wholeNullable)
       if not leftNullable and rightNullable
         # console.error 'fail at nullable check'
         return false
