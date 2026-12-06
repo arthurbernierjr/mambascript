@@ -2792,3 +2792,269 @@ present render title: 'Dinner', dishes: []
 <div id="menu" class="card"><h1>Lunch</h1><ul><li>ramen $9</li><li class="vegan">tofu $7</li></ul></div>
 <div id="menu" class="card"><h1>Dinner</h1><ul></ul><p>sold out today</p></div>
 ```
+
+## Design patterns
+
+### 86. Singleton
+
+**Explanation.** A module-level value is already a singleton, but when the instance must be made
+lazily, a static method with `?=` does it in one line: `@instance ?= make this`. `?=` assigns only
+when the static member is absent, so every later call returns the same object. Keep singletons
+for things there must be exactly one of (a configuration, a connection pool), not as global
+variables in disguise.
+
+**Demonstration.**
+```mamba
+blueprint Config
+  @get: -> @instance ?= make Config
+  constructor: ->
+    present 'loading config once'
+    @settings = {currency: 'gold', taxRate: 0.1}
+
+first = Config.get()
+second = Config.get()
+first.settings.taxRate = 0.2
+present second.settings.taxRate
+present first is second
+```
+```text
+loading config once
+0.2
+true
+```
+
+### 87. Factory
+
+**Explanation.** A factory decides which blueprint to build from data, so callers never name the
+concrete blueprint. A lookup object from a kind to a blueprint replaces a growing `if` ladder, and
+`make registry[kind] args...` builds whatever was registered. An unknown kind is a clear `panic`
+rather than an `undefined is not a constructor` error later.
+
+**Demonstration.**
+```mamba
+blueprint Warrior
+  constructor: (@name) -> @hp = 120
+blueprint Mage
+  constructor: (@name) -> @hp = 70
+blueprint Rogue
+  constructor: (@name) -> @hp = 90
+
+classes = {warrior: Warrior, mage: Mage, rogue: Rogue}
+createHero = (kind, name) ->
+  Hero = classes[kind]
+  panic "no hero class called #{kind}" unless Hero?
+  make Hero name
+
+party = (createHero kind, name for [kind, name] in [['mage', 'Cy'], ['warrior', 'Ana']])
+present ("#{hero.name} the #{hero.constructor.name} (#{hero.hp} hp)" for hero in party)
+attempt createHero 'bard', 'Lu'
+onFail problem then present problem.message
+```
+```text
+[ 'Cy the Mage (70 hp)', 'Ana the Warrior (120 hp)' ]
+no hero class called bard
+```
+
+### 88. Observer
+
+**Explanation.** An emitter keeps a list of listeners per event name and calls them when the event
+fires. `@listeners[event] ?= []` creates each list on first use, `on` returns an unsubscribe
+function (a closure over the listener), and the soak in `@listeners[event]?.slice()` makes an
+event nobody listens to a no-op. Node's `EventEmitter` is the same idea; this is the whole pattern.
+
+**Demonstration.**
+```mamba
+blueprint Emitter
+  constructor: -> @listeners = {}
+  on: (event, listener) ->
+    (@listeners[event] ?= []).push listener
+    => @listeners[event] = (l for l in @listeners[event] when l isnt listener)
+  emit: (event, data...) ->
+    listener data... for listener in @listeners[event]?.slice() ? []
+    return
+
+kitchen = make Emitter
+stopWaiter = kitchen.on 'ready', (dish, table) -> present "waiter: #{dish} to table #{table}"
+kitchen.on 'ready', (dish) -> present "board: #{dish} is up"
+kitchen.emit 'ready', 'ramen', 4
+stopWaiter()
+kitchen.emit 'ready', 'udon', 2
+kitchen.emit 'closed'
+```
+```text
+waiter: ramen to table 4
+board: ramen is up
+board: udon is up
+```
+
+### 89. Strategy
+
+**Explanation.** A strategy is a function chosen at run time, so in MambaScript it is just a value
+in an object: `pricing[customer.tier] ? pricing.standard` picks one, with `?` supplying the
+default. Swapping behaviour then needs no subclass and no `consider`. Pass strategies as
+parameters with defaults so the common case needs no argument.
+
+**Demonstration.**
+```mamba
+pricing =
+  standard: (total) -> total
+  member: (total) -> total * 0.9
+  happyHour: (total) -> Math.max total - 5, 0
+
+checkout = (items, strategy = pricing.standard) ->
+  total = items.reduce ((sum, item) -> sum + item.price), 0
+  strategy(total).toFixed 2
+
+cart = [{price: 9}, {price: 8}]
+present checkout cart
+present checkout cart, pricing.member
+forEvery tier in ['happyHour', 'vip']
+  present tier, checkout cart, pricing[tier] ? pricing.standard
+```
+```text
+17.00
+15.30
+happyHour 12.00
+vip 17.00
+```
+
+### 90. Decorator
+
+**Explanation.** A decorator wraps a function in another with the same signature, adding behaviour
+before or after: logging, timing, retries, caching. Rest parameters and spread pass the arguments
+through untouched (`(args...) -> fn args...`), and decorators stack because each returns an
+ordinary function. Inside a blueprint, wrap methods with `Blueprint::name = decorate Blueprint::name`.
+
+**Demonstration.**
+```mamba
+logged = (name, fn) -> (args...) ->
+  result = fn args...
+  present "#{name}(#{args.join ', '}) -> #{result}"
+  result
+
+retried = (times, fn) -> (args...) ->
+  forEvery round in [1..times]
+    attempt
+      return fn args...
+    onFail problem
+      present "attempt #{round} failed: #{problem.message}"
+  panic "gave up after #{times} attempts"
+
+flaky = 0
+fetchPrice = (dish) ->
+  flaky += 1
+  panic 'kitchen busy' if flaky < 3
+  dish.length * 2
+safeFetch = logged 'fetchPrice', retried(3, fetchPrice)
+safeFetch 'ramen'
+```
+```text
+attempt 1 failed: kitchen busy
+attempt 2 failed: kitchen busy
+fetchPrice(ramen) -> 10
+```
+
+### 91. Command (with undo)
+
+**Explanation.** Each command is an object with `run` and `undo`, built by a small factory that
+closes over its arguments. An invoker keeps a history stack, so undo is `history.pop()?.undo()`:
+the soak makes undo on an empty history a no-op. Commands can be queued, logged and replayed,
+which is how editors and game turn systems work.
+
+**Demonstration.**
+```mamba
+order = []
+addDish = (dish) ->
+  run: -> order.push dish
+  undo: -> order.splice order.lastIndexOf(dish), 1
+
+blueprint Waiter
+  constructor: -> @history = []
+  execute: (command) ->
+    command.run()
+    @history.push command
+  undo: -> @history.pop()?.undo()
+
+waiter = make Waiter
+waiter.execute addDish dish for dish in ['ramen', 'gyoza', 'mochi']
+present order
+waiter.undo()
+present order
+waiter.undo() for i in [1..5]
+present order
+```
+```text
+[ 'ramen', 'gyoza', 'mochi' ]
+[ 'ramen', 'gyoza' ]
+[]
+```
+
+### 92. Builder with Decision
+
+**Explanation.** A builder assembles a complex object step by step. Decision, shipped with the
+compiler (`require 'mambascript/decision'`), is a builder for UI trees: `Decision(Pragma)` returns
+tag functions (`div`, `li`, `$`) that call `Pragma.createElement`, so it drives React, Preact or any
+object with `createElement` and `isValidElement`. A `'#id.class'` selector sets the id and class
+name, and a function argument's body collects the children. Here the pragma is a few lines that
+print HTML.
+
+**Demonstration.**
+```mamba
+Decision = require 'mambascript/decision'
+attrsOf = (props) -> ("#{if k is 'className' then 'class' else k}=\"#{v}\"" for own k, v of props).join ' '
+Html =
+  createElement: (type, props, children...) -> {type, props: props ? {}, children}
+  isValidElement: (node) -> node?.type?
+render = (node) ->
+  return String(node) unless Html.isValidElement node
+  open = [node.type, attrsOf node.props].filter(Boolean).join ' '
+  "<#{open}>#{(render child for child in node.children).join ''}</#{node.type}>"
+
+{div, h2, ul, li} = Decision Html
+menu = div '#lunch.card', ->
+  h2 'Lunch'
+  ul ->
+    li {data: {price: 9}}, 'ramen'
+    li 'udon'
+present render menu
+```
+```text
+<div id="lunch" class="card"><h2>Lunch</h2><ul><li data-price="9">ramen</li><li>udon</li></ul></div>
+```
+
+### 93. Module: `grab`, `share` and ES modules
+
+**Explanation.** `grab x from 'm'` and `share {a, b}` are the module syntax. They compile to
+`require` and `module.exports` by default, and to `import` and `export` with `mamba -c --esm`,
+`modules: 'esm'` in the API, or `"type": "module"` in `package.json`; in ES-module output a
+top-level `waitForIt` is a top-level `await`. `grab` and `share` sit at the top level (MS3002),
+`grab` destructures one level (MS3001), and a file has one default `share` (MS3003).
+
+**Demonstration.**
+```mamba
+MambaScript = require 'mambascript'
+grab {join, basename: nameOf} from 'path'
+
+present join('menus', 'lunch.json'), nameOf '/menus/dinner.json'
+share {tax: 0.1, menuFile: join 'menus', 'lunch.json'}
+present module.exports
+
+present MambaScript.cs2js """
+  grab {readFile} from 'fs/promises'
+  grab * as path from 'path'
+  loadMenu = (file) -> JSON.parse waitForIt readFile path.join('menus', file), 'utf8'
+  share {loadMenu}
+  """, modules: 'esm', bare: yes
+```
+```text
+menus/lunch.json dinner.json
+{ tax: 0.1, menuFile: 'menus/lunch.json' }
+// Generated by MambaScript 2.0.0
+import { readFile } from 'fs/promises';
+import * as path from 'path';
+var loadMenu;
+loadMenu = async function (file) {
+  return JSON.parse(await readFile(path.join('menus', file), 'utf8'));
+};
+export { loadMenu };
+```
