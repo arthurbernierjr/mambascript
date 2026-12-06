@@ -3,7 +3,7 @@
 Three files of the resurrected 0.x suite (commit `7109876d`; the harness and the language half are
 described in [legacy-language.md](legacy-language.md)): the type walker's acceptance/rejection
 catalogue (281 tests), one unit test of the acceptability relation (1 test) and the REPL (16 tests).
-Jest runs 298 of them; 12 are skipped under the default parser, 13 under `MAMBA_PARSER=peg`.
+Jest runs 298 of them; 14 are skipped under the default parser (12 type-walker, 2 REPL), 15 under `MAMBA_PARSER=peg`.
 
 ## What these suites can and cannot prove (read first)
 
@@ -397,7 +397,7 @@ clean after a run, but a fixture the tests generate should not be tracked.
 | type-walker | 281 | 12 (13 under PEG) | every parse in error mode; fresh `Scope` per test; one test turned gradual; ten `TODO(type-checker)` skips; one PEG-only skip |
 | type-checker | 1 | 0 | require paths |
 | repl | 16 | 2 | REPL started inside the test; prompt; `repl.history`; multiline assertions restored |
-| **total** | **298** | **14 (fast: 14 of which 12 + 2)** | |
+| **total** | **298** | **14 (15 under PEG)** | |
 
 Nine of the twelve type-walker skips pass by hand today and should be un-skipped; two name real gaps
 (constructor arity against its annotation; a method body that ends in an assignment is not checked
