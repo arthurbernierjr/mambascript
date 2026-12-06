@@ -1064,8 +1064,17 @@ typed functions, and `make` against a constructor's typed parameters), struct
 member sets (a blueprint must define every member of a struct it `implements`;
 members typed `T?` or `T[]?` and pattern members with a default are optional),
 nullability, arrays, generics instantiated at the call site (or `Any` when no
-type arguments are given), double declarations. An unknown member of a typed
-value is `Any` (gradual typing). Unknown patterns are accepted with a warning.
+type arguments are given), double declarations, and member names: a struct, a
+blueprint instance (whose parents the checker can see) and `@` inside such a
+blueprint declare every member they have, so `p.z` on a `Point` without `z`,
+`@nmae` in a method, or a child's member read through the parent's type is
+MS2009 "Point has no member z". Members a blueprint defines anywhere count
+(fields, constructor `@` parameters, `@x = …` in any method, methods in any
+order, `A::late = …`, inherited and implemented members), as do members the
+program assigns to some object from outside (`doc.model = …`,
+`Object.defineProperty doc, 'model', …`); a blueprint that extends something
+the checker cannot see (`Error`, `React.Component`), a plain object literal and
+an `Any` value stay open. Unknown patterns are accepted with a warning.
 
 ## Standard library
 

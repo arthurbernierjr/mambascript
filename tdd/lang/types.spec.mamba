@@ -98,6 +98,30 @@ describe.each(parsers) 'types (%s)', (parser) ->
       passes "struct Named\n  name :: String\nblueprint U implements Named\n  constructor: (@name) ->", parser
       passes "struct Greeter\n  greet :: () -> String\nblueprint G implements Greeter\n  greet: -> 'hi'", parser
 
+    it 'a member the type does not have is an error: structs, blueprint instances and @', ->
+      fails "struct Point\n  x :: Int\n  y :: Int\np :: Point = {x: 1, y: 2}\nz = p.z", parser, /Point has no member z/
+      fails "struct Point\n  x :: Int\nf = (p :: Point) -> p.q", parser, /Point has no member q/
+      fails "struct Point\n  x :: Int\np :: Point = {x: 1}\np.q = 2", parser, /Point has no member q/
+      fails "blueprint Dog\n  constructor: (@name) ->\n  speak: -> @name\nd = make Dog 'rex'\nd.nmae", parser, /Dog has no member nmae/
+      fails "blueprint Dog\n  constructor: (@name) ->\n  show: -> @nmae", parser, /Dog has no member nmae/
+      fails "blueprint A\n  constructor: -> @a = 1\nblueprint B inheritsFrom A\n  constructor: -> @b = 2\nx :: A = make B\ny = x.b", parser, /A has no member b/
+      passes "struct Point\n  x :: Int\np :: Point = {x: 1}\ns = p.toString()\nh = p.hasOwnProperty 'x'", parser
+
+    it 'members a blueprint defines anywhere are known: methods in any order, @ assignments in methods, :: patching, inheritance, implements', ->
+      passes "blueprint Dog\n  constructor: (@name) ->\n  rename: (n) -> @nick = n\n  show: -> @nick\n  a: -> @b()\n  b: -> 1\nd = make Dog 'rex'\nd.speak = 1\nd.nick\nd.a()", parser
+      passes "blueprint P\np = make P\nP::late = -> 'late'\nx = p.late()", parser
+      passes "blueprint A\n  constructor: (@a) ->\nblueprint B inheritsFrom A\n  constructor: -> super 1\n  f: -> @a\nb = make B\nv = b.a", parser
+      passes "struct Named\n  name :: String\nblueprint U implements Named\n  constructor: (@name) ->\nu = make U 'a'\nv = u.name", parser
+
+    it 'a blueprint with an unknown parent, a plain object literal and an Any value stay open', ->
+      passes "blueprint AppError inheritsFrom Error\n  constructor: (@code) ->\ne = make AppError 1\nm = e.message", parser
+      passes "blueprint Form inheritsFrom React.Component\n  render: -> @props.name\nf = make Form\nf.setState {}", parser
+      passes "o = {a: 1}\nb = o.b\no.c = 3\nx = JSON.parse '{}'\ny = x.anything", parser
+
+    it 'a member the program gives an instance from outside is not a typo (structs stay strict)', ->
+      passes "blueprint Doc\n  save: -> @model.put @\nblueprint Store\n  hydrate: (row) ->\n    d = make Doc\n    Object.defineProperty d, 'model', {value: this}\n    d", parser
+      fails "struct Point\n  x :: Int\np :: Point = {x: 1}\no = {}\no.z = 1\nq = p.z", parser, /Point has no member z/
+
     it 'typed constructor parameters give make its argument types', ->
       fails "blueprint G\n  constructor: (@name :: String) ->\ng = make G 5", parser, /expected String, but this value is Int/
       passes "blueprint G\n  constructor: (@name :: String, @age :: Int = 1) ->\ng = make G 'Ana', 2", parser
