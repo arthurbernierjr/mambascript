@@ -1,0 +1,58 @@
+# A typed order service: the same program as typed.ts, annotation for annotation.
+struct Item
+  id :: String
+  name :: String
+  price :: Float
+  qty :: Int
+
+struct Order
+  id :: String
+  customer :: String
+  items :: Item[]
+  shipped :: Boolean
+
+struct Summary
+  orders :: Int
+  revenue :: Float
+  pending :: String[]
+
+lineTotal = (item :: Item) :: Float -> item.price * item.qty
+
+orderTotal = (order :: Order) :: Float ->
+  total :: Float = 0
+  forEvery item in order.items
+    total += lineTotal item
+  total
+
+summarise = (orders :: Order[]) :: Summary ->
+  revenue :: Float = 0
+  pending :: String[] = []
+  forEvery order in orders
+    revenue += orderTotal order
+    pending.push order.customer unless order.shipped
+  {orders: orders.length, revenue, pending}
+
+makeOrder = (id :: String, customer :: String, prices :: Float[]) :: Order ->
+  items :: Item[] = []
+  forEvery price, i in prices
+    items.push {id: "#{id}-#{i}", name: "item #{i}", price, qty: i + 1}
+  {id, customer, items, shipped: no}
+
+blueprint Ledger
+  constructor: (@orders :: Order[] = []) ->
+  add: (order :: Order) :: Ledger ->
+    @orders.push order
+    this
+  ship: (id :: String) :: Boolean ->
+    forEvery order in @orders when order.id is id
+      order.shipped = yes
+      return yes
+    no
+  summary: :: Summary -> summarise @orders
+
+ledger = make Ledger
+ledger.add makeOrder 'a', 'Ada', [9.5, 3.25]
+ledger.add makeOrder 'b', 'Bo', [12]
+ledger.ship 'a'
+report :: Summary = ledger.summary()
+present report
