@@ -1,0 +1,2 @@
+# typecheck
+xs :: Int[] = [1, 'two']

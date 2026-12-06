@@ -40,13 +40,26 @@ describe.each(parsers) 'types (%s)', (parser) ->
       passes "x :: Int? = nothing\nx = 3", parser
       fails "y :: Int = nothing", parser, /Int/
 
+    it 'an unknown type name is reported, with nearby names', ->
+      {error} = check "x :: Wat = nothing", parser
+      expect(error.message).toMatch /Wat is not a known type/
+      expect(error.message).toMatch /errors#ms2010/
+      expect(error.message).not.toMatch /declared as Wat/
+      fails "x :: Intt = 1", parser, /Nearby names: Int/
+      fails "xs :: Wat[] = [1]", parser, /Wat is not a known type/
+      passes "struct Wat\n  n :: Int\nx :: Wat = {n: 1}", parser
+      passes "cart :: Object = {tee: 2, hoodie: 1}", parser
+      {error: objectError} = check "bad :: Object = 5", parser
+      expect(objectError.message).toMatch /declared as Object/
+      expect(objectError.message).not.toMatch /not a known type/
+
     it 'arrays of a type', ->
       passes "xs :: Int[] = [1, 2]\nnames :: String[] = []", parser
       fails "xs :: Int[] = ['two']", parser, /Int\[\]/
       fails "xs :: Int[] = [1]\nxs = ['a']", parser, /Int\[\]/
 
     it 'a mixed array literal is rejected; it fits Any[]; objects differing in optional members fit a struct array', ->
-      fails "xs :: Int[] = [1, 'two']", parser, /Int\[\].*Mixed\[\]/
+      fails "xs :: Int[] = [1, 'two']", parser, /list of mixed values \(Int, String\)/
       passes "xs :: Any[] = [1, 'two']", parser
       passes "struct Day\n  id :: String\n  chips :: String[]?\ndays :: Day[] = [{id: 'a', chips: ['x']}, {id: 'b'}]", parser
       fails "struct Day\n  id :: String\n  chips :: String[]?\ndays :: Day[] = [{id: 'a'}, {id: 2}]", parser, /Day\[\]/
@@ -54,7 +67,7 @@ describe.each(parsers) 'types (%s)', (parser) ->
     it 'an if or consider used as a value must agree with the annotation in every branch', ->
       fails "n :: Int = if yes then 1 else ''", parser, /Int.*Mixed/
       passes "n :: Int = if yes then 1 else 2", parser
-      fails "arr :: Number[] = (i for i in [1, 2, ''])", parser, /Mixed/
+      fails "arr :: Number[] = (i for i in [1, 2, ''])", parser, /list of mixed values/
 
     it 'nested array types: T[][] and deeper', ->
       passes "grid :: String[][] = [['a'], ['b', 'c']]\ncube :: Int[][][] = [[[1]]]\nempty :: Int[][] = []", parser
@@ -127,9 +140,17 @@ describe.each(parsers) 'types (%s)', (parser) ->
       passes "blueprint G\n  constructor: (@name :: String, @age :: Int = 1) ->\ng = make G 'Ana', 2", parser
       passes "blueprint G\n  constructor: (@name) ->\ng = make G 5", parser
 
+    it 'a rest @ parameter is an array member, and make checks the other arguments', ->
+      passes "blueprint Guild\n  constructor: (@members...) ->\n  size: -> @members.length\ng = make Guild 1, 2\nn = g.size()", parser
+      fails "blueprint Guild\n  constructor: (@members...) ->\n  bad: ->\n    s :: String = @members", parser, /Any\[\]/
+      passes "blueprint G\n  constructor: (@tag :: String, @names...) ->\ng = make G 'ok', 1, 2", parser
+      fails "blueprint G\n  constructor: (@tag :: String, @names...) ->\ng = make G 1", parser, /expected String, but this value is Int/
+
     it 'the instance carries the constructor\'s @ members, so it can be destructured', ->
       passes "blueprint Point\n  constructor: (@x, @y) ->\npt = make Point 3, 4\n{x, y} = pt", parser
       passes "blueprint Point\n  constructor: (x) ->\n    @x = x\npt = make Point 3\n{x} = pt", parser
+      passes "blueprint Player\n  constructor: (options) -> {@name, @level} = options\np = make Player {name: 'Cy', level: 2}\nv = p.name", parser
+      passes "blueprint Generated\n  forEvery name in ['red']\n    @::[name] = -> 1\ng = make Generated\nv = g.red()", parser
 
     it '@ inside a plain -> callback is Any; inside a method it is the instance', ->
       passes "struct OS\n  id :: Int\nf = (o :: OS) -> o.id\ns = {get: (cb) -> cb.call {id: 1}}\ns.get -> f @", parser

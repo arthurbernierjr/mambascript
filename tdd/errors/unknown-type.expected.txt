@@ -1,0 +1,11 @@
+unknown-type.mamba:2:3  TypeError  Wat is not a known type
+
+  1 | # typecheck
+> 2 | x :: Wat = nothing
+    |   ^^^^^^
+
+  Wat is not a built-in (Any, Boolean, Int, Float, Number, String, BigInt, Object, Null, Void) and it is not a struct or blueprint in this file. No similar name is in scope.
+
+  Fix: define a struct or blueprint named Wat before this line, or use a built-in type such as String.
+
+  See https://mambascript.org/docs/reference/errors#ms2010

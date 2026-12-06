@@ -715,8 +715,9 @@ lines = async function* (stream) {
 `yield` binds looser than every operator except `=`: `yield a + b` yields the
 sum; write `(yield x) + 1` to use a received value as an operand. Bound
 generators (`=>` with `yield`) keep `@`. A loop in tail position of a generator
-still collects its values (the collector becomes `yield*`), so end a generator
-with an explicit `return` when the loop's values are not wanted. `yield` cannot
+collects the values it yields (the collector becomes `yield*`). A tail loop that
+contains `return`, or that does not yield, stays a statement. End a generator
+with an explicit `return` when a yielding loop's values are not wanted. `yield` cannot
 appear at the top level, in a constructor or directly in a blueprint body
 (MS4001); `yield from` needs an iterable (MS4002); a `from` loop takes one
 variable and no `own` or `by` (MS4003).
@@ -925,6 +926,9 @@ and the fix):
 | MS2002 | double bind: a name was declared twice with different types |
 | MS2004 | unknown type |
 | MS2007 | BigInt and Int cannot be mixed |
+| MS2008 | a blueprint does not define a member of the struct it implements |
+| MS2009 | a member the type does not have |
+| MS2010 | an unknown type name |
 
 **Modules**
 

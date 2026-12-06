@@ -85,6 +85,30 @@ describe.each([['fast'], ['peg']]) 'generators (%s)', (parser) ->
     {out} = run src, parser
     expect(out[0]).toEqual [1, 1, 2, 2]
 
+  it 'a return inside a tail loop is a real return', ->
+    src = """
+      take = (s, c) ->
+        forEvery v from s
+          yield v
+          return if c is 0
+      present Array.from take([1, 2, 3], 0)
+    """
+    {out} = run src, parser
+    expect(out[0]).toEqual [1]
+    expect(js(src, parser)).not.toMatch /yield\*/
+
+  it 'a tail loop that does not yield stays a statement', ->
+    src = """
+      g = (xs) ->
+        yield 1
+        forEvery x from xs
+          x
+      present Array.from g([9])
+    """
+    {out} = run src, parser
+    expect(out[0]).toEqual [1]
+    expect(js(src, parser)).not.toMatch /yield\*/
+
   it 'yield inside consider and attempt used as values', ->
     src = """
       g = ->

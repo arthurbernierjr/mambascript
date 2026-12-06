@@ -86,10 +86,12 @@ CASES = [
 # Type errors (typeCheck: 'error').
 TYPE_CASES = [
   {src: 'x :: Int = "a"', code: 'MS2001', headline: /x is declared as Int, but this value is String/, fixed: 'x :: Int = 1'}
+  {src: "xs :: Int[] = [1, 'two']", code: 'MS2001', headline: /list of mixed values \(Int, String\)/, fixed: "xs :: Any[] = [1, 'two']"}
   {src: 'f :: Int -> Int = (n) -> "nope"', code: 'MS2001', headline: /expected Int, but this value is String/, fixed: 'f :: Int -> Int = (n) -> n'}
   {src: 'struct Point\n  x :: Int\np :: Point = {x: 1}\nz = p.z', code: 'MS2009', headline: /Point has no member z/, fixed: 'struct Point\n  x :: Int\np :: Point = {x: 1}\nz = p.x'}
   {src: 'struct Named\n  name :: String\nblueprint Ghost implements Named\n  constructor: ->', code: 'MS2008', headline: /Ghost implements Named but does not define name/, fixed: 'struct Named\n  name :: String\nblueprint Ghost implements Named\n  constructor: (@name) ->'}
   {src: 'x :: Int = 1\nx :: String = "a"', code: 'MS2002', headline: /x is declared again with a different type/, fixed: 'x :: Int = 1\ny :: String = "a"'}
+  {src: 'x :: Wat = nothing', code: 'MS2010', headline: /Wat is not a known type/, fixed: 'x :: String = "wat"'}
 ]
 
 describe 'error messages (fast parser)', ->

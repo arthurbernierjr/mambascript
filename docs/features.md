@@ -459,10 +459,11 @@ compiles
 
 **Explanation.** Because everything is an expression, the value of an `if`, a `consider` or a
 comprehension can be assigned to an annotated name, and the checker requires every branch (and
-every list member) to fit. When branches disagree the checker calls the value `Mixed` (or `Mixed[]`
-for a mixed list), so `n :: Int = if c then 1 else ''` and `xs :: Int[] = [1, 'two']` are MS2001.
-A list of objects that differ only in optional members still fits. When a mixed list is what you
-mean, annotate it `Any[]`.
+every list member) to fit. When branches disagree the checker calls the value `Mixed`, so
+`n :: Int = if c then 1 else ''` is MS2001. A mixed list is not given that internal name: the
+message calls it a list of mixed values and names the member types, and the fix is to make the
+values agree or annotate the list `Any[]`. A list of objects that differ only in optional members
+still fits.
 
 **Demonstration.**
 ```mamba
@@ -482,7 +483,7 @@ present loose
 ```
 ```text
 menu.mamba:1:1  TypeError  qty is declared as Int, but this value is Mixed
-menu.mamba:1:1  TypeError  prices is declared as Int[], but this value is Mixed[]
+menu.mamba:1:1  TypeError  prices is declared as Int[], but this value is a list of mixed values (Int, String)
 menu.mamba:1:1  TypeError  labels is declared as Int[], but this value is String
 [ 1, 'two', null ]
 ```

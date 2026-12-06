@@ -1095,8 +1095,8 @@ present (i for i in [1...n] by 1)
 Running it prints `[ 1 ]` then `[]`.
 
 ```js
-for (var i$ = 1; 1 <= n ? i$ < n : i$ > n; 1 <= n ? ++i$ : --i$) { … }
-for (var i$1 = 1; i$1 < n; ++i$1) { … }
+for (var i$ = 1; 1 <= n ? i$ < n : i$ > n; 1 <= n ? ++i$ : --i$) { ... }
+for (var i$1 = 1; i$1 < n; ++i$1) { ... }
 ```
 
 ### 3.8 Spreads go through `Array.from`

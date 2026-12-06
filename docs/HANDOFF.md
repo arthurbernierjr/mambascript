@@ -6,13 +6,11 @@ was produced from are in `docs/briefs/`.
 
 ## 1. State in one paragraph
 
-The compiler (this repository, branch `mambascript-2.0`) is feature-complete for 2.0 and committed.
-`npm run build` is green: 2522 tests pass, 42 skipped, 0 fail; the whole suite passes under the
-fallback parser too (`MAMBA_PARSER=peg npx jest`). The parity gate (fast vs PEG parser) is clean,
+The compiler (this repository, branch `mambascript-2.0`) is feature-complete for 2.0.
+`npm run build` is green: 2534 tests pass, 42 skipped, 0 fail. The parity gate (fast vs PEG parser) is clean,
 and the golden gate shows every sister file's JavaScript unchanged. Six sibling projects compile on
 every build and four run their suites. **Nothing has been pushed to GitHub or published to npm; that
-is the author's decision.** Four open compiler problems remain (section 4), one of them a regression
-introduced on 2026-12-06. Fix them before shipping.
+is the author's decision.** The four compiler problems in section 4 are fixed.
 
 ## 2. The repositories (all under `<workspace>/`)
 
@@ -58,53 +56,15 @@ Sister wiring is `SISTERS` in `scripts/lib.js`.
   `expect` must end with `return`.
 - Pitfalls of the language itself, verified: `tdd/AUTHORING.md`.
 
-## 4. Open problems: fix these before shipping
+## 4. Open problems
 
-All four reproduce on the committed compiler (commit `63bfe0d`). Repros run with:
-`node -e 'const MS=require("./lib/module"); MS.compile(MS.parse(SRC,{typeCheck:"error",raw:true}),{bare:true})'`.
+The four ship-blocking compiler bugs are fixed on this branch (proved by `npm run build`:
+2534 passed, 42 skipped). Nothing has been pushed or published.
 
-### 4.1 REGRESSION (introduced 2026-12-06): a rest `@` parameter gets a false "has no member"
-```mamba
-blueprint Guild
-  constructor: (@members...) ->
-  size: -> @members.length
-```
-→ `TypeError  Guild has no member members` (MS2009) under `--strict` (a warning in the default
-mode). Cause: the MS2009 member rule (commit `efdff13`) collects constructor `@` parameters in
-`walkClass` (`src/type-walker.mamba`, the `addInstanceMember` loop over
-`node.ctor.expression.parameters`). It unwraps `DefaultParam`, but not `Rest`, whose target is
-`param.expression`. Fix: `target = target.expression if target instanceof MS.Rest` before the
-`MemberAccessOp`/`This` test. Then add a case to the MS2009 tests in
-`tdd/lang/types.spec.mamba`. The same loop also builds the synthesised constructor type: check
-that a rest `@` parameter types its argument as an array there.
-
-### 4.2 Crash: `return` inside a loop that ends a generator
-```mamba
-take = (s, c) ->
-  forEvery v from s
-    yield v
-    return if c is 0
-```
-→ internal error `expr: Cannot use a ReturnStatement as a value …` (the old uncoded message, not a
-diagnostic). Cause: a tail-position loop in a generator is collected through
-`yield* function* (accum$) {…}` (`generatorify` / `expr()` in `src/compiler.mamba`). A `return`
-inside the loop body cannot be turned into a value. Fix: when a generator's tail loop contains a
-`return` (or does not yield), do not collect it; compile it as a statement. The reference already
-tells users to end generators with an explicit `return`.
-
-### 4.3 Wrong Fix line for mixed lists
-`xs :: Int[] = [1, 'two']` reports "… but this value is Mixed[]". Its Fix suggests `xs ::
-Mixed[]`, which is itself rejected ("declared as Mixed[], but this value is Mixed[]"). `Mixed` is an
-internal name (`compareAsParent` in `src/type-scope.mamba`) and must never be offered as a type.
-Fix: in the mismatch renderer (`typeMismatch` / `reportMismatch` in `src/type-checker.mamba`), when
-the right side is `mixed`, word the headline as "a list of mixed values (Int, String)" and suggest
-`Any[]` or making the values agree.
-
-### 4.4 Unknown type name gives MS2001, not a clear message
-`x :: Wat = nothing` reports "x is declared as Wat, but this value is Null". It should say that
-`Wat` is not a known type (a struct, blueprint or built-in), with the list of near names. Add a
-code (next free: MS2010) where annotations are resolved (`resolveType` in
-`src/type-resolver.mamba` returns the bare node for an unknown name).
+- A rest `@` parameter (`constructor: (@members...) ->`) is an array member. `make` still checks each argument; a typed sibling parameter is still checked. `Object` is a built-in, so `cart :: Object = {…}` stays valid and `inheritsFrom Object` does not crash.
+- A `return` inside a generator's tail loop, and a tail loop that does not yield, stay statements. A tail loop that yields and does not return still collects through `yield*`.
+- A mixed list is reported as "a list of mixed values (Int, String)". The fix suggests `Any[]`. `Mixed` is never offered as a type.
+- An unknown type name is MS2010 ("Wat is not a known type"), with nearby names when there are any. A type parameter (`identity<T> :: T -> T`) is not an unknown name.
 
 ### Smaller, already recorded in `todos.md` (decide per item; none blocks shipping)
 - Tagged templates: escapes in the raw strings are emitted cooked (`raw"a\nb"`).
@@ -150,23 +110,22 @@ code (next free: MS2010) where annotations are resolved (`resolveType` in
 
 ## 6. Next: mambascript.org (the author's next instruction)
 
-The site repo builds and its 11 gates pass. 140 of the registry's pages render. What is left:
+Verified 2026-12-06 with a real Chromium (the UI gate falls back to a DOM-only check when Chromium is
+missing, and that fallback once hid a 1440px overflow, so run the browser gate before believing a
+green `npm test`): `npm run build && npm test` in `mambascript.org` passes all 12 gates, 151 pages
+render, 854 MambaScript blocks compile under `--strict` with both parsers, and the three link warnings
+are mapped. The home route strip wraps into two rows past 18 weeks (`routeColumns` in
+`build/render/path.mamba`). The goat-cafe (46) and create-mamba-app (32) suites pass, browser tests
+included.
 
-1. **Rebuild against the newest compiler docs.** `docs/features.md`, `vs-coffeescript.md`,
-   `vs-iced-coffeescript.md` and `docs/tests/*.md` now exist; the site registers them as `R-FEATURES`,
-   `R-VS-CS`, `R-VS-ICED`, `R-TESTS*` (`build/pages/ref.mamba`, `docOrNote`). Run `npm run build`
-   in `mambascript.org`. The last build reported 5 MambaScript blocks that did not compile; they came
-   from a half-written `features.md` and should clear now. Confirm, and fix any that remain at the
-   source.
-2. **Missing sources (81 registry pages):** the 66 course sessions (`content/learn/sessions/`,
-   written in the next round per `content/learn/PLAN.md`, with the Unit 3 additions 3.7–3.19), plus
+What is left:
+
+1. **Missing sources (81 registry pages):** the 79 course sessions (`content/learn/sessions/`,
+   written in the next round per `content/learn/PLAN.md`, including the Unit 3 additions 3.7–3.19), plus
    `ECO-LOADER` (bundlers: `mamba-goat-cafe/tools/mamba-loader.js` is the loader to document) and
    `ECO-EDITORS` (Atom package `language-mambascript` 0.2.0, VS Code extension, `mamba --json`).
    `npm test -- --strict` in the site repo fails until these exist; that is intended.
-3. **Three remaining link warnings:** `R-KEYWORDS` links `docs/reference.md`, `EX-CAFE` links
-   `../../goat-cafe`, `ECO-COMPILER` links `../mambascript-vscode-extension`. Map them in the
-   generator's compiler-repo link map or to GitHub URLs.
-4. **Deployment** is not set up. The site serves `public/` with Express 5 on port 31999
+2. **Deployment** is not set up. The site serves `public/` with Express 5 on port 31999
    (`server.mamba`). Ask the author where it is hosted before doing anything outward-facing.
 
 After the site: the course sessions (`content/learn/PLAN.md` is the PRD), then KofuJS from its

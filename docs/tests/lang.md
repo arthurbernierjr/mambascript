@@ -981,7 +981,7 @@ regressions").
 - `nullable types accept nothing; plain types do not`; `arrays of a type`; `structural object
   types`.
 - `a mixed array literal is rejected; it fits Any[]; objects differing in optional members fit a
-  struct array` (`[1, 'two']` is `Mixed[]`, not `Int[]`; `Day[]` accepts `{id: 'b'}` without the
+  struct array` (`[1, 'two']` is a list of mixed values, not `Int[]`; `Day[]` accepts `{id: 'b'}` without the
   optional `chips`).
 - `an if or consider used as a value must agree with the annotation in every branch` (`if yes
   then 1 else ''` is `Mixed`); a comprehension body too.

@@ -1,4 +1,5 @@
 _ = require './underscore'
+reporter = require './reporter'
 {Scope, ClassScope, FunctionScope }    = require './type-scope'
 
 depthOf = (id) -> if id?.isArray then (id.arrayDepth ? 1) else 0
@@ -115,6 +116,97 @@ extendType = (scope, node, givenArgs) ->
     extendFunctionType scope, node
   node
 
+# Names already reported as unknown in this compilation, so a name used twice is one error.
+# `openTypeParameters` holds the type parameters of the declaration currently being checked
+# (`identity<T> :: T -> T`), which are not structs or built-ins.
+reportedUnknown = Object.create null
+openTypeParameters = []
+resetUnknownTypes = ->
+  reportedUnknown = Object.create null
+  openTypeParameters = []
+
+pushOpenTypeParameters = (args) ->
+  n = 0
+  for arg in args ? []
+    name = arg?.identifier?.typeRef
+    if typeof name is 'string'
+      openTypeParameters.push name
+      n++
+  n
+
+popOpenTypeParameters = (n) ->
+  openTypeParameters.pop() while n-- > 0
+  return
+
+isTypeParameter = (scope, name) ->
+  return yes if name in openTypeParameters
+  while scope?
+    for v in (scope.vars ? []).concat(scope._this ? [])
+      for arg in v.identifier?.typeArguments ? []
+        return yes if arg?.identifier?.typeRef is name
+    scope = scope.parent
+  no
+
+editDistance = (a, b) ->
+  a = a.toLowerCase()
+  b = b.toLowerCase()
+  return b.length unless a.length
+  return a.length unless b.length
+  prev = [0..b.length]
+  for i in [1..a.length]
+    cur = [i]
+    for j in [1..b.length]
+      cost = if a.charAt(i - 1) is b.charAt(j - 1) then 0 else 1
+      cur[j] = Math.min cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost
+    prev = cur
+  prev[b.length]
+
+typeNamesInScope = (scope) ->
+  names = []
+  while scope?
+    for t in scope.types ? []
+      n = t.identifier?.typeRef
+      names.push n if typeof n is 'string' and n isnt 'Mixed' and n not in names
+    scope = scope.parent
+  names
+
+nearTypeNames = (scope, name) ->
+  scored = []
+  folded = name.toLowerCase()
+  for n in typeNamesInScope scope
+    continue if n is name
+    d = editDistance name, n
+    # one edit is a typo (Intt, Strng); two edits only when the names share a start,
+    # so Wat is not offered as a misspelling of Int
+    prefix = sharedPrefix folded, n.toLowerCase()
+    scored.push [d, n] if d <= 1 or (d <= 2 and prefix >= 2)
+  scored.sort (p, q) -> p[0] - q[0]
+  seen = []
+  for pair in scored
+    seen.push pair[1] unless pair[1] in seen
+    break if seen.length is 5
+  seen
+
+sharedPrefix = (a, b) ->
+  i = 0
+  i++ while i < a.length and i < b.length and a.charAt(i) is b.charAt(i)
+  i
+
+# An annotation name that is not a built-in, a struct or a blueprint. Reported once (MS2010).
+reportUnknownType = (scope, node) ->
+  return if node.implicit
+  name = node.identifier?.typeRef
+  return unless typeof name is 'string'
+  return if isTypeParameter scope, name
+  node.unknownType = yes
+  return if reportedUnknown[name]
+  reportedUnknown[name] = yes
+  near = nearTypeNames scope, name
+  nearText = if near.length then " Nearby names: #{near.join ', '}." else " No similar name is in scope."
+  why = "#{name} is not a built-in (Any, Boolean, Int, Float, Number, String, BigInt, Object, Null, Void) and it is not a struct or blueprint in this file.#{nearText}"
+  fix = if near.length then "use #{near[0]}, or define a struct or blueprint named #{name} before this line." else "define a struct or blueprint named #{name} before this line, or use a built-in type such as String."
+  reporter.add_error node, "#{name} is not a known type", {code: 'MS2010', why, fix}
+
 resolveType = (scope, node) ->
   if node.nodeType is 'identifier'
     ret = scope.getTypeByNode(node)
@@ -122,6 +214,7 @@ resolveType = (scope, node) ->
       ret = extendType scope, _.cloneDeep(ret), node.identifier.typeArguments
     unless ret
       if node.nodeType is 'identifier' # TODO: consider nested type arguments
+        reportUnknownType scope, node
         return node
       throw 'Type: '+ util.inspect(node.identifier.typeRef) + ' is not defined'
     # `T[]` / `T?` resolve through the registered type T; keep the array and
@@ -141,5 +234,5 @@ resolveType = (scope, node) ->
     throw node?.nodeType + " is not registered nodeType"
 
 module.exports = {
-  resolveType, extendType
+  resolveType, extendType, resetUnknownTypes, pushOpenTypeParameters, popOpenTypeParameters
 }
