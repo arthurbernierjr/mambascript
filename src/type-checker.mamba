@@ -121,7 +121,20 @@ isAcceptableFunctionType = (scope, left, right) ->
   isAcceptable(scope, left.returnType, right.returnType)
 
 # isAcceptable :: Types.Scope * TypeAnnotation * TypeAnnotaion -> Boolean
+# A type may refer to itself (a blueprint whose method returns the blueprint, a struct with a member
+# of its own type): a comparison already in progress for the same pair is taken as compatible.
+comparing = []
 isAcceptable = (scope, left, right) ->
+  return true if not left? or not right?
+  for pair in comparing when pair[0] is left and pair[1] is right
+    return true
+  comparing.push [left, right]
+  try
+    isAcceptableNow scope, left, right
+  finally
+    comparing.pop()
+
+isAcceptableNow = (scope, left, right) ->
   # debug 'acc left', left
   # debug 'acc right', right
   # FIXME

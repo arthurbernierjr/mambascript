@@ -99,7 +99,11 @@ course corpus compile and run against it.
   with array type arguments (`Box<String[]>`), none of which crash the checker any more. Arrays
   nest: `String[][]`, `Int[][][]` and `Box<Int[][]>` are types, a list literal of lists is inferred
   as one, a loop variable or a destructured row is one level down, and depths must match
-  (`grid :: String[][] = ['a']` is MS2001).
+  (`grid :: String[][] = ['a']` is MS2001). A member the type does not have is an error (MS2009
+  "Point has no member z"): on structs, on blueprint instances whose parents are known, and on `@`
+  inside such a blueprint; members defined anywhere in the blueprint, inherited, implemented, patched
+  through `::` or assigned to an object from outside count as known, and blueprints extending
+  something the checker cannot see, object literals and `Any` values stay open.
 - **Type checking that reports**: errors print `file:line:col  TypeError` with a
   code frame (`x is declared as Int, but this value is String`). Modes `off` /
   `warn` (default) / `error`; `--strict` and `--no-typecheck` on both CLIs;
