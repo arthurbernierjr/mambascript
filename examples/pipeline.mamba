@@ -1,12 +1,11 @@
 # Using the compiler as a library: source -> AST -> JavaScript AST -> JS.
-MambaScript = require '../lib/module'
-
+grab MambaScript from '../lib/module'
 source = """
 voltron = (parts...) ->
-  Object.assign {}, parts...
+  _.extend {}, parts...
 """
 
-ast = MambaScript.parse source, {typeCheck: 'warn', filename: 'inline.mamba'}
+ast = MambaScript.parse source, {typeCheck: 'error', filename: 'inline.mamba'}
 present "top-level statements: #{ast.body.statements.length}"
 
 jsAst = MambaScript.compile ast, bare: yes

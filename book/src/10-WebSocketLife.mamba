@@ -16,7 +16,7 @@ webpage = kup.render ->
         header, nav, section, footer {display: block}
       '''
       mambascript ->
-        log = (msg) -> console.log msg
+        log = (msg :: String) -> present msg
         color = 'rgba(255,40,20,0.7)'
         circle = (ctx, x, y) ->
           ctx.strokeStyle = color
@@ -78,7 +78,7 @@ wsHandler = (websocket) ->
   websocket.on 'data', (data) ->
     present data # process data
     blue = 'rgba(40,20,255,0.7)'
-    websocket.write JSON.stringify color: if data is '' then blue else data
+    websocket.write JSON.stringify color: if data is '' then blue otherwise data
 
   websocket.on 'close', ->
     present 'closing'
@@ -93,6 +93,6 @@ grab {viewServer} from './prelude/prelude'
 if process.env.SMOOTH_LIVE
   wsServer = ws.createServer wsHandler
   wsServer.listen 8080
-else
+otherwise
   present 'WebSocket server: would listen on port 8080 (run with SMOOTH_LIVE=1 to start it)'
 viewServer webpage

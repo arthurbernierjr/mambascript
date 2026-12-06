@@ -92,7 +92,7 @@ startServers = ->
 
 if process.env.SMOOTH_LIVE
   startServers()
-else
+otherwise
   present 'The page the server would send (the WebSocket script left out):'
   present webpage.replace /<script>[\s\S]*<\/script>/, '<script>...</script>'
   present 'Run with SMOOTH_LIVE=1 to start the WebSocket server on port 8080 and the web server on port 8000'

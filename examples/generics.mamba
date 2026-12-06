@@ -10,14 +10,13 @@ obj :: Id<Int, String> =
 # function type arguments
 map<T, U> :: T[] * (T -> U) -> U[]
 map = (list, fn) ->
-  for i in list
-    fn(i)
+  _.map list, fn
 list :: String[] = map<Int, String> [1..10], (n) -> 'i'
 present list
-# class type arguments
-class Class<A>
+# Blueprint type arguments
+blueprint Box<A>
   f :: Int -> Int
   constructor :: A -> ()
   constructor: (@a) ->
-c = new Class<Int>(1)
+c = make Box<Int> 1
 present c.a

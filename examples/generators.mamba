@@ -4,7 +4,7 @@ numbers = ->
   yield from [2, 3]      # delegate to another iterable
   yield 4
 
-present (n for n from numbers())          # [1, 2, 3, 4]
+present (n forEvery n from numbers())          # [1, 2, 3, 4]
 
 # yield is also how a generator receives values
 echo = ->
@@ -27,6 +27,6 @@ present firstThree
 
 # async generators read streams one chunk at a time
 lines = (stream) ->
-  for waitForIt chunk from stream
+  forEvery waitForIt chunk from stream
     yield chunk.toString().trim()
   return

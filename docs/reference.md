@@ -34,7 +34,7 @@ type-only declarations disappear.
 ## Program structure
 
 Indentation delimits blocks. The last expression of a function is returned.
-Functions are `->` (plain) or `=>` (bound to the enclosing `this`). Calls may
+Functions are `->` (plain) or `=>` (bound to the enclosing `@`). Calls may
 omit parentheses: `present 'hi', 42`.
 
 ### Indentation and lines
@@ -48,11 +48,12 @@ continues on the next line at the same indentation), or the next line starts
 with `.` (the chain continues), or a bracket is still open. A line that
 starts with `.` continues the innermost expression: after a trailing callback
 written without parentheses, wrap the callback to chain past it
-(`.map((x) -> x * 2)` then `.filter(...)`). Several statements may share a
+(`.map((x) -> x * 2)` then `.filter(...)`; these native array methods demonstrate
+continuation syntax, while collection transformations ordinarily use `_.map` and `_.filter`). Several statements may share a
 line separated by `;`. Arguments may continue on indented lines inside
 parentheses, and an implicit object may continue below its call:
 
-```coffee
+```mamba
 total = items
   .map((item) -> item.price)
   .reduce(((sum, price) -> sum + price), 0)
@@ -81,7 +82,7 @@ expression needs parentheses). The macros `__LINE__`, `__FILENAME__`,
 `__DATE__`, `__TIME__`, `__DATETIMEMS__` and `__MAMBA_VERSION__` are replaced
 at compile time; an unknown `__NAME__` is an error (MS1115).
 
-```coffee
+```mamba
 # the next line is JavaScript
 mask = `0xFF & ~0x0F`
 present "compiled on line #{__LINE__} of #{__FILENAME__}"
@@ -95,7 +96,7 @@ present('compiled on line ' + 3 + ' of ' + 'app.mamba');
 
 ### `blueprint` → `class`
 
-```coffee
+```mamba
 blueprint Human
   constructor: (@name) ->
   greet: -> "hi #{@name}"
@@ -117,7 +118,7 @@ Human = function () {
 
 ### `inheritsFrom` → `extends`, `super`
 
-```coffee
+```mamba
 blueprint Hero inheritsFrom Human
   constructor: (name, @power) ->
     super name
@@ -141,7 +142,7 @@ Hero = function (super$) {
 
 ### `make` → `new`
 
-```coffee
+```mamba
 art = make Human 'Art', 33
 ```
 ```js
@@ -150,7 +151,7 @@ art = new Human('Art', 33);
 
 ### `@` → `this`
 
-```coffee
+```mamba
 blueprint Counter
   constructor: -> @count = 0
   bump: -> @count += 1
@@ -173,7 +174,7 @@ Type-only; see [Types](#types). `struct` declarations produce no code.
 
 ### `module` → namespace
 
-```coffee
+```mamba
 module App.Models
   blueprint @User
     constructor: (@name) ->
@@ -195,7 +196,7 @@ The `_module_` runtime helper is prepended by `mamba` when a file uses
 
 ### `forEvery … in` → `for` over an array
 
-```coffee
+```mamba
 forEvery n in [1, 2, 3]
   present n
 ```
@@ -208,7 +209,7 @@ for (var cache$ = [1, 2, 3], i$ = 0, length$ = cache$.length; i$ < length$; ++i$
 
 ### `forEvery … of` → `for … in` over keys
 
-```coffee
+```mamba
 forEvery key, value of obj
   present key, value
 ```
@@ -222,7 +223,7 @@ for (key in obj) {
 
 ### `by` → step
 
-```coffee
+```mamba
 forEvery n in [0..10] by 2
   present n
 ```
@@ -241,8 +242,8 @@ Over a list, a negative step walks from the end (`forEvery x in list by -1` visi
 first). The step expression is evaluated once, before the loop; a variable step picks the direction
 at run time:
 
-```coffee
-walk = (s) -> (i for i in [6..0] by s)      # walk(-2) is [6, 4, 2, 0], walk(3) is []
+```mamba
+walk = (s) -> (i forEvery i in [6..0] by s)      # walk(-2) is [6, 4, 2, 0], walk(3) is []
 ```
 ```js
 walk = function (s) {
@@ -258,13 +259,13 @@ walk = function (s) {
 
 ### `when` as a loop filter
 
-```coffee
+```mamba
 eat food forEvery food in menu when food isnt 'cheese'
 ```
 
 ### `until` → `while (!…)`, `loop` → `while (true)`
 
-```coffee
+```mamba
 until done
   tick()
 
@@ -283,7 +284,7 @@ while (true) {
 
 ### `keepGoing` → `continue`, `bail` → `break`
 
-```coffee
+```mamba
 forEvery n in nums
   keepGoing if n % 2 is 0
   bail if n > 10
@@ -313,7 +314,7 @@ of a function, the right side of `=`) it stays an object, so put a result line
 after a labeled loop that ends a function. `bail name` must sit inside the
 loop it names (MS1131).
 
-```coffee
+```mamba
 rows: forEvery row, r in grid
   forEvery cell, c in row
     bail rows if cell is target
@@ -333,7 +334,7 @@ rows:
 ```
 ### `do` → call immediately
 
-```coffee
+```mamba
 forEvery n in [1, 2]
   do (n) -> setTimeout (-> present n), 10
 ```
@@ -349,7 +350,7 @@ forEvery n in [1, 2]
 
 A loop used as a value collects its body:
 
-```coffee
+```mamba
 squares = (n * n forEvery n in [1..3])
 ```
 
@@ -357,7 +358,7 @@ squares = (n * n forEvery n in [1..3])
 
 ### `if` / `then` / `otherwise` (`else`)
 
-```coffee
+```mamba
 if hungry then eat() otherwise nap()
 ```
 ```js
@@ -371,7 +372,7 @@ Postfix form: `go() if ready`. `else` still works.
 
 ### `unless` → `if (!…)`
 
-```coffee
+```mamba
 unless ready then wait()
 ```
 ```js
@@ -381,7 +382,7 @@ if (!ready)
 
 ### `consider` → `switch`, `when` → `case`, `otherwise` → `default`
 
-```coffee
+```mamba
 consider n
   when 1 then present 'one'
   when 2, 3 then present 'few'
@@ -421,7 +422,7 @@ default:
 | `a ** b` | `Math.pow(a, b)` |
 | `a < b < c` | `a < b && b < c` (chained comparison) |
 
-```coffee
+```mamba
 ok = a also b
 same = a is b
 different = a aint b
@@ -456,7 +457,7 @@ Compound assignment works with the word forms too, on variables that already exi
 | `nothing`, `null` | `null` |
 | `missing`, `undefined` | `void 0` |
 
-```coffee
+```mamba
 a = nothing
 b = missing
 lights = on
@@ -494,7 +495,7 @@ exclusive; slices `list[1..3]`, `list[2..]`, `list[-2..]`, `text[1...3]`
 (an array, a string, `arguments`, a Set, a Map's `values()`, a generator): it
 compiles to `Array.from(value)`.
 
-```coffee
+```mamba
 name = 'Mamba'
 greeting = "hello #{name.toUpperCase()}, you have #{count + 1} messages"
 poem = """
@@ -521,7 +522,7 @@ parameter defaults), so a `null` in the data is replaced too. Defaults run
 left to right, only when needed, and may use names bound earlier in the same
 pattern.
 
-```coffee
+```mamba
 {name, age = 18, address: {city = 'NYC'}} = person
 [first = 'a', second] = letters
 greet = ({name, greeting = 'Hello'}) -> "#{greeting}, #{name}"
@@ -554,7 +555,7 @@ copy own enumerable keys only, shallowly, in source order; a later spread
 overwrites an earlier key; spreading `nothing` or `missing` adds nothing. The
 dots go after the expression, as in `f args...` and `[first, rest...]`.
 
-```coffee
+```mamba
 {id, password, safe...} = user
 clone = {user..., active: yes}
 merged = {defaults..., options..., version: 2}
@@ -580,7 +581,7 @@ forms in `strings.raw`) followed by the interpolated values. `#{…}` becomes
 ordinary call, and `` tag`…` `` is an error (MS1132), because backticks hold
 embedded JavaScript.
 
-```coffee
+```mamba
 present upper"hello #{name}, you are #{age}"
 query = sql"""
   SELECT * FROM users
@@ -599,7 +600,7 @@ WHERE id = ${id}`;
 key expression runs once. In a pattern, `{[key]: v} = obj` reads `obj[key]`.
 Braces are required (MS1129 otherwise).
 
-```coffee
+```mamba
 key = 'score'
 stats = {[key]: 10, ["#{key}Max"]: 100, total: 1}
 {[key]: current} = stats
@@ -615,7 +616,7 @@ current = stats[key];
 
 ### `x?`, `x exists`
 
-```coffee
+```mamba
 if token exists then go()
 ```
 ```js
@@ -626,7 +627,7 @@ When `token` is known to be declared, the check shortens to `token != null`.
 
 ### `a ? b`, `a orElse b` → existential default
 
-```coffee
+```mamba
 name = input orElse 'anon'
 ```
 ```js
@@ -635,7 +636,7 @@ name = 'undefined' !== typeof input && null != input ? input : 'anon';
 
 ### `a?.b`, `a?[i]`, `a?()` → soak
 
-```coffee
+```mamba
 name = user?.profile?.name
 ```
 ```js
@@ -644,7 +645,7 @@ name = 'undefined' !== typeof user && null != user && null != user.profile ? use
 
 ### `a ?= b` → assign when null
 
-```coffee
+```mamba
 options ?= {}
 ```
 ```js
@@ -659,12 +660,12 @@ else
 A function that contains `yield` is a generator: calling it returns an
 iterator, each `yield` hands out one value and pauses, and the function's
 last expression is the iterator's final value. `yield from` delegates to
-another iterable. `for x from iterable` (or `forEvery x from …`) walks any
+another iterable. `forEvery x from iterable` walks any
 iterable, including generators, strings, Maps and Sets; a function that uses
-both `waitForIt` and `yield` is an async generator and `for waitForIt x from
+both `waitForIt` and `yield` is an async generator and `forEvery waitForIt x from
 source` walks an async iterable.
 
-```coffee
+```mamba
 numbers = ->
   yield 1
   yield from [2, 3]
@@ -674,12 +675,12 @@ echo = ->
   received = yield 'ready'
   yield "got #{received}"
 
-present (n for n from numbers())
+present (n forEvery n from numbers())
 forEvery n from numbers() when n > 1
   present n
 
 lines = (stream) ->
-  for waitForIt chunk from stream
+  forEvery waitForIt chunk from stream
     yield chunk.toString().trim()
   return
 ```
@@ -729,7 +730,7 @@ variable and no `own` or `by` (MS4003).
 Any function whose own body contains `waitForIt` is emitted as `async`.
 Nested functions are judged separately.
 
-```coffee
+```mamba
 fetchUser = (id) ->
   res = waitForIt fetch "/users/#{id}"
   waitForIt res.json()
@@ -750,7 +751,7 @@ program in an immediately-invoked async function. `waitForIt` inside a
 
 ### `waitForAll` → `await Promise.all`
 
-```coffee
+```mamba
 load = -> waitForAll [fetchA(), fetchB()]
 ```
 ```js
@@ -763,7 +764,7 @@ load = async function () {
 
 ### `attempt` / `onFail` / `regardless` → `try` / `catch` / `finally`
 
-```coffee
+```mamba
 attempt
   risky()
 onFail err
@@ -786,7 +787,7 @@ allowed.
 
 ### `panic` → `throw`
 
-```coffee
+```mamba
 panic 'something broke'
 panic err
 ```
@@ -801,7 +802,7 @@ is thrown as is. `throw` still works.
 
 ### `present` → `console.log`, `complain` → `console.warn`
 
-```coffee
+```mamba
 present 'hello', 42
 complain 'careful now'
 ```
@@ -966,7 +967,7 @@ nearest `package.json`; the default is CommonJS, byte-identical to 0.5.x.
 | `share * from 'm'` | `Object.assign(module.exports, require('m'))` | `export * from 'm'` |
 | `waitForIt import('m')` | `await import('m')` | `await import('m')` |
 
-```coffee
+```mamba
 grab express from 'express'
 grab {join, resolve: abs} from 'path'
 grab * as fs from 'fs/promises'
@@ -1026,15 +1027,15 @@ Annotations are optional. Whatever you leave out is `Any`.
 | `T...` | splat parameter type |
 | `struct Name` + indented `m :: T` lines | named structural type |
 | `struct Name implements A, B` | structural extension |
-| `struct S<T, U>`, `blueprint C<A>`, `f<T> :: …`, `f<Int> x`, `new C<Int>` | generics |
+| `struct S<T, U>`, `blueprint C<A>`, `f<T> :: …`, `f<Int> x`, `make C<Int>` | generics |
 | `blueprint X inheritsFrom Y implements Z` | class with structural check |
 
 Built-in types: `Any`, `String`, `Int`, `Float` (extends `Int`), `Number`
 (extends `Float`), `Boolean`, `Null`, `Undefined`, `Void`.
 
-```coffee
+```mamba
 n :: Int = 3
-x :: Number? = null
+x :: Number? = nothing
 list :: Int[] = [1, 2, 3]
 add :: (Int, Int) -> Int = (a, b) -> a + b
 mul :: Int * Int -> Int = (a, b) -> a * b
@@ -1084,9 +1085,11 @@ an `Any` value stay open. Unknown patterns are accepted with a warning.
 
 `_` is Underscore ported to MambaScript (`src/underscore.mamba`). Using it
 inserts `var _ = require('mambascript/stdlib')`; it is also
-`MambaScript.stdlib` and `require 'mambascript/stdlib'`. No global is created.
+`MambaScript.stdlib` and `grab stdlib from 'mambascript/stdlib'`. No global is created.
+Keep `_` free for this library: do not bind it as a discarded parameter, pattern member or
+loop variable. In the interactive REPL, `_` is the last result and `stdlib` is the library.
 
-```coffee
+```mamba
 evens = _.filter [1, 2, 3, 4], (n) -> n % 2 is 0
 ```
 ```js
@@ -1105,12 +1108,18 @@ evens = _.filter([1, 2, 3, 4], function (n) {
 | Utilities | `noConflict`, `identity`, `times`, `mixin`, `uniqueId`, `template`, `templateSettings`, chaining via `_(obj).chain()` |
 
 `cloneDeep` copies plain objects, arrays, dates and regexps, preserves cycles,
-and shares anything else. `each`, `find` and `last` tolerate `null`.
+and copies ordinary instance own properties while retaining their prototype. Functions remain shared.
+Do not use it as a universal copier for Maps, Sets, DOM nodes or other special runtime objects.
+`each`, `find` and `last` tolerate `nothing`. `groupBy`, `indexBy` and `countBy` accept
+property-name strings; `sortBy`, `min` and `max` need callbacks when selecting a property.
+`extend` and `defaults` mutate their first argument; use a fresh target for a shallow copy.
+`last` has no count option, and `flatten` has no shallow option. Chain with
+`_(items).chain()…value()`, not `_.chain(items)`.
 
 ## MambaView
 
-HTML string renderer (`src/black.mamba`). `{MambaView} = require 'mambascript'`,
-`MambaScript.BlackMamba` (alias), `require 'mambascript/mambaview'`.
+HTML string renderer (`src/black.mamba`). `grab {MambaView} from 'mambascript'`,
+`MambaScript.BlackMamba` (alias), `grab MambaView from 'mambascript/mambaview'`.
 
 | | |
 |---|---|
@@ -1136,7 +1145,7 @@ attributes are omitted; function values render as inline handlers.
 Options: `locals` (an object whose keys become variables), `hardcode` (same but
 inlined at compile time), `format` (indent and newline), `autoescape`, `cache`.
 
-```coffee
+```mamba
 MambaView.render ->
   doctype 5
   html ->
@@ -1150,7 +1159,7 @@ MambaView.render ->
 ## Decision
 
 Element builder for React, Preact or any object with `createElement` and
-`isValidElement` (`src/decision.mamba`). `require 'mambascript/decision'` or
+`isValidElement` (`src/decision.mamba`). `grab Decision from 'mambascript/decision'` or
 `MambaScript.Decision`.
 
 | | |
@@ -1168,9 +1177,9 @@ First-argument selector `'#id.a.b'` sets `id` and merges `className`; `data:
 element or component children pass straight through; void elements throw when
 given content.
 
-```coffee
-Decision = require 'mambascript/decision'
-React = require 'react'
+```mamba
+grab Decision from 'mambascript/decision'
+grab React from 'react'
 {useState} = React
 $ = Decision(React).$
 
@@ -1184,7 +1193,7 @@ share Counter
 
 ## API
 
-`MambaScript = require 'mambascript'`
+`grab MambaScript from 'mambascript'`
 
 | Member | Signature | Notes |
 |---|---|---|

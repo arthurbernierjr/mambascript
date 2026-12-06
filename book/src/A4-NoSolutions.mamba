@@ -8,7 +8,7 @@ grab fs from "fs"
 grab path from "path"
 
 String::contains = (pattern) ->
-  ///#{pattern}///.test this
+  ///#{pattern}///.test @
 
 leadingWhitespace = (str) ->
   (str.match /(\s*)\w/)[1] ? ""
@@ -40,7 +40,7 @@ stripSolutions = (lines) ->
       concat line
       indent = leadingWhitespace line
       concat "#{indent}process.exit() # Replace this line with your solution"
-    else if inSolution
+    otherwise if inSolution
       if line.contains "'--- End of Exercise ---'"
         concat line
         inSolution = no

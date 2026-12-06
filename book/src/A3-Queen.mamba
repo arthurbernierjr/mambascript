@@ -6,7 +6,7 @@ start = Date.now()
 # Create variations to try
 permute = (L) ->
   n = L.length
-  return ([elem] for elem in L) if n is 1
+  return ([elem] forEvery elem in L) if n is 1
   [a, L] = [[L[0]], L.slice 1]
   result = []
   forEvery p in permute L
@@ -23,14 +23,14 @@ test = (p, n) ->
   no
 
 # N queens solver
-nQueen = (n) ->
+nQueen = (n :: Int) ->
   result = []
   forEvery p in permute [0...n]
     result.push p unless test p, n
   result
 
 # Repeat a string a number of times
-rep = (s, n) -> (s for i in [0...n]).join ''
+rep = (s :: String, n :: Int) :: String -> (s forEvery i in [0...n]).join ''
 
 # Display a board with a solution
 printBoard = (solution) ->
@@ -39,11 +39,11 @@ printBoard = (solution) ->
   forEvery pos, row in solution
     board += "#{end - row} #{rep ' ☐ ', pos} ♕ #{rep ' ☐ ', end - pos - 1}\n"
   # Using radix 18 hack!
-  board += '   ' + (n.toString(18) for n in [10...18]).join('  ').toUpperCase()
+  board += '   ' + (n.toString(18) forEvery n in [10...18]).join('  ').toUpperCase()
   board + "\n"
 
 # Find all solutions
-solve = (n) ->
+solve = (n :: Int) ->
   forEvery solution, count in nQueen n
     present "Solution #{count+1}:"
     present printBoard solution
