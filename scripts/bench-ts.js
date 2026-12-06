@@ -114,12 +114,21 @@ const mambaCold = coldBest(process.execPath, [path.join(ROOT, 'bin', 'mamba'), '
 const tscCold = coldBest(process.execPath, [tsc, '--outDir', path.join(tsDir, 'cold-out'), '--target', 'ES2020', '--skipLibCheck', '--types', smallTs]);
 const nodeCold = coldBest(process.execPath, ['-e', '0']);
 
+// --- typed against typed: the same annotated program in both languages, checked compile ----------
+const typedMamba = fs.readFileSync(path.join(__dirname, 'bench', 'typed.mamba'), 'utf8');
+const typedTs = fs.readFileSync(path.join(__dirname, 'bench', 'typed.ts'), 'utf8');
+const typedMambaMs = best(() => { for (let i = 0; i < 20; i++) MambaScript.js(MambaScript.compile(MambaScript.parse(typedMamba, { raw: true, optimise: true, typeCheck: 'warn', warn: () => {}, filename: 'typed.mamba' }), { bare: true })); }) / 20;
+const typedName = path.join(ROOT, 'lib.bench-ts', 'corpus', 'typed.ts');
+const typedMap = new Map([[typedName, typedTs]]);
+const typedTsMs = best(() => { for (let i = 0; i < 20; i++) { const p = ts.createProgram([typedName], compilerOptions, makeHost(typedMap)); ts.getPreEmitDiagnostics(p); p.emit(); } }, 3) / 20;
+
 // --- report --------------------------------------------------------------------------------------
 const rows = [
   ['cold start, one small file (CLI)', `${mambaCold.toFixed(0)} ms`, `${tscCold.toFixed(0)} ms`, `node itself: ${nodeCold.toFixed(0)} ms`],
   ['parse only', `${kbps(mambaBytes, mambaParse).toFixed(0)} KB/s`, `${kbps(tsBytes, tsParse).toFixed(0)} KB/s`, 'MambaScript.parse vs ts.createSourceFile'],
   ['transpile, no type check', `${kbps(mambaBytes, mambaTranspile).toFixed(0)} KB/s`, `${kbps(tsBytes, tsTranspile).toFixed(0)} KB/s`, 'full compile (typeCheck off) vs ts.transpileModule'],
   ['compile with type checking', `${kbps(mambaBytes, mambaChecked).toFixed(0)} KB/s (${mambaChecked.toFixed(0)} ms)`, `${kbps(tsBytes, tsChecked - tsLibOnly).toFixed(0)} KB/s (${(tsChecked - tsLibOnly).toFixed(0)} ms + ${tsLibOnly.toFixed(0)} ms lib.d.ts)`, 'typeCheck warn vs createProgram + getPreEmitDiagnostics + emit, skipLibCheck'],
+  ['typed program, checked compile (same annotated program in both languages)', `${typedMambaMs.toFixed(2)} ms`, `${typedTsMs.toFixed(2)} ms (+ lib.d.ts once)`, 'scripts/bench/typed.mamba vs typed.ts, 20 compiles per round'],
   ['resident memory after the checked run', `${(mambaRss / 1048576).toFixed(0)} MB`, `${(tsRss / 1048576).toFixed(0)} MB`, 'same process, TypeScript measured after MambaScript'],
 ];
 const header = `Corpus: ${corpus.length} programs, ${(mambaBytes / 1024).toFixed(0)} KB of MambaScript; the JavaScript it compiles to (${(tsBytes / 1024).toFixed(0)} KB) is TypeScript's input. Best of ${ROUNDS} rounds after a warm-up; node ${process.version}, typescript ${ts.version}, MambaScript ${MambaScript.VERSION}, ${new Date().toISOString().slice(0, 10)}.`;
