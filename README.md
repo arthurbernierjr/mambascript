@@ -525,7 +525,7 @@ npm run check:sync       # lib/ matches compile(src/)
 npm run check:deps       # nothing requires a package outside Node's builtins
 npm run vendor:verify    # vendored trees match their recorded versions and patches
 npm run compat           # compile the sister projects with the current compiler (the two sites, the
-                         # playground, mamba-cookout, the original private-reference-api: SISTERS in scripts/lib.js)
+                         # playground and public example apps: SISTERS in scripts/lib.js)
 npm run compat:test      # run the sister projects' own jest suites against lib/ (the build does this last)
 npm run bench            # load, parse and compile throughput per parser; `node scripts/bench.js lib lib.prev` compares builds
 node scripts/parity.js   # both parsers over every .mamba file: positions, JS, source maps, warnings must match

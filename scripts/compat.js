@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Real-world compatibility gate: compile every .mamba file of the sister projects (the SISTERS
-// list in scripts/lib.js: the two sites, the playground, mamba-cookout and the original
-// private-reference-api) with a given compiler. Any compile failure exits 1.
+// list in scripts/lib.js) with a given compiler. Any compile failure exits 1.
 //
 //   node scripts/compat.js [--compiler lib.stage2] [--dir ../other-project]... [--golden lib [--golden-allow FILE]]
 'use strict';
