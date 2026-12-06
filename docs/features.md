@@ -3058,3 +3058,248 @@ loadMenu = async function (file) {
 };
 export { loadMenu };
 ```
+
+## Algorithms
+
+### 94. Binary search
+
+**Explanation.** Binary search halves a sorted range until it finds the target or the range is
+empty: O(log n). `(lo + hi) >> 1` is the midpoint without floating point, `consider` with no subject
+reads as the three cases, and a multiple assignment like `[lo, hi] = [0, items.length - 1]` sets up
+the window. The same loop, returning `lo` instead of `-1`, gives the insertion point.
+
+**Demonstration.**
+```mamba
+search = (items, target) ->
+  [lo, hi] = [0, items.length - 1]
+  while lo <= hi
+    mid = (lo + hi) >> 1
+    consider
+      when items[mid] is target then return mid
+      when items[mid] < target then lo = mid + 1
+      otherwise hi = mid - 1
+  -1
+
+insertionPoint = (items, target) ->
+  [lo, hi] = [0, items.length]
+  while lo < hi
+    mid = (lo + hi) >> 1
+    if items[mid] < target then lo = mid + 1 else hi = mid
+  lo
+
+levels = [1, 4, 9, 16, 25, 36]
+present search(levels, 16), search(levels, 5), search([], 1)
+present insertionPoint levels, 10
+```
+```text
+3 -1 -1
+3
+```
+
+### 95. Sorting: merge sort and comparators
+
+**Explanation.** Merge sort splits the list with slices (`items[...mid]`, `items[mid..]`), sorts
+each half recursively and merges them: O(n log n) and stable. The built-in `sort` takes a
+comparator, and a quirk from JavaScript: without one it compares as strings, so
+`[10, 9, 1].sort()` puts 10 before 9. Chain comparators with `or` to sort by several keys, since `0` (a tie) is falsy.
+
+**Demonstration.**
+```mamba
+mergeSort = (items) ->
+  return items if items.length <= 1
+  mid = items.length >> 1
+  [left, right] = [mergeSort(items[...mid]), mergeSort(items[mid..])]
+  merged = []
+  while left.length and right.length
+    merged.push (if left[0] <= right[0] then left.shift() else right.shift())
+  [merged..., left..., right...]
+
+present mergeSort([38, 27, 43, 3, 9, 82, 10]).join ' '
+present [10, 9, 1].sort(), [10, 9, 1].sort (a, b) -> a - b
+
+players = [{name: 'Cy', level: 5}, {name: 'Ana', level: 9}, {name: 'Ben', level: 5}]
+byLevelThenName = (a, b) -> (b.level - a.level) or a.name.localeCompare b.name
+present (p.name for p in players.sort byLevelThenName)
+```
+```text
+3 9 10 27 38 43 82
+[ 1, 10, 9 ] [ 1, 9, 10 ]
+[ 'Ana', 'Ben', 'Cy' ]
+```
+
+### 96. Two pointers
+
+**Explanation.** Two indices walking toward each other over a sorted list find a pair with a given
+sum in O(n) and O(1) space: move the left one up when the sum is too small and the right one down
+when it is too large. Destructuring assignment keeps both pointers on one line, and the same shape
+checks palindromes and reverses in place.
+
+**Demonstration.**
+```mamba
+pairWithSum = (prices, budget) ->
+  [i, j] = [0, prices.length - 1]
+  while i < j
+    sum = prices[i] + prices[j]
+    return [prices[i], prices[j]] if sum is budget
+    if sum < budget then i += 1 else j -= 1
+  nothing
+
+isPalindrome = (text) ->
+  letters = text.toLowerCase().replace /[^a-z]/g, ''
+  [i, j] = [0, letters.length - 1]
+  while i < j
+    return no if letters[i] isnt letters[j]
+    [i, j] = [i + 1, j - 1]
+  yes
+
+present pairWithSum [2, 3, 5, 8, 13], 16
+present pairWithSum [2, 3], 100
+present isPalindrome('Taco cat'), isPalindrome('ramen')
+```
+```text
+[ 3, 13 ]
+null
+true false
+```
+
+### 97. Sliding window
+
+**Explanation.** A window over a list or string grows on the right and shrinks on the left, each
+index moving at most n times, so problems like "longest stretch without repeats" run in O(n).
+A `Map` remembers where each item was last seen, and `Math.max` jumps the left edge past a
+repeat. Fixed-size windows update a running sum by adding the new item and subtracting the old.
+
+**Demonstration.**
+```mamba
+longestUnique = (text) ->
+  lastSeen = make Map
+  [left, best] = [0, '']
+  forEvery char, right in text
+    left = Math.max left, lastSeen.get(char) + 1 if lastSeen.has char
+    lastSeen.set char, right
+    best = text[left..right] if right - left + 1 > best.length
+  best
+
+bestStreak = (scores, size) ->
+  sum = scores[...size].reduce ((a, b) -> a + b), 0
+  best = sum
+  forEvery i in [size...scores.length] by 1
+    sum += scores[i] - scores[i - size]
+    best = Math.max best, sum
+  best
+
+present longestUnique 'abcabcbb'
+present longestUnique 'ramenmenu'
+present bestStreak [3, 1, 4, 1, 5, 9, 2, 6], 3
+```
+```text
+abc
+ramen
+17
+```
+
+### 98. Recursion and backtracking
+
+**Explanation.** Backtracking builds a candidate one choice at a time, recurses, then undoes the
+choice: `path.push`, recurse, `path.pop()`. A nested helper closes over the result list and the
+input, so only the changing state travels as arguments. Spreading `[path...]` snapshots the path
+when it is complete; pushing `path` itself would store the same list over and over.
+
+**Demonstration.**
+```mamba
+combos = (menu, budget) ->
+  results = []
+  pick = (start, path, left) ->
+    results.push [path...] if left is 0
+    forEvery i in [start...menu.length] by 1 when menu[i].price <= left
+      path.push menu[i].name
+      pick i + 1, path, left - menu[i].price
+      path.pop()
+    return
+  pick 0, [], budget
+  results
+
+menu = [
+  {name: 'ramen', price: 9}
+  {name: 'gyoza', price: 4}
+  {name: 'tea', price: 2}
+  {name: 'mochi', price: 3}
+]
+present combos(menu, 9).map((combo) -> combo.join ' + ')
+```
+```text
+[ 'ramen', 'gyoza + tea + mochi' ]
+```
+
+### 99. Dynamic programming
+
+**Explanation.** Dynamic programming stores the answers to smaller problems so each is solved once.
+Bottom-up, a table filled in order replaces recursion: for the fewest coins, `ways[amount]` is one
+more than the best `ways[amount - coin]`. `Array(n).fill(Infinity)` makes the table and `by 1`
+keeps the range from counting backwards when a bound is small. The same table holds the number of
+ways to reach each amount.
+
+**Demonstration.**
+```mamba
+fewestCoins = (coins, amount) ->
+  best = Array(amount + 1).fill Infinity
+  best[0] = 0
+  forEvery total in [1..amount] by 1
+    forEvery coin in coins when coin <= total
+      best[total] = Math.min best[total], best[total - coin] + 1
+  if best[amount] is Infinity then -1 else best[amount]
+
+countWays = (coins, amount) ->
+  ways = Array(amount + 1).fill 0
+  ways[0] = 1
+  forEvery coin in coins
+    ways[total] += ways[total - coin] for total in [coin..amount] by 1
+  ways[amount]
+
+present fewestCoins([1, 5, 10, 25], 63), fewestCoins([5], 3)
+present countWays [1, 2, 5], 5
+present countWays [2], 0
+```
+```text
+6 -1
+4
+1
+```
+
+### 100. Union-find
+
+**Explanation.** Union-find (a disjoint-set forest) tracks which items are connected: `find` walks
+to a root and compresses the path on the way back, `union` hangs the smaller tree under the larger,
+and both run in nearly constant time. It answers "are these two in the same group" and counts
+groups (here, guild alliances) faster than a graph search per query. Comprehensions build the
+`parent` and `size` tables in one line each.
+
+**Demonstration.**
+```mamba
+blueprint UnionFind
+  constructor: (n) ->
+    @parent = (i for i in [0...n] by 1)
+    @size = (1 for i in [0...n] by 1)
+    @groups = n
+  find: (x) ->
+    @parent[x] = @find @parent[x] unless @parent[x] is x
+    @parent[x]
+  union: (a, b) ->
+    [ra, rb] = [@find(a), @find(b)]
+    return no if ra is rb
+    [ra, rb] = [rb, ra] if @size[ra] < @size[rb]
+    @parent[rb] = ra
+    @size[ra] += @size[rb]
+    @groups -= 1
+    yes
+
+guilds = ['Owls', 'Wolves', 'Hawks', 'Bears', 'Foxes']
+alliances = make UnionFind guilds.length
+alliances.union a, b for [a, b] in [[0, 1], [2, 3], [1, 0], [3, 4]]
+present alliances.groups
+present alliances.find(4) is alliances.find(2), alliances.find(0) is alliances.find(2)
+```
+```text
+2
+true false
+```
