@@ -212,6 +212,11 @@ course corpus compile and run against it.
 
 ### Fixed
 
+- A spread in a `super` call (`super args...`, `super 'x', args...`) crashed the compiler with an
+  internal error; it compiles to `.apply(this, …)` in constructors, methods and statics.
+- `x = await p` and `f = async -> 1`, written by JavaScript habit, compiled to calls of undefined
+  functions; they are MS1124 with the `waitForIt` fix (fast parser; the PEG fallback still reads
+  them as calls).
 - Type errors were silently dropped (`has_errors` always returned false).
 - Generated symbols at the top level of bare programs were never declared
   (an implicit global, a ReferenceError in strict code and in ES modules).

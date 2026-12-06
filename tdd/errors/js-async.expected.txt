@@ -1,0 +1,10 @@
+js-async.mamba:1:8  SyntaxError  async is JavaScript; MambaScript needs no async keyword
+
+> 1 | load = async -> 1
+    |        ^^^^^
+
+  A function becomes async by itself when its body uses waitForIt or waitForAll. Written as async, this line would compile to a call of a function named async.
+
+  Fix: drop async and use waitForIt inside the function: load = -> waitForIt fetchUser id.
+
+  See https://mambascript.org/docs/reference/errors#ms1124

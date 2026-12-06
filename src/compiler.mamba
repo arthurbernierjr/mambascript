@@ -1314,6 +1314,13 @@ class exports.Compiler
     ]
 
     [CS.Super, ({arguments: args, compile, inScope, ancestry}) ->
+      superNode = this
+      # `super a, b` -> parent.call(this, a, b); `super args...` -> parent.apply(this, [a].concat(args))
+      superCall = (target) ->
+        if any args, (m) -> m.spread
+          new JS.CallExpression (memberAccess target, 'apply'), [new JS.ThisExpression, compile new CS.ArrayInitialiser superNode.arguments]
+        else
+          new JS.CallExpression (memberAccess target, 'call'), [new JS.ThisExpression].concat (map args, expr)
       classNode = find ancestry, (node) =>
         (node instanceof CS.Class) or (node.assignee instanceof CS.ProtoMemberAccessOp)
 
@@ -1350,8 +1357,7 @@ class exports.Compiler
 
       if className is 'class'
         if args.length > 0
-          calledExprs = [new JS.ThisExpression].concat (map args, expr)
-          return new JS.CallExpression (memberAccess (memberAccess (memberAccess (new JS.Identifier classNode.parent.data) , 'prototype'), functionName), 'call'), calledExprs
+          return superCall (memberAccess (memberAccess (new JS.Identifier classNode.parent.data) , 'prototype'), functionName)
         else
           return new JS.CallExpression (memberAccess (memberAccess (memberAccess (new JS.Identifier classNode.parent.data) , 'prototype'), functionName), 'apply'), [
             new JS.ThisExpression
@@ -1365,8 +1371,7 @@ class exports.Compiler
             new JS.Identifier 'arguments'
           ]
         else
-          calledExprs = [new JS.ThisExpression].concat (map args, expr)
-          new JS.CallExpression (memberAccess (memberAccess (memberAccess (memberAccess (new JS.Identifier className) , '__super__'), 'constructor'), functionName), 'call'), calledExprs
+          superCall (memberAccess (memberAccess (memberAccess (new JS.Identifier className) , '__super__'), 'constructor'), functionName)
       else
         if args.length is 0
           new JS.CallExpression (memberAccess (memberAccess (memberAccess (new JS.Identifier className) , '__super__'), functionName), 'apply'), [
@@ -1374,8 +1379,7 @@ class exports.Compiler
             new JS.Identifier 'arguments'
           ]
         else
-          calledExprs = [new JS.ThisExpression].concat (map args, expr)
-          new JS.CallExpression (memberAccess (memberAccess (memberAccess (new JS.Identifier className) , '__super__'), functionName), 'call'), calledExprs
+          superCall (memberAccess (memberAccess (new JS.Identifier className) , '__super__'), functionName)
     ]
 
     [CS.Module, ({ident, body}) ->
