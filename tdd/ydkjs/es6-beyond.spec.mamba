@@ -37,6 +37,7 @@ describe 'ydkjs: ES6 & Beyond', ->
       expect(compile "f = -> waitForIt p").toMatch /async function/
       expect(compile "n = 10n").toMatch /10n/
       expect(compile "m = make Map").toMatch /new Map/
+      expect(compile "Object.groupBy [1, 2], (n) -> n % 2").toMatch /Object\.groupBy\(/
 
     it 'feature testing with typeof, and a polyfill that only fills the gap when it exists', ->
       expect(typeof Symbol).toBe 'function'
@@ -492,7 +493,7 @@ describe 'ydkjs: ES6 & Beyond', ->
       expect(['a b', 'c'].flatMap (s) -> s.split ' ').toEqual ['a', 'b', 'c']
       expect(nums.at -1).toBe 44
 
-    it 'Object statics: is, assign, entries, values, fromEntries, hasOwn, groupBy', ->
+    it 'Object statics: is, assign, entries, values, fromEntries, hasOwn', ->
       expect(Object.is NaN, NaN).toBe yes
       merged = Object.assign {}, {a: 1}, {b: 2}, {a: 3}
       expect(merged).toEqual {a: 3, b: 2}
@@ -500,9 +501,15 @@ describe 'ydkjs: ES6 & Beyond', ->
       expect(Object.values {x: 1, y: 2}).toEqual [1, 2]
       expect(Object.fromEntries [['k', 'v']]).toEqual {k: 'v'}
       expect(Object.hasOwn {k: 1}, 'k').toBe yes
+
+    # This is a native host API, not a compiler polyfill. Node 20 does not
+    # provide it; compilation is still checked above on every supported host.
+    groupByTest = if typeof Object.groupBy is 'function' then it otherwise it.skip
+    groupByTest 'Object.groupBy groups values when the host provides it', ->
       grouped = Object.groupBy [1, 2, 3, 4], (n) -> if n % 2 is 0 then 'even' otherwise 'odd'
       expect(grouped.even).toEqual [2, 4]
       expect(grouped.odd).toEqual [1, 3]
+      expect(Object.getPrototypeOf grouped).toBe nothing
 
     it 'Math additions: trunc, sign, cbrt, log2, log10, hypot, clz32, fround', ->
       expect(Math.trunc -4.7).toBe -4
