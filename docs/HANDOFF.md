@@ -1,3 +1,19 @@
+# Latest checkpoint: site design and ecosystem finish (December 5, 2026)
+
+The first website work package is complete locally; see `../mambascript.org/HANDOFF.md` for the
+current state. The author selected the folded-M mark. The site now renders **153/232** pages;
+the only missing sources are **79 course sessions**. All 12 normal site gates pass in real Chromium;
+854 code blocks compile strictly under both parsers with zero mismatches, and all 56 feature rows
+map to docs. The compiler coverage gate passes too. No compiler implementation changed.
+
+The compiler README and reference now document the verified ESM preload command as
+`node --import mambascript/esm.js app.mamba` (the extensionless form fails in Node).
+Next: reconcile the course map, write Unit 3's 19 sessions, then the remaining units in PRD order.
+The older handoff below records the starting state; its missing ecosystem pages and design work
+are now completed. Nothing has been pushed, published or deployed.
+
+---
+
 # Hand-off: MambaScript 2.0, end of the compiler phase (2026-12-06)
 
 Read this first. It says where everything is, what is proven, what is broken, and what to do next.
