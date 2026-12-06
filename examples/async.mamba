@@ -2,7 +2,7 @@
 # becomes async automatically; a program that uses it at the top level is
 # wrapped in an async function for you.
 
-sleep = (ms) -> make Promise (resolve) -> setTimeout resolve, ms
+sleep = (ms :: Number) -> make Promise (resolve) -> setTimeout resolve, ms
 
 fetchUser = (id :: Int) ->
   waitForIt sleep 20
@@ -10,8 +10,8 @@ fetchUser = (id :: Int) ->
 
 # waitForAll is await Promise.all
 loadTeam = (ids :: Int[]) ->
-  users = waitForAll (fetchUser id for id in ids)
-  (u.name for u in users)
+  users = waitForAll (fetchUser id forEvery id in ids)
+  _.pluck users, 'name'
 
 blueprint Report
   constructor: (@title) ->

@@ -6,10 +6,10 @@ grab {qc} from './prelude/prelude'
 
 # Pure functions
 present '--- Pure functions ---'
-add = (a, b) -> a + b
+add = (a :: Number, b :: Number) :: Number -> a + b
 present add 2, 2
 
-power = (base, exponent) ->
+power = (base :: Number, exponent :: Int) :: Number ->
   result = 1
   forEvery count in [0...exponent]
     result *= base
@@ -18,11 +18,8 @@ present power 2, 10
 
 # Exercise 7
 present '--- Exercise 7 ---'
-absolute = (number) ->
-  if number < 0
-    -number
-  otherwise
-    number
+absolute = (number :: Number) :: Number ->
+  if number < 0 then -number otherwise number
 present absolute -144
 present '--- End of Exercise ---'
 
@@ -72,7 +69,7 @@ present '--- Exercise 8 ---'
 intensify = (n) ->
   if n > 0
     n + 2
-  else if n < 0
+  otherwise if n < 0
     n - 2
   otherwise
     n
@@ -93,9 +90,8 @@ waitForIt qc.test()
 
 # Return revisited
 present '--- Return revisited ---'
-yell = (message) ->
-  present message + '!!'
-  return
+yell = (message :: String) :: Void ->
+  present "#{message}!!"
 yell 'Yow'
 
 # Local scopes
@@ -217,7 +213,7 @@ findSequence = (goal) ->
   find = (start, history) ->
     if start is goal
       history
-    else if start > goal
+    otherwise if start > goal
       nothing
     otherwise
       find(start + 5, "(#{history} + 5)") orElse find(start * 3, "(#{history} * 3)")

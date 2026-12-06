@@ -1,5 +1,6 @@
-a ?
-present a ? undefined
-a ?= "I want to be"
-
+# Word forms for the common existence/default operations.
+present a exists
+present a orElse missing
+# The assignment form ?= fills only an absent value; it preserves 0, no and ''.
+a ?= 'I want to be'
 present a

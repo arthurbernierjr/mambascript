@@ -1,0 +1,116 @@
+# Shared source audit: inspect real tokens and bindings, never keyword-shaped text.
+grab M from '../lib/module'
+grab Lexer from '../lib/lexer'
+grab Tables from '../lib/syntax-tables'
+
+REPLACEMENTS =
+  class: 'blueprint'
+  extends: 'inheritsFrom'
+  new: 'make'
+  instanceof: 'areYouA'
+  this: '@'
+  for: 'forEvery'
+  break: 'bail'
+  continue: 'keepGoing'
+  switch: 'consider'
+  else: 'otherwise'
+  try: 'attempt'
+  catch: 'onFail'
+  finally: 'regardless'
+  throw: 'panic'
+  delete: 'thanos'
+  true: 'yes'
+  false: 'no'
+  null: 'nothing'
+  undefined: 'missing'
+  '==': 'is'
+  '!=': 'isnt'
+  '&&': 'and'
+  '||': 'or'
+  '!': 'not'
+
+keywordReplacements = (code :: String) ->
+  tokens = Lexer.tokenize code
+  replacements = []
+  forEvery index in [0...tokens.n] by 1
+    kind = Tables.KIND_NAMES[tokens.kinds[index]]
+    prior = if index > 0 then Tables.KIND_NAMES[tokens.kinds[index - 1]] otherwise ''
+    after = Tables.KIND_NAMES[tokens.kinds[index + 1]]
+    text = code.slice tokens.starts[index], tokens.ends[index]
+    keepGoing if kind in ['STRING_PIECE', 'REGEX', 'HEREGEX_PIECE', 'JSLITERAL', 'STRING_START', 'STRING_END']
+    keepGoing if prior in ['DOT', 'PROTO', 'AT', 'SOAK_ACCESS'] or after is 'COLON'
+    keepGoing unless Object.prototype.hasOwnProperty.call REPLACEMENTS, text
+    replacements.push {start: tokens.starts[index], end: tokens.ends[index], line: tokens.lines[index], old: text, replacement: REPLACEMENTS[text]}
+  replacements
+
+# The generated AST exposes bindings in destructuring, loops and catch clauses too.
+# Suppress automatic builtin declarations so only authored bindings are considered.
+builtinBindingIssues = (code :: String) ->
+  ast = M.compile M.parse(code, {typeCheck: 'off'}), {bare: yes, inScope: ['_', 'present', 'complain']}
+  tree = JSON.parse JSON.stringify ast
+  issues = []
+  protectedNames = ['_', 'present', 'complain']
+  record = (id, context) ->
+    if id?.type is 'Identifier' and id.name in protectedNames
+      issues.push {line: id.loc?.start?.line orElse 1, message: "builtin #{id.name} is bound as #{context}"}
+  realLibrary = (target, node) ->
+    target?.type is 'Identifier' and target.name is '_' and node?.type is 'CallExpression' and node.callee?.name is 'require' and node.arguments?[0]?.value is 'mambascript/stdlib'
+  walk = (node) ->
+    return unless node exists and typeof node is 'object'
+    if Array.isArray node
+      walk child forEvery child in node
+      return
+    if node.type is 'AssignmentExpression' and not realLibrary node.left, node.right
+      record node.left, 'an assignment'
+    if node.type is 'UpdateExpression'
+      record node.argument, 'an update'
+    if node.type in ['FunctionExpression', 'FunctionDeclaration', 'ArrowFunctionExpression']
+      record param, 'a parameter' forEvery param in node.params
+    if node.type in ['ForInStatement', 'ForOfStatement']
+      record node.left, 'a loop variable'
+    if node.type is 'CatchClause'
+      record node.param, 'an error binding'
+    if node.type is 'VariableDeclarator' and node.init exists and not realLibrary node.id, node.init
+      record node.id, 'a declaration'
+    forEvery own key, value of node when value exists and typeof value is 'object'
+      walk value
+    return
+  walk tree
+  issues
+
+# Calls are identified in the AST, including space calls and computed property access.
+# inScope prevents the compiler's own present initializer from looking authored.
+outputCallIssues = (code :: String) ->
+  ast = M.compile M.parse(code, {typeCheck: 'off'}), {bare: yes, inScope: ['_', 'present', 'complain']}
+  tree = JSON.parse JSON.stringify ast
+  issues = []
+  walk = (node) ->
+    return unless node exists and typeof node is 'object'
+    if Array.isArray node
+      walk child forEvery child in node
+      return
+    if node.type is 'CallExpression'
+      callee = node.callee
+      if callee?.type is 'MemberExpression' and callee.object?.type is 'Identifier' and callee.object.name is 'console'
+        method = if callee.computed then callee.property?.value otherwise callee.property?.name
+        if method in ['log', 'warn']
+          issues.push {line: node.loc?.start?.line orElse 1, message: 'use present or complain for course output'}
+    forEvery own key, value of node when value exists and typeof value is 'object'
+      walk value
+    return
+  walk tree
+  issues
+
+# Preserve code-token offsets and whitespace, masking data and comments before
+# layout-only patterns run. Interpolation expressions remain visible tokens.
+codeForStylePatterns = (code :: String) :: String ->
+  tokens = Lexer.tokenize code
+  characters = (if /\s/.test char then char otherwise ' ' forEvery char in code.split '')
+  forEvery index in [0...tokens.n] by 1
+    kind = Tables.KIND_NAMES[tokens.kinds[index]]
+    keepGoing if kind in ['STRING_PIECE', 'REGEX', 'HEREGEX_PIECE', 'JSLITERAL', 'STRING_START', 'STRING_END']
+    forEvery offset in [tokens.starts[index]...tokens.ends[index]] by 1
+      characters[offset] = code[offset]
+  characters.join ''
+
+share {keywordReplacements, builtinBindingIssues, outputCallIssues, codeForStylePatterns}

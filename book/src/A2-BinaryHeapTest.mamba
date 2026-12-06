@@ -12,7 +12,7 @@ globalize qc
 sortByValue = (obj) -> sortBy obj, (n) -> n
 buildHeap = (c, a) ->
   heap = make BinaryHeap()
-  heap.push number for number in a
+  heap.push number forEvery number in a
   c.note heap
 
 declare 'heap is created empty', [], (c) ->
@@ -43,7 +43,7 @@ declare 'heap removes existing elements', [arbArray(arbInt), arbInt], (c, a, b) 
   aSort = sortByValue without a, b
   count = a.length - aSort.length
   heap = buildHeap c, a
-  heap.remove b for i in [0...count]
+  heap.remove b forEvery i in [0...count]
   forEvery n in aSort then c.assert n is heap.pop()
   c.assert heap.size() is 0
 

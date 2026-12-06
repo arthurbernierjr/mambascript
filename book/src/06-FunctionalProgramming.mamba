@@ -19,12 +19,16 @@ printArray = (array) ->
   return
 printArray [7..9]
 
+# These manual implementations teach callback flow and reduction invariants.
+# In application code use _.each, _.reduce, _.map, _.filter and _.compose.
+# The book prelude exports helpers deliberately; they are not language globals.
 # For each implementation
 present '--- For each implementation ---'
 forEach = (array, action) ->
   forEvery element in array
     action element
-  #return
+  # Intentionally collect callback results: this teaching iterator becomes map below.
+  # An application action iterator would use _.each or an explicit void return.
 forEach ['Wampeter', 'Foma', 'Granfalloon'], present
 
 # Sum with forEach
@@ -61,14 +65,14 @@ present Math.min.apply nothing, [5, 6]
 negate = (func) ->
   -> not func.apply nothing, arguments
 
-morethan = (x, y) -> x > y
+morethan = (x :: Number, y :: Number) :: Boolean -> x > y
 lessthan = negate morethan
 present lessthan 5, 7
 
 negate = (func) ->
   (args...) -> not func args...
 
-morethan = (x, y) -> x > y
+morethan = (x :: Number, y :: Number) :: Boolean -> x > y
 lessthan = negate morethan
 present lessthan 5, 7
 
@@ -79,7 +83,7 @@ reduce = (array, combine, base) ->
     base = combine base, element
   base
 
-add = (a, b) -> a + b
+add = (a :: Number, b :: Number) :: Number -> a + b
 sum = (numbers) -> reduce numbers, add, 0
 present sum [1, 10, 100]
 
@@ -95,7 +99,7 @@ bits = [1, 0, 1, 0, 0, 1, 1, 1, 0]
 present countZeroes bits
 
 count = (test, array) ->
-  reduce array, ((total, element) -> total + if test element then 1 else 0), 0
+  reduce array, ((total, element) -> total + if test element then 1 otherwise 0), 0
 
 equals = (x) ->
   (element) -> x is element
@@ -128,8 +132,13 @@ map = (array, func) ->
 # Leave out forEach arguments
 map = forEach
 
-# Could add return statement to forEach
+# A bare return would make this action-only and break the map alias.
 present map [0.01, 2, 9.89, Math.PI], Math.round
+
+# The library states the production operation directly; the manual version above
+# exists to teach how callbacks and the collected loop result fit together.
+libraryMapped = _.map [0.01, 2, 9.89, Math.PI], Math.round
+panic 'manual map differs from library' unless _.isEqual libraryMapped, map([0.01, 2, 9.89, Math.PI], Math.round)
 
 # View an HTML page
 present '--- View an HTML page ---'
@@ -157,7 +166,7 @@ processParagraph = (paragraph) ->
   while paragraph[0] is '%'
     paragraph = paragraph.slice 1
     header++
-  type: if header is 0 then 'p' else 'h' + header
+  type: if header is 0 then 'p' otherwise 'h' + header
   content: paragraph
 
 present processParagraph paragraphs[0]
@@ -170,11 +179,11 @@ present paragraphs[0..2]
 
 # Exercise 23
 present '--- Exercise 23 ---'
-splitParagraph = (text) ->
+splitParagraph = (text :: String) ->
   # Find character position or end of text
   indexOrEnd = (character) ->
     index = text.indexOf character
-    if index is -1 then text.length else index
+    if index is -1 then text.length otherwise index
 
   # Return and remove text upto next special
   # character or end of text
@@ -198,7 +207,7 @@ splitParagraph = (text) ->
   while text isnt ''
     if text[0] is '*'
       fragments.push type: 'emphasised', content: takeUpTo '*'
-    else if text[0] is '{'
+    otherwise if text[0] is '{'
       fragments.push type: 'footnote', content: takeUpTo '}'
     otherwise
       fragments.push type: 'normal', content: takeNormal()
@@ -224,7 +233,7 @@ processParagraph = (paragraph) ->
   while paragraph[0] is '%'
     paragraph = paragraph.slice 1
     header++
-  type: if header is 0 then 'p' else 'h' + header
+  type: if header is 0 then 'p' otherwise 'h' + header
   content: splitParagraph paragraph
 
 # Adhoc test
@@ -298,7 +307,7 @@ present '--- End of Exercise ---'
 
 # Escape strings
 present '--- Escape strings ---'
-escapeHTML = (text) ->
+escapeHTML = (text :: String) :: String ->
   replacements = [
     [/&/g, '&amp;']
     [/"/g, '&quot;']
@@ -328,7 +337,7 @@ renderHTML = (element) ->
     if typeof element is 'string'
       pieces.push escapeHTML element
     # Empty tag
-    else if not element.content or element.content.length is 0
+    otherwise if not element.content or element.content.length is 0
       pieces.push "<#{element.name}#{renderAttributes element.attributes}/>"
     # Tag with content
     otherwise
@@ -365,9 +374,9 @@ present '--- Exercise 25 ---'
 renderFragment = (fragment) ->
   if fragment.type is 'reference'
     footnote fragment.number
-  else if fragment.type is 'emphasised'
+  otherwise if fragment.type is 'emphasised'
     tag 'em', [fragment.content]
-  else if fragment.type is 'normal'
+  otherwise if fragment.type is 'normal'
     fragment.content
 
 renderParagraph = (paragraph) ->
@@ -406,7 +415,7 @@ op = {
 }
 present reduce [1..10], op['+'], 0
 
-add = (a, b) -> a + b
+add = (a :: Number, b :: Number) :: Number -> a + b
 present reduce [1..10], add, 0
 
 
@@ -424,7 +433,7 @@ present map [1, 10, 100], equals10
 
 # Partial reverse
 present '--- Partial reverse ---'
-square = (x) -> x * x
+square = (x :: Number) :: Number -> x * x
 attempt
   present map [[10, 100], [12, 16], [0, 1]], partial map, square # Incorrect
 onFail error

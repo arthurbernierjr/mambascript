@@ -1,7 +1,6 @@
 # Decision builds elements through any React-style pragma. Here a tiny fake
 # pragma shows the shape; with React it is: `$ = Decision(React).$`.
-Decision = require '../decision'
-
+grab Decision from '../decision'
 Pragma =
   createElement: (type, props, children...) -> {type, props: (props orElse {}), children}
   isValidElement: (x) -> x exists and x.type exists
@@ -17,6 +16,7 @@ Card = tags.pureComponent (props) ->
 page = tags.main className: 'app', ->
   $ Card, title: 'Hello', body: 'from Decision'
   tags.ul ->
-    tags.li item for item in ['one', 'two']
+    addItem = (item :: String) -> tags.li item
+    addItem item forEvery item in ['one', 'two']
 
-present JSON.stringify page, null, 2
+present JSON.stringify page, nothing, 2

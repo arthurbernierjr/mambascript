@@ -24,7 +24,7 @@ theSwitch = 0
 
 a = 1
 
-present b ? a
+present b orElse a
 
 popular  = ['pepperoni', 'sausage', 'cheese']
 unwanted = ['anchovies', 'olives']
@@ -37,12 +37,12 @@ user =
   name: 'Werner Heisenberg'
   occupation: 'theoretical physicist'
 
-currentUser = Object.assign({}, user, { name: 'arthur' })
+currentUser = _.extend {}, user, {name: 'Bran'}
 
 present currentUser
 
 voltron = (args...)->
-  Object.assign({}, args...)
+  _.extend {}, args...
 
 state =
   height: 72
@@ -71,10 +71,10 @@ val =
   key: 'value'
   mad: yes
   happy: on
-  cool: true
+  cool: yes
 
 present sum
 
 present val
 
-module.exports = val
+share val

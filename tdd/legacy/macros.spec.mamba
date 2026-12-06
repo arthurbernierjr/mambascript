@@ -6,7 +6,13 @@ suite 'Macros', ->
     eq 6, __LINE__ # line 1 is the harness require, line 2 blank
 
   test '__DATE__', ->
-    eq (new Date).toDateString()[4..], __DATE__
+    # Compile now: Jest can reuse a transformed spec from a previous calendar day.
+    forEvery parser in ['fast', 'peg']
+      before = (make Date).toDateString()[4..]
+      actual = MambaScript.eval '__DATE__', {parser, optimise: no}
+      after = (make Date).toDateString()[4..]
+      ok actual in [before, after]
+    return
 
   test '__TIME__', ->
     ok /^(\d\d:){2}\d\d$/.test __TIME__

@@ -1,8 +1,40 @@
+# Approved adversarial QA checkpoint — December 6, 2026
+
+This checkpoint supersedes earlier completion claims. The approved checklist and reusable prompt are in the compiler repository's `docs/MAMBASCRIPT-2.0-QA-CHECKLIST.md` and `docs/QA-PROMPT.md`; findings, commands and limitations are in `docs/QA-REPORT.md`.
+
+All **79 lessons / 589 MambaScript fences** were reviewed for native 2.0 vocabulary, protected builtin names, meaningful types, `unless`, concise conditionals, filtered named-function action loops and actual Underscore behavior. `isnt` is preferred; `aint` is taught. The live runner now supplies the shipped standard library inside its isolated stages. Token/AST checks catch nested/destructured bindings and inline output calls, distinguish code from data, and report failed analysis instead of treating it as clean.
+
+**Acceptance:** all 14 site gates pass with zero failures or warnings: 232 pages, 1,443 strict dual-parser blocks, 89 checkpoints, 94 pages at three Chromium widths, all 25 live stages, and 454 public text assets. The strengthened course gate separately passes 832 checks. The compiler suite passes 116 suites / 2,540 tests (42 existing skips); all five project suites and generated templates pass. Per-unit ledgers and `docs/QA-BOOK-REPORT.md` distinguish runtime assertions, controlled dependencies, fragments and intentional exceptions.
+
+The historical PDF is redacted, marked as a historical draft and excluded from the npm package. Five private PDF versions were removed from unpublished local history and local snapshot refs; published refs are unchanged. Local privacy commit `a3b70b0` contains only the sanitized PDF. Existing course and QA changes remain local and preserved. No remote push, publication or deployment occurred.
+
+Known limits are explicit in the QA report: the existing inherited-constructor type-checker limitation has a lesson workaround; two Unit 3 architectural fragments are compile-only; three Unit 7 full hall-client journeys and real external-provider deployments are not runtime-verified. Do not replace these bounded results with a claim that every possible environment or execution path was tested.
+
+---
+
+# Latest checkpoint: native course review complete locally — December 6, 2026
+
+The user's review of lesson 3.3 exposed JavaScript-style teaching patterns that compilation alone did not catch. All **79 lessons / 587 course MambaScript fences** have now been reviewed for native MambaScript 2.0 conventions, with corrected prose, a documented style policy and targeted regression checks. Lesson 3.3 uses `present`, space-separated calls, `unless` and implicit results. The review also fixed live-stage console initialization and React cleanup examples.
+
+After these edits the site passed all **14 strict gates** with Chromium required: **1,443** strict dual-parser code blocks with zero output mismatches, **87** executable checkpoints, **94 pages at three widths**, all **25 live stages**, and the privacy and course-quality gates. The sibling site's `HANDOFF.md` and course ledgers contain the detailed evidence. No compiler implementation changed, and no remote push, npm publication or deployment was performed in this review. Older completion evidence below is superseded by this checkpoint.
+
+---
+
+# Latest checkpoint: MambaScript 2.0 course complete locally — December 6, 2026
+
+The site now contains all **79 course lessons** across 12 units and renders **232/232 registry pages**. Every one of the compiler's 56 feature rows maps to documentation and written course lessons. Source lessons and verification ledgers are in the sibling site's `content/learn/` directory; see its `HANDOFF.md` for the final acceptance evidence and implementation details.
+
+The site passed all 14 strict acceptance gates with Chromium required: 1,441 strict dual-parser code blocks, 87 executable checkpoints, all 79 lessons at three viewport widths, 25 live stages and complete documentation coverage.
+
+This work completed the course and its local site integration. No compiler implementation changed. npm publication, remote pushes and site deployment were not performed. The older checkpoints below describe superseded missing-course states.
+
+---
+
 # Privacy remediation checkpoint — December 6, 2026
 
 Public examples now use curated descriptions. Private operational details, contact metadata and selected personal media have been removed from current content and rewritten histories across all eight projects. Previously published GitHub branches received privacy-only history updates; unfinished release work remains local. See the compiler repository's `docs/PRIVACY-REVIEW.md` for verification and the limits of cache/clone removal.
 
-Course writing is paused. The unfinished lessons are preserved in the site repository's `content/learn/drafts/`, outside the published session directory. The site still renders 153 of 232 planned pages; it is not a finished course.
+This historical checkpoint was superseded by the course completion checkpoint above. Privacy constraints remain in force.
 
 ---
 

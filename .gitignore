@@ -12,3 +12,6 @@ scratch.*
 check
 get-started
 lib.scratch/
+
+# Local launch media and recordings
+launch/

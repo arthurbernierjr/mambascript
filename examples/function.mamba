@@ -12,16 +12,11 @@ partial(3)(2)
 # generics
 map<T, U> :: T[] * (T -> U) -> U[]
 map = (list, fn) ->
-  for i in list
-    fn(i)
+  _.map list, fn
 list :: String[] = map<Int, String> [1..10], (n) -> ''
 
-# nullable return with null
+# Nullable result: the final conditional expression supplies the value.
 nullableFunc :: Int -> Int?
 nullableFunc = (n) ->
-  if n > 10
-    return n
-  else
-    return null
-  3
+  if n > 10 then n otherwise nothing
 nullableFunc 5

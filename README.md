@@ -12,7 +12,7 @@ its JavaScript printer, source maps, a standard library (`_`), an HTML template
 engine (MambaView) and a React element builder (Decision) all ship in one
 package with no runtime dependencies.
 
-```coffee
+```mamba
 grab {readFile} from 'fs/promises'
 
 blueprint Greeter
@@ -256,14 +256,14 @@ All the 2.0 words are reserved: you cannot name a variable `share` or `make`.
 
 ## Types
 
-```coffee
+```mamba
 n :: Int = 3
-x :: Number? = null                       # nullable
+x :: Number? = nothing                       # nullable
 list :: Int[] = [1, 2, 3]                 # typed array
 add :: (Int, Int) -> Int = (a, b) -> a + b
 mul :: Int * Int -> Int = (a, b) -> a * b # same thing, other spelling
 map<T, U> :: T[] * (T -> U) -> U[]        # generics
-map = (xs, f) -> (f x for x in xs)
+map = (xs, f) -> (f x forEvery x in xs)
 
 struct Point
   x :: Number
@@ -305,7 +305,7 @@ access.
 `waitForIt` is `await`. There is no `async` keyword: any function whose own body
 contains `waitForIt` (or `waitForAll`) is emitted as `async function`.
 
-```coffee
+```mamba
 fetchUser = (id) ->
   res = waitForIt fetch "/users/#{id}"
   waitForIt res.json()
@@ -331,7 +331,7 @@ JavaScript constructors cannot be async.
 
 ## Errors
 
-```coffee
+```mamba
 attempt
   config = JSON.parse text
 onFail err
@@ -349,7 +349,7 @@ panic 'no port given' unless config has 'port'
 
 Use `_` and it is there:
 
-```coffee
+```mamba
 evens = _.filter [1, 2, 3, 4], (n) -> n % 2 is 0
 byAge = _.sortBy people, (p) -> p.age
 copy  = _.cloneDeep state
@@ -369,8 +369,8 @@ the rest. Also reachable as `MambaScript.stdlib` and `require 'mambascript/stdli
 
 HTML templates are MambaScript functions; tags are function calls.
 
-```coffee
-{MambaView} = require 'mambascript'
+```mamba
+grab {MambaView} from 'mambascript'
 
 layout = ->
   doctype 5
@@ -408,9 +408,9 @@ Decision builds elements for React, Preact or any `createElement` pragma, with
 the same tag-function style as MambaView. This is the pattern used on
 mambascript.org:
 
-```coffee
-Decision = require 'mambascript/decision'
-React = require 'react'
+```mamba
+grab Decision from 'mambascript/decision'
+grab React from 'react'
 {useState} = React
 $ = Decision(React).$
 
@@ -470,11 +470,11 @@ minifier that renames classes breaks every compile at run time.
 
 Loading the package installs the `require` hook, so one `require` is all it
 takes before `.mamba` files load directly (type checking in warn mode, or
-whatever `MAMBA_TYPECHECK` says):
+whatever `MAMBA_TYPECHECK` says). In a CommonJS JavaScript entry point:
 
-```coffee
-require 'mambascript'
-app = require './app.mamba'
+```js
+require('mambascript');
+const app = require('./app.mamba');
 ```
 
 From a JavaScript entry point that never mentions the package, use Node's
@@ -553,8 +553,8 @@ Tests and examples can use it right away.
 - `--minify` is gone (no more esmangle); so are `coffeescript`, `lodash` and
   every other runtime dependency.
 - `register()` is no longer needed: loading the package installs the hook. Calling it still works.
-- Unchanged: `require('mambascript').register()`, `{MambaView} = require 'mambascript'`,
-  `Decision = require 'mambascript/decision'`, `Decision(React).$`.
+- Unchanged: `require('mambascript').register()`, `grab {MambaView} from 'mambascript'`,
+  `grab Decision from 'mambascript/decision'`, `Decision(React).$`.
 
 ## Roadmap
 

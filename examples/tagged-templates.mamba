@@ -1,6 +1,11 @@
 # Tagged templates: a string glued to a function name calls it with the pieces.
 upper = (strings, values...) ->
-  strings.reduce ((out, s, i) -> out + s + (if i < values.length then String(values[i]).toUpperCase() else '')), ''
+  # A regular call supplies one string; a tagged call supplies string pieces.
+  pieces = if typeof strings is 'string' then [strings] otherwise strings
+  append = (out, piece, index) ->
+    value = if index < values.length then String(values[index]).toUpperCase() otherwise ''
+    out + piece + value
+  _.reduce pieces, append, ''
 
 name = 'ann'
 age = 30

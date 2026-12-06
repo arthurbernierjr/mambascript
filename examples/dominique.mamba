@@ -1,13 +1,13 @@
 blueprint Person
-    name :: String
-    age :: Int
+  name :: String
+  age :: Int
 
-    constructor: (name, age) ->
-      @name = name
-      @age = age
+  constructor: (name :: String, age :: Int) ->
+    @name = name
+    @age = age
 
 
-dominique :: Person = new Person "Dominique", "27"
+dominique :: Person = make Person 'Sera', 27
 arthur :: String = "arthur"
 
 present dominique

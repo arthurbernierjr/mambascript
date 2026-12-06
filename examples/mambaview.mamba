@@ -1,4 +1,4 @@
-Mamba = require '../lib/module'
+grab Mamba from '../lib/module'
 Mamba.register()
 { MambaView } = Mamba
 
@@ -16,11 +16,11 @@ webpage = MambaView.render ->
         draw = (ctx, x, y) ->
           circle = (ctx, x, y) ->
             ctx.beginPath()
-            ctx.arc x, y, 100, 0, 2*Math.PI, false
+            ctx.arc x, y, 100, 0, 2*Math.PI, no
             ctx.stroke()
           ctx.strokeStyle = 'rgba(255,40,20,0.7)'
           circle ctx, x, y
-          for angle in [0...2*Math.PI] by 1/3*Math.PI
+          forEvery angle in [0...2*Math.PI] by 1/3*Math.PI
             circle ctx, x+100*Math.cos(angle), y+100*Math.sin(angle)
         window.onload = ->
           canvas = document.getElementById 'drawCanvas'
@@ -30,7 +30,7 @@ webpage = MambaView.render ->
       header -> h1 'Seed of Life'
       canvas id: 'drawCanvas', width: 600, height: 400
 
-http = require 'http'
+grab http from 'http'
 server = http.createServer (req, res) ->
   present "#{req.client.remoteAddress} #{req.method} #{req.url}"
   res.writeHead 200, 'Content-Type': 'text/html'

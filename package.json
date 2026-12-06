@@ -76,7 +76,13 @@
     "LICENSE",
     "README.md",
     "CHANGELOG.md",
-    "docs",
+    "docs/reference.md",
+    "docs/features.md",
+    "docs/coverage.md",
+    "docs/perf.md",
+    "docs/vs-coffeescript.md",
+    "docs/vs-iced-coffeescript.md",
+    "docs/vs-typescript.md",
     "jest.js"
   ]
 }

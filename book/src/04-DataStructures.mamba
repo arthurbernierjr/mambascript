@@ -128,7 +128,7 @@ range = (upto) ->
   result
 present range 4
 
-range = (upto) -> i for i in [0..upto]
+range = (upto) -> i forEvery i in [0..upto]
 present range 4
 range = (upto) -> [0..upto]
 present range 4
@@ -136,7 +136,7 @@ present '--- End of Exercise ---'
 
 # forEvery expression
 present '--- forEvery expression ---'
-numbers = (number for number in [0..12] by 2)
+numbers = (number forEvery number in [0..12] by 2)
 present numbers
 
 # Methods on objects
@@ -204,7 +204,8 @@ present startsWith('Idiots', 'Most honoured colleagues')
 present '--- Test of startsWith ---'
 # Reference implementation
 startsWithRef = (str, pat) ->
-  if !str? or !pat? then return
+  return unless str exists
+  return unless pat exists
   ref = yes
   forEvery ch, ix in pat
     unless ref = (str[ix] is ch)
@@ -220,7 +221,7 @@ qc.declare 'startsWith matches substrings', [qc.arbString, qc.arbWholeNum], (c, 
   c.collect ref = startsWithRef str, pat
   c.assert ref is startsWith str, pat
 
-# Add `if !string? or !pattern? then return`
+# Add `return unless string exists` and `return unless pattern exists`
 # to `startsWith` to make it succeed this test
 maybeString = qc.arbNullOr qc.arbUndefOr qc.arbString
 qc.declare 'startsWith handles nothing/missing', [maybeString, maybeString], qc.failOnException (c, str, pat) ->
@@ -231,7 +232,7 @@ waitForIt qc.test()
 
 # Exercise 14
 present '--- Exercise 14 ---'
-catNames = (paragraph) ->
+catNames = (paragraph :: String) :: String[] ->
   colon = paragraph.indexOf ':'
   paragraph[colon+2...].split ', '
 
@@ -250,7 +251,7 @@ forEvery email in mailArchive
       names = catNames paragraph
       forEvery name in names
         livingCats[name] = yes
-    else if startsWith paragraph, 'died'
+    otherwise if startsWith paragraph, 'died'
       names = catNames paragraph
       forEvery name in names
         thanos livingCats[name]
@@ -284,7 +285,7 @@ forEvery email in mailArchive
   forEvery paragraph in paragraphs
     if startsWith paragraph, 'born'
       addToSet livingCats, catNames paragraph
-    else if startsWith paragraph, 'died'
+    otherwise if startsWith paragraph, 'died'
       removeFromSet livingCats, catNames paragraph
 
 present livingCats
@@ -299,7 +300,7 @@ findLivingCats = ->
   handleParagraph = (paragraph) ->
     if startsWith paragraph, 'born'
       addToSet livingCats, catNames paragraph
-    else if startsWith paragraph, 'died'
+    otherwise if startsWith paragraph, 'died'
       removeFromSet livingCats, catNames paragraph
 
   forEvery email in mailArchive
@@ -358,7 +359,7 @@ present today.getTimezoneOffset()
 
 # Exercise 15
 present '--- Exercise 15 ---'
-extractDate = (paragraph) ->
+extractDate = (paragraph :: String) ->
   numberAt = (start, length) ->
     Number paragraph[start...start + length]
   year = numberAt 11, 4
@@ -387,7 +388,7 @@ deadCats = (set, names, deathdate) ->
 
 # Extract function
 present '--- Extract function ---'
-extractMother = (paragraph) ->
+extractMother = (paragraph :: String) :: String ->
   start = paragraph.indexOf '(mother '
   start += '(mother '.length
   end = paragraph.indexOf ')'
@@ -407,7 +408,7 @@ present '--- End of Exercise ---'
 
 # Shorter extract function
 present '--- Shorter extract function ---'
-extractMother = (paragraph) ->
+extractMother = (paragraph :: String) :: String ->
   between paragraph, '(mother ', ')'
 present extractMother 'born 15/11/2003 (mother Spot): White Fang'
 
@@ -420,7 +421,7 @@ findCats = ->
   handleParagraph = (paragraph) ->
     if startsWith paragraph, 'born'
       addCats cats, catNames(paragraph), extractDate(paragraph), extractMother(paragraph)
-    else if startsWith paragraph, 'died'
+    otherwise if startsWith paragraph, 'died'
       deadCats cats, catNames(paragraph), extractDate(paragraph)
 
   forEvery email in mailArchive
@@ -468,6 +469,7 @@ oldestCat = (data) ->
     unless cat has 'death'
       if oldest is nothing or oldest.birth > cat.birth
         oldest = cat
+  # Optional property access keeps an empty collection from dereferencing nothing.
   oldest?.name
 present oldestCat catData
 
@@ -490,7 +492,7 @@ present '--- Print variable arguments ---'
 # (it sees one argument, an empty list). Written as a loop statement with
 # an explicit return the loop stays in `print` itself.
 print = ->
-  present arg for arg in arguments
+  present arg forEvery arg in arguments
   return
 
 print 'From here to', 1/0
@@ -548,7 +550,7 @@ present '--- Show hidden properties ---'
 # that is a long list that grows with every version of JavaScript, so
 # only a few of its hidden names are picked out here.
 hiddenNames = Object.getOwnPropertyNames Math
-present (name for name in hiddenNames when name in ['E', 'PI', 'max', 'random']).sort()
+present (name forEvery name in hiddenNames when name in ['E', 'PI', 'max', 'random']).sort()
 show ['Huey', 'Dewey', 'Loui'], 2, yes
 
 # Watched properties

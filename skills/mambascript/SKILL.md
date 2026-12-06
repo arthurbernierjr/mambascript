@@ -21,8 +21,7 @@ JavaScript it becomes); `reference.md` next to this file is the condensed versio
 1. Words over symbols: `is`, `isnt`, `and`, `or`, `not`, `has`, `areYouA`, `yes`/`no`,
    `nothing`/`missing`. The two-character symbols (`==`, `!=`, `&&`, `||`, `!`) compile to the same
    strict JavaScript; `===` and `!==` are errors with a hint. The words are the point of the language.
-2. One idea per line. Prefer `forEvery x in list` with a body to a comprehension unless the
-   comprehension reads as one sentence (`(n * 2 for n in numbers when n > 0)`).
+2. Prefer a named function in a single-line filtered action loop: `printFood food forEvery food in foods when food isnt 'lettuce'`. Use a block when the body needs multiple steps. Prefer `unless` for negative guards and concise `if ... then ... otherwise ...` expressions for simple choices.
 3. Braces around an object passed to a call: `save {name: name, age: age}` (a brace-less trailing
    object followed by a postfix `if` binds the `if` to the last value).
 4. No stacked postfix conditions (`a if b unless c`). At most one soak (`?.`) per expression.
@@ -36,10 +35,14 @@ JavaScript it becomes); `reference.md` next to this file is the condensed versio
    loops, embedded backtick JavaScript, heregex interpolation, macros, executable blueprint bodies,
    `::` prototype patching, `consider` without a subject), add a comment on the line above:
    `# fancy: <feature>: <one sentence saying what it does> (https://mambascript.org/docs/fancy/<slug>)`
+
    Slugs: `postfix-forms`, `implicit-calls`, `soak-chains`, `comprehensions`, `slices`,
    `chained-comparisons`, `do`, `yield-expressions`, `tagged-templates`, `computed-keys`,
    `labeled-loops`, `embedded-javascript`, `heregex`, `macros`, `blueprint-bodies`,
    `prototype-patching`, `consider-without-subject`.
+
+8. Reserve `_` for the bundled standard library in every scope, including destructuring, parameters, loops and error bindings. Use descriptive unused names instead. Also protect `present` and `complain`. Prefer real bundled `_.` helpers for data manipulation; verify signatures, mutation and empty results.
+9. Prefer `isnt`; teach `aint` as its supported alias. Use useful types for domain data and named functions, indentation-based objects, implicit returns and space-separated calls where unambiguous. Keep required grouping, early returns and external API property names.
 
 ## Writing code: the rules you must not get wrong
 
@@ -76,7 +79,7 @@ mamba -c -p file.mamba               # print the JavaScript
 mamba --strict app.mamba             # type errors fail instead of warning
 mamba -c --json file.mamba           # diagnostics as JSON on stderr (code, line, column, headline, why, fix, see)
 mambascript --js --bare < in.mamba   # the fine-grained compiler on stdin
-node --import mambascript/esm app.mamba   # run .mamba ES modules without compiling
+node --import mambascript/esm.js app.mamba   # run .mamba ES modules without compiling
 ```
 Tests: jest with `"transform": {"\\.mamba$": "mambascript/jest"}` and `"moduleFileExtensions":
 ["mamba", "js"]`; `MAMBA_PARSER=peg` runs the fallback parser, `MAMBA_TYPECHECK=error` makes type

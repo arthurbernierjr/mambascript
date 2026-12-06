@@ -119,7 +119,7 @@ _forEach = (array, action) ->
       panic exception
 present _forEach [1..3], (n) -> n*n
 # Which btw could in MambaScript be written as
-present (i*i for i in [1..3])
+present (i*i forEvery i in [1..3])
 
 # Member function 2
 present '--- Member function 2 ---'
@@ -201,7 +201,7 @@ _filter = (array, test) ->
   result
 present _filter [0, 4, 8, 12], (n) -> n < 5
 
-isOdd = (n) -> n % 2 isnt 0
+isOdd = (n :: Int) :: Boolean -> n % 2 isnt 0
 present filter [0..6], isOdd # Using Underscore
 present '--- End of Exercise ---'
 
@@ -294,7 +294,7 @@ present heightAt x: 11, y: 18
 present '--- Same point ---'
 weightedDistance = (pointA, pointB) ->
   heightDifference = heightAt(pointB) - heightAt(pointA)
-  climbFactor = if heightDifference < 0 then 1 else 2
+  climbFactor = if heightDifference < 0 then 1 otherwise 2
   flatDistance =
     if pointA.x is pointB.x or pointA.y is pointB.y
       100
@@ -303,9 +303,13 @@ weightedDistance = (pointA, pointB) ->
   flatDistance + climbFactor * Math.abs heightDifference
 present weightedDistance {x: 0, y: 0}, {x: 1, y: 1}
 
-point = (x, y) -> {x, y} # Same as {x: x, y: y}
-addPoints = (a, b) -> point a.x + b.x, a.y + b.y
-samePoint = (a, b) -> a.x is b.x and a.y is b.y
+struct GridPoint
+  x :: Int
+  y :: Int
+
+point = (x :: Int, y :: Int) :: GridPoint -> {x, y} # Same as {x: x, y: y}
+addPoints = (a :: GridPoint, b :: GridPoint) :: GridPoint -> point a.x + b.x, a.y + b.y
+samePoint = (a :: GridPoint, b :: GridPoint) :: Boolean -> a.x is b.x and a.y is b.y
 
 present samePoint addPoints(point(10, 10), point(4, -2)), point(14, 8)
 
@@ -450,7 +454,7 @@ webpage = kup.render ->
       '''
       mambascript ->
         wsUri = 'ws://localhost:8080/'
-        log = (msg) -> console.log msg
+        log = (msg :: String) -> present msg
         circle = (ctx, x, y) ->
           ctx.strokeStyle = 'rgba(255,40,20,1)'
           ctx.fillStyle = 'rgba(255,40,20,0.7)'

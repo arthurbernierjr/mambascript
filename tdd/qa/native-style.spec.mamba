@@ -1,0 +1,73 @@
+grab {keywordReplacements, builtinBindingIssues, outputCallIssues, codeForStylePatterns} from '../../scripts/qa-native'
+
+describe 'native source QA', ->
+  it 'detects protected bindings in every supported binding position', ->
+    sources = [
+      "[_, _, third] = loot"
+      "f = (_) -> 1"
+      "f = ->\n  hidden = (present) -> present"
+      "{name: _} = person"
+      "forEvery _ in [1] then present _"
+      "forEvery _, value of record then present value"
+      "attempt\n  risky()\nonFail complain\n  present complain"
+      "present = (x) -> x"
+      "f = (rest...) ->\n  _ = rest"
+    ]
+    forEvery source in sources
+      expect(builtinBindingIssues(source).length).toBeGreaterThan 0
+    return
+
+  it 'accepts library use, explicit library import, property names and strings', ->
+    sources = [
+      "present _.size [1, 2]"
+      "grab _ from 'mambascript/stdlib'\npresent _.size [1]"
+      "record = {_: 1, present: 'yes', complain: 'no'}\npresent record._"
+      "message = '_ = 1'\n# present = no\npresent message"
+      "[unusedFirst, unusedSecond, third] = [1, 2, 3]\npresent third"
+    ]
+    forEvery source in sources
+      expect(builtinBindingIssues(source)).toEqual []
+    return
+
+  it 'distinguishes real legacy keywords from data and property names', ->
+    code = "# else class\nrecord = {class: 'class', new: 'new'}\nrecord.class\npattern = /else/\nif ready then present 'true' else present no"
+    expect(keywordReplacements(code).map((item) -> item.old)).toEqual ['else']
+    expect(keywordReplacements("value = if ok then yes otherwise no")).toEqual []
+    expect(keywordReplacements("f = -> `true && false`")).toEqual []
+    return
+
+  it 'only exempts the actual library namespace and detects updates', ->
+    sources = [
+      "grab present from 'mambascript/stdlib'"
+      "complain = require 'mambascript/stdlib'"
+      "_++"
+      "--present"
+      "complain++"
+    ]
+    forEvery source in sources
+      expect(builtinBindingIssues(source).length).toBeGreaterThan 0
+    expect(builtinBindingIssues("grab * as _ from 'mambascript/stdlib'")).toEqual []
+    return
+
+  it 'finds console calls regardless of call layout without matching string data', ->
+    sources = [
+      "console.log 'message'"
+      "if yes then console.warn 'warning'"
+      "read = -> console.log('nested')"
+      "console['log'] 'computed'"
+    ]
+    forEvery source in sources
+      expect(outputCallIssues(source).length).toBe 1
+    expect(outputCallIssues("text = 'console.log(1)'\npresent text")).toEqual []
+    expect(outputCallIssues("special.log 'keep this API'")).toEqual []
+    expect(outputCallIssues("present 'native output'")).toEqual []
+    return
+
+  it 'masks multiline string and comment data for layout rules', ->
+    source = 'message = """\npresent(value)\nconsole.log(value)\n"""\n# if (not ready)\npresent message'
+    masked = codeForStylePatterns source
+    expect(masked.includes 'present(value)').toBe no
+    expect(masked.includes 'console.log(value)').toBe no
+    expect(masked.includes 'if (not ready)').toBe no
+    expect(masked.includes 'present message').toBe yes
+    return

@@ -5,7 +5,7 @@
 
 # consider statement
 present '--- consider statement ---'
-weatherAdvice = (weather) ->
+weatherAdvice = (weather :: String) ->
   present 'When it is ' + weather
   consider weather
     when 'sunny'
@@ -52,14 +52,14 @@ decorate name
 # Unicode identifiers
 present '--- Unicode identifiers ---'
 pi = π = Math.PI
-sphereSurfaceArea = (r) -> 4 * π * r * r
+sphereSurfaceArea = (r :: Number) :: Number -> 4 * π * r * r
 radius = 1
 present '4 * π * r * r when r = ' + radius
 present sphereSurfaceArea radius
 
 # When filter
 present '--- When filter ---'
-evens = (n) -> i for i in [0..n] when i % 2 is 0
+evens = (n :: Int) :: Int[] -> i forEvery i in [0..n] when i % 2 is 0
 present evens 6
 
 steppenwolf =
@@ -68,14 +68,17 @@ steppenwolf =
   caveat:  'Price of Admittance: Your Mind.'
   caution: 'Not for Everybody.'
 
-stipulations = (text for key, text of steppenwolf when key in ['warning', 'caveat'])
+stipulations = []
+forEvery own key, text of steppenwolf
+  stipulations.push text if key in ['warning', 'caveat']
 present stipulations
-present ultimatum for ultimatum in stipulations when ultimatum.match /Price/
+printUltimatum = (ultimatum :: String) -> present ultimatum
+printUltimatum ultimatum forEvery ultimatum in stipulations when ultimatum.match /Price/
 
 # Destructuring assignment
 present '--- Destructuring assignment ---'
 tautounlogical = "the reason is because I say so"
-splitStringAt = (str, n) ->
+splitStringAt = (str :: String, n :: Int) :: String[] ->
   [str.substring(0, n), str.substring(n)]
 [pre, post] = splitStringAt tautounlogical, 14
 [pre, post] = [post, pre] # swap
@@ -85,7 +88,7 @@ present "#{pre} #{post}"
 [dal, ra..., mim] = [ti, re, fa, sol, la, mi]
 present "#{dal}, #{ra} and #{mim}"
 
-[key, word] = if re > ti then [mi, fa] else [fa, mi]
+[key, word] = if re > ti then [mi, fa] otherwise [fa, mi]
 present "#{key} and #{word}"
 
 # Bound function

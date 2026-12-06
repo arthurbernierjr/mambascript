@@ -84,7 +84,7 @@ onFail error
 # Throwing an error
 present '--- Throwing an error ---'
 attempt
-  panic make Error 'Fire!'
+  panic 'Fire!'
 onFail error
   present String error
 

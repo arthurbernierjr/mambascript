@@ -1,6 +1,6 @@
 # Object Orientation
 # ==================
-# Methods, `this`, blueprints and inheritance, prototypes, and the
+# Methods, `@`, blueprints and inheritance, prototypes, and the
 # pitfalls that come with them.
 grab {globalize, _} from './prelude/prelude'
 # Bring underscore into global
@@ -15,9 +15,9 @@ rabbit.speak "Well, now you're asking me."
 
 # Object programming
 present '--- Object programming ---'
-# `this` is the object the method was called on; `@` is short for `this.`
+# @ is the receiver: the object the method was called on.
 speak = (line) ->
-  present "The #{this.adjective} rabbit says '#{line}'"
+  present "The #{@adjective} rabbit says '#{line}'"
 
 whiteRabbit = adjective: "white", speak: speak
 fatRabbit = adjective: "fat", speak: speak
@@ -191,14 +191,14 @@ if noCatsAtAll has "constructor"
   present "Yes, there is a cat called 'constructor'."
 
 Object::allProperties = ->
-  for property of this
+  forEvery property of @
     property
 
 test = x: 10, y: 3
 present test.allProperties()
 
 Object::ownProperties = ->
-  for own property of this
+  forEvery own property of @
     property
 
 test = 'Fat Igor': yes, 'Fireball': yes

@@ -9,6 +9,7 @@ present '--- Top level environment ---'
 # `global` is the object that holds everything at the top level: the
 # process, the console and global itself.
 present typeof global.process.argv[0]
+# Intentional host inspection, not an output call: compare the actual console function.
 present global.console.log is console.log
 present global.global.global.global.global.console is console
 
@@ -66,6 +67,6 @@ present '--- MambaScript eval ---'
 eval 'function IamJavaScript() { console.log("Repeat after me: Give me more {();};."); }; IamJavaScript();'
 
 # ... and the compiler turns MambaScript text into JavaScript text.
-# (In your own project: MambaScript = require 'mambascript')
-MambaScript = require '../../lib/module'
+# In your own project: grab MambaScript from 'mambascript'
+grab MambaScript from '../../lib/module'
 eval MambaScript.cs2js 'present ((a, b) -> a + b) 3, 4', bare: yes
