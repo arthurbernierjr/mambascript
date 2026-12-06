@@ -112,9 +112,7 @@ const SISTERS = [
   { dir: '../mamba-sites' },
   // the project generator; its suite generates each template, installs it and runs its tests
   // (its templates hold __PORT__-style placeholders, not MambaScript, until a project is generated)
-  { dir: '../create-mamba-app', tests: true, exclude: ['templates'] },
-  // the original private reference API (0.5.x code, 43 files): compile-only
-  { dir: '../private-reference-api' }
+  { dir: '../create-mamba-app', tests: true, exclude: ['templates'] }
 ];
 function sisterDirs(filter = () => true) {
   return SISTERS.filter(filter).map((s) => path.resolve(ROOT, s.dir));

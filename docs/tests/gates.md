@@ -293,7 +293,7 @@ when written stays wrong.
 
 **What it runs:** every `.mamba` file of the sister projects listed in `scripts/lib.js` `SISTERS`
 (`../mambascript.org`, `../bigpoppacode.io`, `../mamba-playground`, `../mamba-cookout`,
-`../mamba-goat-cafe`, `../mamba-sites`, `../create-mamba-app`, `../private-reference-api`; directories a sister
+`../mamba-goat-cafe`, `../mamba-sites`, `../create-mamba-app`; directories a sister
 marks `exclude` are skipped) is parsed (type check `warn`, optimised, raw) and compiled; any failure
 exits 1. With `--baseline lib`, a file the committed compiler also rejects is "pre-existing" and
 skipped. With `--golden lib`, the JavaScript *and the ANSI-stripped type warnings* produced by the
@@ -303,10 +303,9 @@ purpose and the list emptied again once lib/ is committed"; empty today). `npm r
 `compat.js --compiler lib.stage2 --baseline lib --golden lib --golden-allow scripts/golden-allow.txt
 --parser <p>` for both parsers, before swapping `lib/`.
 
-Run by hand for this page (compiler `lib/`, so the golden comparison is a no-op): "269 files from
-mambascript.org, bigpoppacode.io, mamba-playground, mamba-cookout, mamba-goat-cafe, mamba-sites,
-create-mamba-app, private-reference-api; 0 failed; 1 type warning(s); 2 skipped (fail with the baseline compiler
-too)".
+The public compatibility corpus is the sibling list above. Private reference repositories are
+not probed or included in the published gate configuration. File counts depend on which public
+siblings are present; inspect the gate output for the exact checked corpus.
 
 **Proves:** the 2.0 promise that the sister sites do not break (docs/PLAN-2.0.md: "Output for
 existing code stays byte-identical (golden gate); intentional changes listed in
