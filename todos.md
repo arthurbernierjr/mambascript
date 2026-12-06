@@ -49,11 +49,9 @@ Still open:
 array literals, `implements` completeness, typed `@` parameters, blueprint-instance destructuring,
 `@` inside plain callbacks, pattern defaults against literals, generics (one-line declarations, calls
 without type arguments, structural and generic return types, array type arguments), `T[]?` members,
-nested array types (`String[][]`, 2026-12-06; `mamba-sites/devonie/client/data.mamba` can drop its `Any[]`).
+nested array types (`String[][]`, 2026-12-06; `mamba-sites/devonie/client/data.mamba` can drop its `Any[]`),
+unknown members (MS2009: structs strict; blueprint instances closed when their parents are known).
 Still open:
-- a member read on a variable declared as a parent class (`b :: A = make B; b.b`) is accepted: an
-  unknown member on a typed value is `Any` by the gradual rule, which also keeps dynamically added
-  properties usable; a strict-mode option could make unknown members of a declared struct an error;
 - the nine 0.x type-checker rejections skipped in `tdd/legacy/type-walker.spec.mamba` (down-casts,
   class return types, unmatched constructor arguments in the 0.x spelling) are to be re-tried one by
   one against the new rules.

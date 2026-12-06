@@ -10,6 +10,8 @@ _ = require './underscore'
 
 # CS_AST -> Scope
 checkNodes = (cs_ast, options = {}) ->
+  assignedMembers.clear()
+  collectAssignedMembers cs_ast
   g = window ? global
   return unless cs_ast.body?.statements?
 
@@ -88,7 +90,11 @@ walkVardef = (node, scope) ->
     if symbol is 'constructor'
       symbol = '_constructor_'
 
-    unless val = scope.getThis symbol
+    val = scope.getThis symbol
+    if val?.placeholder
+      scope._this.splice scope._this.indexOf(val), 1
+      val = null
+    unless val
       unless node.isStatic
         scope.addThis
           nodeType: 'variable'
@@ -383,7 +389,13 @@ walkClassProtoAssignOp = (node, scope) ->
   right = node.expression
   symbol = left.data
 
-  if (right.instanceof MS.Function) and scope.getThis(symbol)
+  # a placeholder from the pre-pass is replaced by the real member
+  existing = scope.getThis(symbol)
+  if existing?.placeholder
+    scope._this.splice scope._this.indexOf(existing), 1
+    existing = null
+
+  if (right.instanceof MS.Function) and existing
     annotation = scope.getThis(symbol)?.typeAnnotation
     # register before walk. for recursive call
     if annotation?
@@ -491,7 +503,15 @@ walkAssignOp = (node, scope) ->
           typeAnnotation: value.typeAnnotation ? member.typeAnnotation
 
   # Member
+  else if left.instanceof MS.ProtoMemberAccessOp
+    # `A::late = -> …` adds a member to every instance of A
+    if left.expression instanceof MS.Identifier and (t = scope.getTypeByIdentifier createIdentifier left.expression)?.properties?
+      unless _.find t.properties, (prop) -> prop.identifier?.typeRef is left.memberName
+        t.properties.push {nodeType: 'identifier', identifier: {typeRef: left.memberName}, typeAnnotation: right.typeAnnotation ? ImplicitAny}
+    return unless checkType scope, node, left, right
   else if left.instanceof MS.MemberAccessOp
+    if (t = scope.getTypeByNode left.expression?.typeAnnotation)?.closed
+      checkKnownMember node, scope, t, left.memberName
     return unless checkType scope, node, left, right
   # Identifier
   else if left.instanceof MS.Identifier
@@ -626,8 +646,9 @@ walkThis = (node, scope) ->
   node.typeAnnotation =
     nodeType: 'members'
     implicit: true
-    identifier: createIdentifier('[this]')
+    identifier: createIdentifier(scope.thisName ? '[this]')
     properties: scope._this.slice()
+    closed: !!scope.thisClosed
 
 walkDynamicMemberAccessOp = (node, scope) ->
   node.typeAnnotation ?= ImplicitAny
@@ -641,10 +662,52 @@ walkProtoMemberAccessOp = (node, scope) ->
   node.typeAnnotation ?= ImplicitAny
   return # TODO
 
+# members every object has, whatever its declared type
+OBJECT_MEMBERS = ['toString', 'valueOf', 'hasOwnProperty', 'constructor', 'isPrototypeOf', 'propertyIsEnumerable', 'toLocaleString', '__proto__']
+
+# Names the program assigns on some object somewhere (`doc.model = m`, `Object.defineProperty doc,
+# 'model', …`): a blueprint instance may carry them even when the blueprint never mentions them (a
+# store hydrating documents), so reading one is not a typo. Structs stay strict.
+assignedMembers = new Set()
+collectAssignedMembers = (node) ->
+  return unless node? and typeof node.instanceof is 'function'
+  # `doc.model = m` on some object; `@b = …` inside a blueprint defines that blueprint's member only
+  if (node instanceof MS.AssignOp or node instanceof MS.CompoundAssignOp) and node.assignee instanceof MS.MemberAccessOp and not (node.assignee.expression instanceof MS.This)
+    assignedMembers.add node.assignee.memberName
+  if node instanceof MS.FunctionApplication and node.arguments?[1] instanceof MS.String
+    # `Object.defineProperty doc, 'model', …` and helpers in the same shape (`hidden @, 'model', m`)
+    fn = node.function
+    byName = fn instanceof MS.MemberAccessOp and fn.memberName in ['defineProperty', 'defineProperties']
+    onThis = node.arguments[0] instanceof MS.This or node.arguments[0] instanceof MS.Identifier
+    assignedMembers.add node.arguments[1].data if byName or onThis
+  for childName in node.childNodes ? []
+    child = node[childName]
+    continue unless child?
+    if childName in (node.listMembers ? []) then (collectAssignedMembers c for c in child) else collectAssignedMembers child
+  return
+
+# a member read or written on a value whose type declares every member it has (a struct, a blueprint
+# instance whose parent is known, `@` inside such a blueprint) must be one of them
+checkKnownMember = (node, scope, type, name) ->
+  return unless type?.closed and name? and name not in OBJECT_MEMBERS
+  return if _.find type.properties, (prop) -> prop.identifier?.typeRef is name
+  # a blueprint instance (not a struct) may have been given the member from outside
+  return if (type.newable or type.identifier?.typeRef is scope.thisName or type.implicit) and assignedMembers.has name
+  typeName = type.identifier?.typeRef ? 'this'
+  typeName = typeName.right if typeName?.right?
+  known = (prop.identifier?.typeRef for prop in type.properties when prop.identifier?.typeRef?)
+  members = if known.length then "its members are #{known.join ', '}" else 'it has no members'
+  reporter.add_error node, "#{typeName} has no member #{name}", {code: 'MS2009', why: "#{typeName} declares every member it has (#{members}); #{name} is not one of them, so this is a typo or a member that was never declared.", fix: "use one of #{typeName}'s members, or declare #{name} (a field #{name} :: Type, a constructor @#{name}, or a method)."}
+
 walkMemberAccess = (node, scope) ->
   walk node.expression, scope
+  # a list of structs (`items :: Item[]`) is a list: its members are the list's, not the struct's
+  if node.expression.typeAnnotation?.identifier?.isArray
+    node.typeAnnotation ?= ImplicitAny
+    return
   if type = scope.getTypeByNode(node.expression.typeAnnotation)
     member = _.find type.properties, (prop) => prop.identifier?.typeRef is node.memberName
+    checkKnownMember node, scope, type, node.memberName unless member?
     if member?
       if member.nodeType is 'moduleRef'
 
@@ -784,6 +847,12 @@ walkClass = (node, scope) ->
       parentAnnotation.properties.map (prop) ->
         classScope.addThis _.clone(prop)
 
+  # every method of the body is a member before any body is walked (`a: -> @b()` may come before b)
+  if node.body?.statements?
+    for statement in node.body.statements when statement instanceof MS.ClassProtoAssignOp and statement.assignee instanceof MS.Identifier
+      name = statement.assignee.data
+      unless classScope.getThis name
+        classScope.addThis {nodeType: 'variable', identifier: {typeRef: name}, typeAnnotation: ImplicitAny, placeholder: true}
   # collect @values first for recursive
   if node.body?.statements?
     for statement in node.body.statements when statement.nodeType is 'vardef'
@@ -796,26 +865,40 @@ walkClass = (node, scope) ->
       else
         walkVardef statement, classScope
 
-  # the constructor's `@name` parameters and `@name = …` assignments are members of every instance
+  # the constructor's `@name` parameters and every `@name = …` assignment in the blueprint (any
+  # method) are members of every instance
+  addInstanceMember = (name, ann) ->
+    return unless name?
+    delete implementsPending[name]
+    return if classScope.getThis name
+    classScope.addThis
+      nodeType: 'variable'
+      identifier: {typeRef: name}
+      typeAnnotation: ann ? ImplicitAny
   if node.ctor?.expression instanceof MS.Function
-    ctor = node.ctor.expression
-    addInstanceMember = (name, ann) ->
-      return unless name?
-      delete implementsPending[name]
-      return if classScope.getThis name
-      classScope.addThis
-        nodeType: 'variable'
-        identifier: {typeRef: name}
-        typeAnnotation: ann ? ImplicitAny
-    for param in ctor.parameters ? []
+    for param in node.ctor.expression.parameters ? []
       target = if param instanceof MS.DefaultParam then param.param else param
       if target instanceof MS.MemberAccessOp and target.expression instanceof MS.This
         addInstanceMember target.memberName, target.typeAnnotation
-    bodyStatements = if ctor.body instanceof MS.Block then ctor.body.statements else (if ctor.body? then [ctor.body] else [])
-    for statement in bodyStatements when statement instanceof MS.AssignOp
-      target = statement.assignee
+  collectThisAssignments = (n) ->
+    return unless n? and typeof n.instanceof is 'function'
+    return if n instanceof MS.Class and n isnt node
+    if n instanceof MS.AssignOp or n instanceof MS.CompoundAssignOp
+      target = n.assignee
       if target instanceof MS.MemberAccessOp and target.expression instanceof MS.This
         addInstanceMember target.memberName, target.typeAnnotation
+    for childName in n.childNodes ? []
+      child = n[childName]
+      continue unless child?
+      if childName in (n.listMembers ? []) then (collectThisAssignments c for c in child) else collectThisAssignments child
+    return
+  collectThisAssignments node.ctor?.expression
+  collectThisAssignments node.body
+  # a blueprint whose parents are all known declares every member it has (MS2009 on any other);
+  # one that extends something the checker cannot see (Error, React.Component) stays open
+  parentKnown = not node.parent? or parentAnnotation?
+  classScope.thisClosed = parentKnown and not isThis
+  classScope.thisName = className
 
   # without a `constructor :: A -> ()` declaration, the typed parameters
   # (`constructor: (@name :: String, count :: Int) ->`) give `make` its argument types
@@ -847,6 +930,7 @@ walkClass = (node, scope) ->
   (parentScope ? scope).addType
     nodeType: 'members'
     newable: true
+    closed: classScope.thisClosed
     identifier:
       typeRef: className
       typeArguments: node.typeArguments ? []
@@ -867,6 +951,15 @@ walkClass = (node, scope) ->
         delete implementsPending[statement.assignee.data]
       else if statement instanceof MS.AssignOp and statement.assignee instanceof MS.MemberAccessOp and statement.assignee.expression instanceof MS.This
         delete implementsPending[statement.assignee.memberName]
+
+  # methods and members that the body added join the registered instance type
+  if registered = (parentScope ? scope).getTypeByString className
+    for entry in classScope._this
+      name = entry.identifier?.typeRef
+      continue if not name? or _.find registered.properties, (prop) -> prop.identifier?.typeRef is name
+      copy = _.clone entry
+      copy.nodeType = 'identifier'
+      registered.properties.push copy
 
   for name, entry of implementsPending
     reporter.add_error node, "#{className} implements #{entry.pendingImplements} but does not define #{name}", {code: 'MS2008', why: "implements promises every member of #{entry.pendingImplements}; #{name} is in the struct but nothing in #{className} defines it: no field (#{name} :: …), no @#{name} in the constructor, no method named #{name}.", fix: "define #{name} in #{className}, or drop it from the struct."}
@@ -905,9 +998,13 @@ walkFunction = (node, scope, preAnnotation = null) ->
   functionScope = new Scope scope
   if scope instanceof ClassScope # TODO: fat arrow
     functionScope._this = scope._this
+    functionScope.thisClosed = scope.thisClosed
+    functionScope.thisName = scope.thisName
   else if node instanceof MS.BoundFunction
     functionScope._this = scope._this
     functionScope.thisUnknown = scope.thisUnknown
+    functionScope.thisClosed = scope.thisClosed
+    functionScope.thisName = scope.thisName
   else
     # a plain -> that is not a method: whoever calls it decides what @ is
     functionScope.thisUnknown = true

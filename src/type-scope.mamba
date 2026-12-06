@@ -134,6 +134,8 @@ class Scope
     ann = _.clone structNode.expr
     ann.identifier = structNode.name.identifier
     ann.identifier.typeRef = propName
+    # a struct declares every member it has: reading another one is a type error (MS2009)
+    ann.closed = true
     mod.types.push ann
 
   # getTypeByString :: String -> Type
