@@ -1303,3 +1303,41 @@ inheritsFrom forEvery blueprint implements super` plus JavaScript's own.
 New in 2.0: `waitForIt waitForAll panic attempt onFail regardless otherwise
 keepGoing bail consider exists orElse aint nothing missing has grab share make`.
 Contextual (usable as a name elsewhere): `from`.
+
+## Incremental projects
+
+Use `createProject()` in a Node build tool. Pass the complete set of inputs
+on every build as a Map from normalized POSIX filenames to source strings.
+Only edited modules and their consumers need to be recompiled. The returned
+`output` is a new Map keyed by source filename, with CommonJS code as each
+value. The `emitted` array names the modules rebuilt during this call.
+
+```mamba
+grab {createProject} from 'mambascript'
+session = createProject()
+files = make Map()
+files.set 'price.mamba', "net = (cents :: Int) :: Int -> cents - 5\nshare {net}"
+files.set 'main.mamba', "grab {net} from './price'\npresent net 100"
+first = session.build files
+present first.emitted
+present session.build(files).emitted
+files.set 'price.mamba', "net = (cents :: Int) :: Int -> cents - 8\nshare {net}"
+updated = session.build files
+present updated.output.get 'main.mamba'
+```
+
+Write each result to its corresponding `.js` file, preserving directories.
+Use extensionless relative imports. The builder never reads, writes or runs
+application code. Removing a filename removes its output. A missing provider,
+syntax error or strict diagnostic leaves the last successful snapshot intact.
+
+The default mode checks static local named imports, aliases, function
+arguments and returns, and record shapes. Give cycle participants explicit
+types. A type-safe graph can still read an uninitialized CommonJS export at
+runtime. Avoid eager reads across cycles. External package imports use the
+ordinary single-file rules. Default exports, re-export syntax, namespace
+bindings and computed exports are outside this project's named contract
+format. Dynamic imports and handwritten require calls do not establish
+dependency edges. The cache lives in the session and is discarded when the
+process exits. Use `createProject {typeCheck: 'off'}` for source-only
+invalidation without checking imported signatures.

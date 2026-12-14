@@ -1,0 +1,177 @@
+# Project compiler for named static imports. Each build receives a complete
+# virtual filesystem and commits its new cache only after every module passes.
+# No source is executed, and the compiler never resolves a path on disk.
+path = require('path').posix
+api = require './light-module'
+{isNamedShare} = require './nodes'
+{Optimiser} = require './optimiser'
+reporter = require './reporter'
+{TypeError} = require './type-helpers'
+{cloneDeep} = require './underscore'
+
+# Function · describe
+# Index the imports and public declarations without executing the module.
+# Predeclared signatures let two typed functions call each other across a cycle.
+# Example    share {cost} exposes the contract declared on cost.
+describe = (id, source, parser) ->
+  tree = api.parse source, {raw: yes, typeCheck: 'off', filename: id, parser}
+  links = []
+  names = make Map()
+  signatures = make Map()
+  declarations = make Map()
+  shapes = make Map()
+  forEvery node from tree.body?.statements or []
+    if node.nodeType is 'struct'
+      shapes.set node.name.identifier.typeRef, node.expr
+    otherwise if node.className is 'Grab'
+      ref = node.source.data
+      if /^\.\.?\//.test ref
+        target = path.join path.dirname(id), ref
+        target += '.mamba' unless target.endsWith '.mamba'
+        links.push {target, node}
+    otherwise if node.className is 'Share'
+      if node.source or not isNamedShare(node.expression)
+        panic make Error "#{id}:#{node.line} Use named local exports in a project, e.g. share {cost}."
+      forEvery member from node.expression.members
+        unless member.expression.className is 'Identifier'
+          panic make Error "#{id}:#{node.line} Bind exported expressions to a name first."
+        names.set member.key.data, member.expression.data
+    otherwise if node.className is 'AssignOp'
+      declarations.set node.assignee.data, node.assignee.typeAnnotation or node.expression.typeAnnotation
+  forEvery [key, local] from names
+    signatures.set key, declarations.get(local)
+  {id, source, tree, links, names, signatures, shapes}
+
+# Function · imported
+# Qualify record types on a copied contract. A consumer can have a local
+# Stock with different properties. Register a record before following its
+# members so recursive and mutually recursive declarations terminate.
+# Example    imported contract, provider, records preserves Stock[] depth.
+imported = (contract, provider, records) ->
+  # Function · qualify
+  # Follow type positions only. Never rename a field or a local variable.
+  # Example    qualify signature resolves its parameters and return value.
+  qualify = (annotation) ->
+    if annotation?.nodeType is 'identifier'
+      name = annotation.identifier.typeRef
+      if provider.shapes.has name
+        label = provider.id + '#' + name
+        annotation.identifier.typeRef = label
+        unless records.has label
+          shape = cloneDeep provider.shapes.get(name)
+          shape.identifier = {typeRef: label}
+          shape.closed = yes
+          records.set label, shape
+          qualify shape
+    otherwise if annotation?.nodeType is 'functionType'
+      qualify argument forEvery argument from annotation.arguments
+      qualify annotation.returnType
+    otherwise if annotation?.nodeType is 'members'
+      qualify field.typeAnnotation forEvery field from annotation.properties
+    return
+  value = cloneDeep contract
+  qualify value
+  value
+
+# Function · checkModule
+# Bind imported contracts to local names, including aliases. Copy annotations
+# because the ordinary walker specializes them as it visits call sites.
+# Example    grab {cost: price} from './cart' checks calls to price.
+checkModule = (unit, modules) ->
+  {id, tree} = unit
+  forEvery {target, node} from unit.links when node.assignee
+    unless isNamedShare node.assignee
+      panic make Error "#{id}:#{node.line} Use a named import from #{target}."
+    available = modules.get(target).signatures
+    node.projectBindings = []
+    records = make Map()
+    forEvery member from node.assignee.members
+      key = member.key.data
+      unless available.has key
+        panic make Error "#{id}:#{node.line} #{target} does not export #{key}."
+      contract = available.get key
+      unless contract and member.expression.className is 'Identifier'
+        panic make Error "#{id}:#{node.line} Declare an explicit type for #{key} in #{target} and import it by name."
+      node.projectBindings.push
+        nodeType: 'variable'
+        identifier: {typeRef: member.expression.data}
+        typeAnnotation: imported contract, modules.get(target), records
+    node.projectTypes = records
+  reporter.clean()
+  root = require('./type-walker').checkNodes tree
+  reporter.errors.push item forEvery item from reporter.warnings
+  if reporter.has_errors()
+    message = reporter.report {file: id, source: tree.sourceText}
+    panic make TypeError message, reporter.errors.slice(), id
+  forEvery name from unit.shapes.keys()
+    unit.shapes.set name, root.getTypeByString(name)
+  forEvery [key, local] from unit.names
+    binding = root.getVar local
+    unless binding
+      panic make Error "#{id} exports an unknown binding #{local}."
+    unit.signatures.set key, binding.typeAnnotation
+  return
+
+# Function · createProject
+# Return an isolated incremental compiler. Strict builds recheck importers
+# transitively. Unchecked builds only emit edited files. Paths are POSIX.
+# Example    project = createProject {typeCheck: 'error'}
+createProject = (options = {}) ->
+  mode = options.typeCheck orElse 'error'
+  unless mode in ['error', 'off']
+    panic make Error "Projects support typeCheck 'error' or 'off'."
+  parser = options.parser orElse process.env.MAMBA_PARSER orElse api.defaultParser
+  previous = make Map()
+  # Function · build
+  # Reuse unchanged entries, invalidate consumers, then visit providers first.
+  # Failed builds leave the last good snapshot available for correction.
+  # Example    project.build make Map [['main.mamba', 'present 4']]
+  build = (sources) ->
+    modules = make Map()
+    reverse = make Map()
+    changed = make Set()
+    forEvery [id, source] from sources
+      if not id.endsWith('.mamba') or id isnt path.normalize(id) or modules.has(id)
+        panic make Error "Expected a unique normalized .mamba path, got #{id}."
+      unit = previous.get id
+      unless unit and unit.source is source
+        changed.add id
+        unit = describe id, source, parser
+      modules.set id, unit
+      forEvery {target} from unit.links
+        reverse.set target, [] unless reverse.has target
+        reverse.get(target).push id
+    forEvery [target, users] from reverse
+      unless modules.has target
+        panic make Error "#{users[0]} imports a missing module #{target}."
+    if mode is 'error'
+      # Set iterators also visit newly added entries. A cycle terminates
+      # because each importer can enter the set only once.
+      forEvery target from changed
+        forEvery user from reverse.get(target) or [] when not changed.has user
+          changed.add user
+          modules.set user, describe(user, sources.get(user), parser)
+    emitted = []
+    # Function · visit
+    # Mark before recursion so back edges read declared signatures.
+    # Example    visit 'orders.mamba' emits its changed providers first.
+    visit = (id) ->
+      return unless changed.delete id
+      current = modules.get id
+      visit link.target forEvery link from current.links
+      checkModule current, modules if mode is 'error'
+      current.code = api.js api.compile(Optimiser.optimise(current.tree), {bare: yes, modules: 'cjs'})
+      # Cache the graph and contracts, never the optimizer's mutated AST.
+      current.tree = nothing
+      current.links = current.links.map (link) -> {target: link.target}
+      emitted.push id
+      return
+    output = make Map()
+    forEvery [id, unit] from modules
+      visit id
+      output.set id, unit.code
+    previous = modules
+    {output, emitted}
+  {build}
+
+module.exports = {createProject}
