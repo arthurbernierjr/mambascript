@@ -1,21 +1,39 @@
+# MambaScript · string-scanner.mamba
+# Track the cursor and captures during incremental string matching. Lookahead must leave the input
+# available to the next rule.
+
 # A tiny StringScanner, written in MambaScript for the preprocessor.
 # API mirrors the subset of the old `StringScanner` npm package that we use:
 # `scan`, `check`, `eos`, `bol`, `string`, `position`/`pointer`, `rest`,
 # plus the public `str` and `pos` fields.
 
+# Blueprint · StringScanner
+# Maintain a text cursor and the last match so callers can inspect input before consuming it.
+# Methods    bol, captures, check, scan, eos, match
+# Example    make StringScanner
 class StringScanner
+  # Method · StringScanner.constructor
+  # Normalize the input to a string and start before its first character with empty captures.
+  # Example    make StringScanner str
   constructor: (str = '') ->
     @str = "#{str}"
     @pos = 0
     @lastMatch = str: null, captures: []
 
   # true at the start of input or right after a newline
+  # Method · StringScanner.bol
+  # Check for the start of input or a previous newline before scanning line-sensitive syntax.
+  # Example    @bol()
   bol: -> @pos <= 0 or @str[@pos - 1] is '\n'
 
+  # Method · StringScanner.captures
+  # Read the subgroups of the last regular expression match without running the pattern again.
+  # Example    @captures()
   captures: -> @lastMatch.captures
 
-  # Match `pattern` at the current position without advancing.
-  # Returns the matched string or null.
+  # Method · StringScanner.check
+  # Match `pattern` at the current position without advancing. Returns the matched string or null.
+  # Example    @check pattern
   check: (pattern) ->
     rest = @str.substr @pos
     unless rest.search(pattern) is 0
@@ -25,32 +43,67 @@ class StringScanner
     @lastMatch = str: matches[0], captures: matches[1..]
     @lastMatch.str
 
-  # Like `check`, but advances past the match.
+  # Method · StringScanner.scan
+  # Advance by the matched length only on success so another pattern can retry at the same position.
+  # Example    @scan pattern
   scan: (pattern) ->
     chk = @check pattern
     @pos += chk.length if chk?
     chk
 
+  # Method · StringScanner.eos
+  # Tell the caller whether the cursor has consumed the entire string.
+  # Example    @eos()
   eos: -> @pos is @str.length
+  # Method · StringScanner.match
+  # Return the text selected by the last match while leaving the cursor in place.
+  # Example    rest.match pattern
   match: -> @lastMatch.str
+  # Method · StringScanner.matched
+  # Distinguish a successful empty match from a failed match.
+  # Example    @matched()
   matched: -> @lastMatch.str?
+  # Method · StringScanner.peek
+  # Preview up to the requested number of characters without consuming them.
+  # Example    @peek len
   peek: (len) -> @str.substr @pos, len
+  # Method · StringScanner.pointer
+  # Read the cursor offset so a speculative scan can restore it later.
+  # Example    @pointer()
   pointer: -> @pos
+  # Method · StringScanner.position
+  # Return the same zero-based offset as pointer for callers using the position spelling.
+  # Example    @position()
   position: -> @pos
+  # Method · StringScanner.rest
+  # Return the unread suffix beginning at the cursor.
+  # Example    @rest()
   rest: -> @str.substr @pos
+  # Method · StringScanner.string
+  # Access the complete original input regardless of how much has already been consumed.
+  # Example    @string()
   string: -> @str
 
+  # Method · StringScanner.setPointer
+  # Clamp a requested cursor position to the bounds of the current input string.
+  # Example    @setPointer pos
   setPointer: (pos) ->
     pos = +pos
     pos = 0 if pos < 0
     pos = @str.length if pos > @str.length
     @pos = pos
 
+  # Method · StringScanner.reset
+  # Rewind to the first character and clear the previous match and its captures.
+  # Example    @reset()
   reset: ->
     @lastMatch = str: null, captures: []
     @pos = 0
     this
 
+  # Method · StringScanner.terminate
+  # Move to the end of the input and clear captures so a previous match cannot be reused.
+  # Example    @terminate()
   terminate: ->
     @pos = @str.length
     @lastMatch = str: null, captures: []

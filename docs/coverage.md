@@ -7,6 +7,17 @@ is in no row, or when a reference heading is in no row: a feature cannot land wi
 page. The Course / Book / YDKJS column names the corpora under `tdd/course`, `tdd/book`, `tdd/ydkjs`
 that exercise the feature; the site (mambascript.org) extends this table with its pages and sessions.
 
+`npm run coverage:runtime` requires 100% lines, statements, functions and branches
+for the runtime, including the default parser and lexer. The generated PEG fallback
+(`lib/parser.js`) is the sole exception. While it ships, run `npm run parity`
+and `npm run build:check` to compare parser results and generated JavaScript.
+
+The runtime check compiles test files with a separate copy of the compiler to
+keep test setup out of V8's measurements. Set `MAMBA_APP_SOURCES` to a list of
+application source directories separated by the platform's path delimiter to
+include them in the comparison. Each directory must contain compilable MambaScript.
+For example, run `MAMBA_APP_SOURCES=examples npm run coverage:runtime` on Unix.
+
 Tiers: **Basics** (super readable, learn first), **Hard Parts** (what a sentence has to slow down
 for), **Fancy** (powerful, harder to read: comment it), **Reference** (tooling and tables).
 
@@ -18,7 +29,7 @@ for), **Fancy** (powerful, harder to read: comment it), **Reference** (tooling a
 | `inheritsFrom`, `super` | Basics | `inheritsFrom` → `extends`, `super` | tdd/lang/classes.spec.mamba | examples/classes.mamba | course javascript-classes-this; book 08-ObjectOrientation |
 | `make` | Basics | `make` → `new` | tdd/lang/classes.spec.mamba, tdd/lang/operators.spec.mamba | examples/classes.mamba | course javascript-classes-this |
 | `@` and `this` | Hard Parts | `@` → `this` | tdd/lang/classes.spec.mamba, tdd/lang/scope.spec.mamba, tdd/lang/functions.spec.mamba | examples/classes.mamba | ydkjs this-objects; course javascript-classes-this |
-| `struct`, `implements` | Basics | `implements`, `struct` | tdd/lang/types.spec.mamba, tdd/typecheck/test.spec.mamba | examples/struct.mamba | |
+| `struct`, `implements` | Basics | `implements`, `struct` | tdd/lang/types.spec.mamba, tdd/lang/walker-contracts.spec.mamba, tdd/typecheck/test.spec.mamba | examples/struct.mamba | |
 | `module` namespaces | Fancy | `module` → namespace | tdd/legacy/module.spec.mamba | examples/ks.mamba | |
 | `forEvery … in` | Basics | `forEvery … in` → `for` over an array | tdd/lang/comprehensions-ranges-slices.spec.mamba, tdd/lang/control-flow.spec.mamba | examples/basics.mamba | course javascript-arrays, algorithms-arrays; book 02-BasicCoffeeScript |
 | `forEvery … of`, `own` | Basics | `forEvery … of` → `for … in` over keys | tdd/lang/comprehensions-ranges-slices.spec.mamba | examples/basics.mamba | course javascript-objects-destructuring |
@@ -46,25 +57,25 @@ for), **Fancy** (powerful, harder to read: comment it), **Reference** (tooling a
 | Scope and closures | Hard Parts | Program structure | tdd/lang/scope.spec.mamba, tdd/legacy/scope.spec.mamba | examples/function.mamba | ydkjs scope-closures; course javascript-closures-scope-hoisting |
 | `x?`, `exists` | Basics | `x?`, `x exists` | tdd/lang/existence-and-soaks.spec.mamba | examples/existential.mamba | |
 | `a ? b`, `orElse` | Basics | `a ? b`, `a orElse b` → existential default | tdd/lang/existence-and-soaks.spec.mamba, tdd/lang/operators.spec.mamba | examples/existential.mamba | |
-| Soaks `?.` `?[]` `?()` | Fancy | `a?.b`, `a?[i]`, `a?()` → soak | tdd/lang/existence-and-soaks.spec.mamba | examples/existential.mamba | |
+| Soaks `?.` `?[]` `?()` | Fancy | `a?.b`, `a?[i]`, `a?()` → soak | tdd/lang/existence-and-soaks.spec.mamba, tdd/lang/patch-correctness.spec.mamba | examples/existential.mamba | |
 | `?=` | Basics | `a ?= b` → assign when null | tdd/lang/existence-and-soaks.spec.mamba, tdd/lang/assignment.spec.mamba | examples/existential.mamba | |
 | Generators, `yield`, `for … from` | Hard Parts | Generators | tdd/lang/generators.spec.mamba | examples/generators.mamba | course javascript-errors-generators-misc; ydkjs async |
-| `waitForIt` | Basics | `waitForIt` → `await` | tdd/lang/async.spec.mamba, tdd/waitForIt/test.spec.mamba | examples/async.mamba | course javascript-async-promises; ydkjs async |
+| `waitForIt` | Basics | `waitForIt` → `await` | tdd/lang/async.spec.mamba, tdd/lang/interactions.spec.mamba, tdd/waitForIt/test.spec.mamba | examples/async.mamba | course javascript-async-promises; ydkjs async |
 | `waitForAll` | Basics | `waitForAll` → `await Promise.all` | tdd/lang/async.spec.mamba | examples/async.mamba | course javascript-async-promises |
 | `attempt` / `onFail` / `regardless` | Basics | `attempt` / `onFail` / `regardless` → `try` / `catch` / `finally` | tdd/lang/exceptions.spec.mamba | examples/errors.mamba | book 05-ErrorHandling; course javascript-errors-generators-misc |
 | `panic` | Basics | `panic` → `throw` | tdd/lang/exceptions.spec.mamba | examples/errors.mamba | book 05-ErrorHandling; course javascript-errors-generators-misc |
 | `present`, `complain` | Basics | `present` → `console.log`, `complain` → `console.warn` | tdd/keywords/test.spec.mamba, tdd/lang/cli.spec.mamba | examples/basics.mamba | book 01-Introduction |
 | Error messages and codes | Reference | Error messages | tdd/lang/error-messages.spec.mamba, tdd/errors/errors.spec.mamba | examples/basics.mamba | |
-| Modules: `grab`, `share`, ESM and CommonJS, `import()` | Basics | Modules | tdd/lang/modules.spec.mamba | examples/modules.mamba | book 10-Modularity; ydkjs es6-beyond |
-| Type annotations, structs, generics | Hard Parts | Grammar | tdd/lang/types.spec.mamba, tdd/typecheck/test.spec.mamba, tdd/legacy/type-checker.spec.mamba | examples/generics.mamba | |
+| Modules: `grab`, `share`, ESM and CommonJS, `import()` | Basics | Modules | tdd/lang/modules.spec.mamba, tdd/lang/node-runtime.spec.mamba | examples/modules.mamba | book 10-Modularity; ydkjs es6-beyond |
+| Type annotations, structs, generics | Hard Parts | Grammar | tdd/lang/types.spec.mamba, tdd/lang/annotation-contracts.spec.mamba, tdd/lang/walker-contracts.spec.mamba, tdd/typecheck/test.spec.mamba, tdd/legacy/type-checker.spec.mamba, tdd/lang/graph.spec.mamba | examples/generics.mamba | |
 | Type-check modes | Reference | Modes | tdd/lang/types.spec.mamba, tdd/lang/cli.spec.mamba | examples/nullable.mamba | |
-| Standard library `_` | Reference | Standard library | tdd/stdlib/test.spec.mamba | examples/stdlib.mamba | |
-| MambaView | Reference | MambaView | tdd/mambaview/test.spec.mamba | examples/mambaview.mamba | |
-| Decision | Reference | Decision | tdd/decision/test.spec.mamba | examples/decision.mamba | |
-| Compiler API | Reference | API | tdd/compiler/regressions.spec.mamba, tdd/parser/parse.spec.mamba | examples/basics.mamba | |
-| Two parsers, parity | Reference | Parsers | tdd/parser/parity.spec.mamba, tdd/parser/positions.spec.mamba | examples/basics.mamba | |
-| `mamba` command | Reference | `mamba` | tdd/lang/cli.spec.mamba | examples/basics.mamba | |
-| `mambascript` command | Reference | `mambascript` | tdd/lang/cli.spec.mamba | examples/basics.mamba | |
+| Standard library `_` | Reference | Standard library | tdd/stdlib/test.spec.mamba, tdd/lang/collection-contracts.spec.mamba | examples/stdlib.mamba | |
+| MambaView | Reference | MambaView | tdd/mambaview/test.spec.mamba, tdd/mambaview/rendering.spec.mamba | examples/mambaview.mamba | |
+| Decision | Reference | Decision | tdd/decision/test.spec.mamba, tdd/lang/graph.spec.mamba | examples/decision.mamba | |
+| Compiler API | Reference | API | tdd/compiler/regressions.spec.mamba, tdd/parser/parse.spec.mamba, tdd/lang/graph.spec.mamba, tdd/lang/host-boundaries.spec.mamba | examples/basics.mamba | |
+| Two parsers, parity | Reference | Parsers | tdd/parser/parity.spec.mamba, tdd/parser/positions.spec.mamba, tdd/parser/editing.spec.mamba, tdd/parser/generated.spec.mamba | examples/basics.mamba | |
+| `mamba` command | Reference | `mamba` | tdd/lang/cli.spec.mamba, tdd/lang/entrypoints.spec.mamba, tdd/lang/runtime-boundaries.spec.mamba | examples/basics.mamba | |
+| `mambascript` command | Reference | `mambascript` | tdd/lang/cli.spec.mamba, tdd/lang/entrypoints.spec.mamba, tdd/lang/runtime-boundaries.spec.mamba | examples/basics.mamba | |
 | Environment variables | Reference | Environment variables | tdd/lang/cli.spec.mamba, tdd/lang/types.spec.mamba | examples/basics.mamba | |
 | Reserved words | Reference | Reserved words | tdd/parser/tables.spec.mamba, tdd/lang/assignment.spec.mamba | examples/keywords.mamba | |
 | Golden JavaScript baselines | Reference | Program structure | tdd/golden/golden.spec.mamba | examples/basics.mamba | |

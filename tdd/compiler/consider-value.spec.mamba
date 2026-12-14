@@ -1,0 +1,58 @@
+# MambaScript · consider in value position
+# A selected branch owns the result even if its final statement has no
+# value. Exercise the emitted program independently of the Jest transform.
+grab vm from 'node:vm'
+grab M from '../../lib/module'
+
+program = '''
+pick = (key, flag) ->
+  consider key
+    when 1, 2
+      if flag then 'first'
+    when 3
+      touched()
+      'third'
+    otherwise 'fallback'
+
+assign = (key, flag) ->
+  choice = consider key
+    when 1
+      unless flag then 'saved'
+    when 2
+      touched()
+      'wrong'
+  choice
+
+nested = (key, inner) ->
+  consider key
+    when 1
+      consider inner
+        when 1 then 'inside'
+    otherwise
+      touched()
+      'outside'
+
+answer [pick(1, no), pick(2, yes), pick(4, no), assign(1, yes), assign(1, no), nested(1, 0), nested(1, 1)]
+'''
+
+# Suite · consider compilation
+# Use both parsers and both module emitters. This program has no imports,
+# so the bare output can run in an isolated context in either mode.
+# Example    npm test -- --runInBand consider-value
+describe.each(['fast', 'peg']) 'consider results with %s', (parser) ->
+  # Suite · module output
+  # Exercise both code generation paths before and after optional folding.
+  # Example    modules = 'esm' checks unwrapped ES module output.
+  describe.each(['cjs','esm']) '%s output', (modules) ->
+    # Test · no value means missing
+    # A later label must never supply a value or perform work on behalf
+    # of an earlier one. An empty grouped label must still reach its body.
+    # Example    pick(1, no) produces missing and leaves touched uncalled.
+    it.each([yes,no]) 'ends the selected case with optimisation %s', (optimise) ->
+      answer = jest.fn()
+      touched = jest.fn()
+      code = M.cs2js program, {parser, modules, optimise, bare: yes, typeCheck: 'error'}
+      vm.runInNewContext code, {answer, touched}, {timeout: 2000}
+      expect(touched).not.toHaveBeenCalled()
+      expect(answer).toHaveBeenCalledWith [missing, 'first', 'fallback', missing, 'saved', missing, 'inside']
+      return

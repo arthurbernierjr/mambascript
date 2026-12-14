@@ -1,3 +1,7 @@
+# MambaScript · algorithms-binary-search.spec.mamba
+# Exercise algorithms binary search through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/algorithms-binary-search.spec.mamba
+
 # Course corpus: algorithms/binary-search.js from the Super Coder prep library, in MambaScript 2.0.
 # WHAT   : halve a MONOTONIC search space each step.
 # TELL   : "sorted", "O(log n)", "rotated sorted", "peak", "first/last occurrence",
@@ -24,6 +28,9 @@
 #   -> lower bound = pred(i): a[i] >= t ; upper bound = pred(i): a[i] > t
 
 # 2. Lower bound / upper bound: template B; O(log n) / O(1)
+# Function · lowerBound
+# Find the first sorted position whose value is at least the target.
+# Example    lowerBound [1, 2, 2, 2, 5], 2
 lowerBound = (a, t) -> # first i with a[i] >= t
   lo = 0
   hi = a.length
@@ -31,6 +38,9 @@ lowerBound = (a, t) -> # first i with a[i] >= t
     m = lo + ((hi - lo) >> 1)
     if a[m] >= t then hi = m else lo = m + 1
   lo
+# Function · upperBound
+# Find the insertion point after all occurrences of the target.
+# Example    upperBound [1, 2, 2, 2, 5], 2
 upperBound = (a, t) -> # first i with a[i] > t
   lo = 0
   hi = a.length
@@ -39,8 +49,19 @@ upperBound = (a, t) -> # first i with a[i] > t
     if a[m] > t then hi = m else lo = m + 1
   lo
 
+# Suite · course: algorithms/binary-search
+# Includes 1. Classic binary search: template A; O(log n) / O(1), 2. Lower bound / upper bound:
+# template B; O(log n) / O(1).
+# Example    npm test -- --runInBand tdd/course/algorithms-binary-search.spec.mamba
 describe 'course: algorithms/binary-search', ->
+  # Test · 1. Classic binary search: template A; O(log n) / O(1)
+  # Setup    lo = 0
+  # Example    expect(binarySearch [-1, 0, 3, 5, 9, 12], 9).toBe 4
   it '1. Classic binary search: template A; O(log n) / O(1)', ->
+    # Function · binarySearch
+    # Discard half the remaining sorted interval after comparing its midpoint with the target.
+    # In the body    -1
+    # Example    binarySearch [-1, 0, 3, 5, 9, 12], 9
     binarySearch = (a, target) ->
       lo = 0
       hi = a.length - 1
@@ -53,19 +74,32 @@ describe 'course: algorithms/binary-search', ->
     expect(binarySearch [-1, 0, 3, 5, 9, 12], 2).toBe -1
     expect(binarySearch [], 1).toBe -1
 
+  # Test · 2. Lower bound / upper bound: template B; O(log n) / O(1)
+  # Require 1 as the exact result of lowerBound [1, 2, 2, 2, 5], 2.
+  # Example    expect(lowerBound [1, 2, 2, 2, 5], 2).toBe 1
   it '2. Lower bound / upper bound: template B; O(log n) / O(1)', ->
     expect(lowerBound [1, 2, 2, 2, 5], 2).toBe 1
     expect(upperBound [1, 2, 2, 2, 5], 2).toBe 4 # count of 2s = upper - lower = 3
     expect(lowerBound [1, 3], 4).toBe 2 # not found -> n
     expect(lowerBound [], 1).toBe 0
 
+  # Test · 3. Search insert position: = lower bound; O(log n)
+  # Setup    searchInsert = lowerBound
+  # Example    expect(searchInsert [1, 3, 5, 6], 5).toBe 2
   it '3. Search insert position: = lower bound; O(log n)', ->
     searchInsert = lowerBound
     expect(searchInsert [1, 3, 5, 6], 5).toBe 2
     expect(searchInsert [1, 3, 5, 6], 2).toBe 1
     expect(searchInsert [1, 3, 5, 6], 7).toBe 4
 
+  # Test · 4. First bad version: template B over versions 1..n with pred = isBad; O(log n)
+  # Setup    lo = 1
+  # Example    expect(firstBadVersion 5, (v) -> v >= 4).toBe 4
   it '4. First bad version: template B over versions 1..n with pred = isBad; O(log n)', ->
+    # Function · firstBadVersion
+    # Locate the earliest failing version by narrowing an ordered range with a monotonic predicate.
+    # In the body    lo
+    # Example    firstBadVersion n, isBad
     firstBadVersion = (n, isBad) ->
       lo = 1
       hi = n
@@ -73,11 +107,30 @@ describe 'course: algorithms/binary-search', ->
         m = lo + ((hi - lo) >> 1)
         if isBad m then hi = m else lo = m + 1
       lo
+    # Callback · firstBadVersion
+    # Evaluate v >= 4 as the selection condition used by 4. First bad version: template B over versions
+    # 1..n with pred = isBad; O(log n).
+    # Example    v >= 4
     expect(firstBadVersion 5, (v) -> v >= 4).toBe 4
+    # Callback · firstBadVersion
+    # Evaluate v >= 1 as the selection condition used by 4. First bad version: template B over versions
+    # 1..n with pred = isBad; O(log n).
+    # Example    v >= 1
     expect(firstBadVersion 1, (v) -> v >= 1).toBe 1
+    # Callback · firstBadVersion
+    # Evaluate v >= 10 as the selection condition used by 4. First bad version: template B over
+    # versions 1..n with pred = isBad; O(log n).
+    # Example    v >= 10
     expect(firstBadVersion 10, (v) -> v >= 10).toBe 10
 
+  # Test · 5. Search in rotated sorted array: one half is always sorted; check if target is inside it; O(log n)
+  # Setup    lo = 0
+  # Example    expect(searchRotated [4, 5, 6, 7, 0, 1, 2], 0).toBe 4
   it '5. Search in rotated sorted array: one half is always sorted; check if target is inside it; O(log n)', ->
+    # Function · searchRotated
+    # Identify the sorted half of a rotated array before deciding which half to search.
+    # In the body    -1
+    # Example    searchRotated [4, 5, 6, 7, 0, 1, 2], 0
     searchRotated = (a, t) ->
       lo = 0
       hi = a.length - 1
@@ -93,7 +146,14 @@ describe 'course: algorithms/binary-search', ->
     expect(searchRotated [4, 5, 6, 7, 0, 1, 2], 3).toBe -1
     expect(searchRotated [1], 1).toBe 0
 
+  # Test · 6. Find minimum in rotated sorted array: compare mid to hi; min is in the unsorted half; O(log n)
+  # Setup    lo = 0
+  # Example    expect(findMin [3, 4, 5, 1, 2]).toBe 1
   it '6. Find minimum in rotated sorted array: compare mid to hi; min is in the unsorted half; O(log n)', ->
+    # Function · findMin
+    # Find min.
+    # In the body    a[lo]
+    # Example    findMin [3, 4, 5, 1, 2]
     findMin = (a) ->
       lo = 0
       hi = a.length - 1
@@ -105,7 +165,14 @@ describe 'course: algorithms/binary-search', ->
     expect(findMin [1, 2, 3]).toBe 1 # not rotated
     expect(findMin [2, 1]).toBe 1
 
+  # Test · 7. Peak element: climb toward the larger neighbor; a[m] < a[m+1] -> peak on the right; O(log n)
+  # Setup    lo = 0
+  # Example    expect(findPeak [1, 2, 3, 1]).toBe 2
   it '7. Peak element: climb toward the larger neighbor; a[m] < a[m+1] -> peak on the right; O(log n)', ->
+    # Function · findPeak
+    # Find peak.
+    # In the body    lo
+    # Example    findPeak [1, 2, 3, 1]
     findPeak = (a) ->
       lo = 0
       hi = a.length - 1
@@ -122,8 +189,18 @@ describe 'course: algorithms/binary-search', ->
   #   while lo < hi: mid = ...; if feasible(mid): hi = mid else lo = mid + 1   # minimize
   #   feasible() is a MONOTONE predicate: if x works, every x' > x works (or vice-versa for maximize).
 
+  # Test · 8. Koko eating bananas: min speed k such that hours(k) <= h; O(n log max)
+  # Setup    feasible = (k) -> piles.reduce(((t, p) -> t + Math.ceil p / k), 0) <= h # predicate
+  # Example    expect(minEatingSpeed [3, 6, 7, 11], 8).toBe 4
   it '8. Koko eating bananas: min speed k such that hours(k) <= h; O(n log max)', ->
+    # Function · minEatingSpeed
+    # Find the smallest processing rate that finishes every pile within the hour limit.
+    # In the body    lo
+    # Example    minEatingSpeed [3, 6, 7, 11], 8
     minEatingSpeed = (piles, h) ->
+      # Function · feasible
+      # Round each pile's processing time up and compare the total with the available hours.
+      # Example    feasible m
       feasible = (k) -> piles.reduce(((t, p) -> t + Math.ceil p / k), 0) <= h # predicate
       lo = 1
       hi = Math.max piles...
@@ -135,8 +212,20 @@ describe 'course: algorithms/binary-search', ->
     expect(minEatingSpeed [30, 11, 23, 4, 20], 5).toBe 30
     expect(minEatingSpeed [1], 1).toBe 1
 
+  # Test · 9. Min capacity to ship within D days: lo = max(w), hi = sum(w); feasible = days needed <= D; O(n log sum)
+  # Setup    feasible = (cap) -> # greedy count of days at this capacity
+  # Example    expect(shipWithinDays [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 5).toBe 15
   it '9. Min capacity to ship within D days: lo = max(w), hi = sum(w); feasible = days needed <= D; O(n log sum)', ->
+    # Function · shipWithinDays
+    # Search for the minimum capacity that ships the ordered packages within the allowed number of
+    # days.
+    # In the body    lo
+    # Example    shipWithinDays [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 5
     shipWithinDays = (weights, D) ->
+      # Function · feasible
+      # Count consecutive loads at this capacity to test whether the shipment meets its deadline.
+      # In the body    days <= D
+      # Example    feasible m
       feasible = (cap) -> # greedy count of days at this capacity
         days = 1
         load = 0
@@ -147,6 +236,9 @@ describe 'course: algorithms/binary-search', ->
           load += w
         days <= D
       lo = Math.max weights...
+      # Callback · weights.reduce
+      # Handle weights.reduce inside shipWithinDays with a, b.
+      # Example    hi = weights.reduce ((a, b) -> a + b), 0
       hi = weights.reduce ((a, b) -> a + b), 0
       while lo < hi
         m = lo + ((hi - lo) >> 1)
@@ -156,8 +248,19 @@ describe 'course: algorithms/binary-search', ->
     expect(shipWithinDays [3, 2, 2, 4, 1, 4], 3).toBe 6
     expect(shipWithinDays [5], 1).toBe 5
 
+  # Test · 10. Split array largest sum (into k parts): same shape as shipping; feasible = pieces needed <= k; O(n log sum)
+  # Setup    parts = 1
+  # Example    expect(splitArray [7, 2, 5, 10, 8], 2).toBe 18
   it '10. Split array largest sum (into k parts): same shape as shipping; feasible = pieces needed <= k; O(n log sum)', ->
+    # Function · splitArray
+    # Split array.
+    # In the body    lo
+    # Example    splitArray [7, 2, 5, 10, 8], 2
     splitArray = (nums, k) ->
+      # Function · feasible
+      # Check sum + x > cap before continuing in splitArray.
+      # In the body    parts <= k
+      # Example    feasible m
       feasible = (cap) ->
         parts = 1
         sum = 0
@@ -168,6 +271,9 @@ describe 'course: algorithms/binary-search', ->
           sum += x
         parts <= k
       lo = Math.max nums...
+      # Callback · nums.reduce
+      # Handle nums.reduce inside splitArray with a, b.
+      # Example    hi = nums.reduce ((a, b) -> a + b), 0
       hi = nums.reduce ((a, b) -> a + b), 0
       while lo < hi
         m = lo + ((hi - lo) >> 1)
@@ -177,7 +283,13 @@ describe 'course: algorithms/binary-search', ->
     expect(splitArray [1, 2, 3, 4, 5], 2).toBe 9
     expect(splitArray [1], 1).toBe 1
 
+  # Test · 11. Search a 2D matrix (rows sorted, row[0] > prev row last): treat as flat array; r = i / cols, c = i % cols; O(log(mn))
+  # Setup    rows = mat.length
+  # Example    expect(searchMatrix [[1, 3, 5, 7], [10, 11, 16, 20], [23, 30, 34, 60]], 3).toBe yes
   it '11. Search a 2D matrix (rows sorted, row[0] > prev row last): treat as flat array; r = i / cols, c = i % cols; O(log(mn))', ->
+    # Function · searchMatrix
+    # Reject an empty matrix before searching its ordered entries.
+    # Example    searchMatrix [[1, 3, 5, 7], [10, 11, 16, 20], [23, 30, 34, 60]], 3
     searchMatrix = (mat, t) ->
       return no if mat.length is 0
       rows = mat.length
@@ -194,7 +306,13 @@ describe 'course: algorithms/binary-search', ->
     expect(searchMatrix [[1, 3, 5, 7], [10, 11, 16, 20], [23, 30, 34, 60]], 13).toBe no
     expect(searchMatrix [], 1).toBe no
 
+  # Test · 12. sqrt(x) (integer floor): largest m with m*m <= x; upper-bound style; O(log x)
+  # Setup    lo = 0
+  # Example    expect(mySqrt 8).toBe 2
   it '12. sqrt(x) (integer floor): largest m with m*m <= x; upper-bound style; O(log x)', ->
+    # Function · mySqrt
+    # Find the largest integer whose square does not exceed the input.
+    # Example    mySqrt 8
     mySqrt = (x) ->
       lo = 0
       hi = x

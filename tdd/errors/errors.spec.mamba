@@ -9,9 +9,16 @@ libDir = process.env.MAMBA_LIB ? path.join(__dirname, '..', '..', 'lib')
 MambaScript = require path.resolve(libDir, 'module')
 
 dir = __dirname
+# Function · strip
+# Remove terminal color codes so snapshots compare the words and marker positions.
+# Example    strip error.message
 strip = (s) -> s.replace /\x1B\[[0-9;]*m/g, ''
 cases = (f for f in fs.readdirSync(dir) when /\.mamba$/.test(f) and not /\.spec\.mamba$/.test f).sort()
 
+# Function · render
+# Compile one fixture with its declared type and module mode. Use an explicit
+# success marker so an invalid example becoming valid also causes a visible diff.
+# Example    render 'js-import.mamba'
 render = (file) ->
   src = fs.readFileSync path.join(dir, file), 'utf8'
   mode = if /^#\s*typecheck/m.test src then 'error' else 'off'
@@ -23,9 +30,19 @@ render = (file) ->
   catch e
     strip(e.message) + '\n'
 
+# Suite · Rendered diagnostics
+# Compare complete messages, including the marked source and repair advice.
+# Example    npm test -- --runInBand tdd/errors/errors.spec.mamba
 describe 'rendered diagnostics', ->
   expect(cases.length).toBeGreaterThan 10
+  # Fixture · Bind the current filename
+  # Capture each filename before Jest defers execution. A shared loop variable
+  # would let every test accidentally run the final fixture.
+  # Example    js-import.mamba selects js-import.expected.txt.
   for file in cases then do (file) ->
+    # Test · Compare a diagnostic with its approved snapshot
+    # Regenerate the expected text only for a first run or an explicit refresh.
+    # Example    expect(actual).toBe fs.readFileSync(expectedFile, 'utf8')
     it file, ->
       actual = render file
       expectedFile = path.join dir, file.replace(/\.mamba$/, '.expected.txt')

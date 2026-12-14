@@ -1,0 +1,148 @@
+# MambaScript · runtime-boundaries.spec.mamba
+# Exercise runtime boundaries through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/runtime-boundaries.spec.mamba
+
+grab Scanner from '../../lib/string-scanner'
+grab {OptionParser} from '../../lib/optparse'
+grab helpers from '../../lib/functional-helpers'
+
+# Suite · command line boundaries
+# Includes leaves script arguments, flag values and literal suffixes intact.
+# Example    npm test -- --runInBand tdd/lang/runtime-boundaries.spec.mamba
+describe 'command line boundaries', ->
+  parser = make OptionParser [
+    ['-v', '--verbose', 'log']
+    ['-w', '--watch', 'watch']
+    ['-I', '--include [FILE*]', 'include']
+    ['--show-diagnostics', 'explain']
+  ], 'Usage'
+  # Test · leaves script arguments, flag values and literal suffixes intact
+  # Setup    args = ['-vw', '-I', '-foo.js', 'app.mamba', '-abc']
+  # Example    expect(parsed.arguments).toEqual ['app.mamba', '-abc']
+  it 'leaves script arguments, flag values and literal suffixes intact', ->
+    args = ['-vw', '-I', '-foo.js', 'app.mamba', '-abc']
+    parsed = parser.parse args
+    expect(parsed.arguments).toEqual ['app.mamba', '-abc']
+    expect(parsed.include).toEqual ['-foo.js']
+    expect(parsed.verbose and parsed.watch).toBe yes
+    expect(args[0]).toBe '-vw'
+    expect(parser.parse(['--', '-vw', '--', '-file.js']).literals).toEqual ['-vw', '--', '-file.js']
+    return
+  # Test · combines list switches in order, handles negation and explains bad options
+  # Setup    args = ['app', '-I', 'a', '-I', 'b', '-v', '--no-verbose', '--', '-ab']
+  # Example    expect(parsed.include).toEqual ['a', 'b']
+  it 'combines list switches in order, handles negation and explains bad options', ->
+    args = ['app', '-I', 'a', '-I', 'b', '-v', '--no-verbose', '--', '-ab']
+    parsed = parser.parse args, {interleaved: yes}
+    expect(parsed.include).toEqual ['a', 'b']
+    expect(parsed.verbose).toBe no
+    expect(parsed.arguments).toEqual ['app']
+    expect(parsed.literals).toEqual ['-ab']
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “combines list switches in order, handles
+    # negation and explains bad options” so a missing exception fails the test.
+    # Example    parser.parse ['-I']
+    expect(-> parser.parse ['-I']).toThrow /requires a value/
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “combines list switches in order, handles
+    # negation and explains bad options” so a missing exception fails the test.
+    # Example    parser.parse ['--no-include']
+    expect(-> parser.parse ['--no-include']).toThrow /unrecognized/
+    expect(parser.help()).toMatch /Usage[\s\S]+--show-diagnostics/
+    return
+
+# Suite · scanner lookahead and cursor recovery
+# Includes tracks captures without moving and forgets unsuccessful matches.
+# Example    npm test -- --runInBand tdd/lang/runtime-boundaries.spec.mamba
+describe 'scanner lookahead and cursor recovery', ->
+  # Test · tracks captures without moving and forgets unsuccessful matches
+  # Setup    scan = make Scanner 'a1\nb'
+  # Example    expect(scan.check(/(a)(\d)/)).toBe 'a1'
+  it 'tracks captures without moving and forgets unsuccessful matches', ->
+    scan = make Scanner 'a1\nb'
+    expect(scan.check(/(a)(\d)/)).toBe 'a1'
+    expect(scan.captures()).toEqual ['a', '1']
+    expect(scan.match()).toBe 'a1'
+    expect(scan.pointer()).toBe 0
+    expect(scan.peek(2)).toBe 'a1'
+    expect(scan.scan(/b/)).toBe nothing
+    expect(scan.matched()).toBe no
+    expect(scan.captures()).toEqual []
+    expect(scan.scan(/a1\n/)).toBe 'a1\n'
+    expect(scan.bol()).toBe yes
+    expect(scan.rest()).toBe 'b'
+    expect(scan.terminate().eos()).toBe yes
+    expect(scan.reset().position()).toBe 0
+    scan.setPointer -1
+    expect(scan.position()).toBe 0
+    scan.setPointer 100
+    expect(scan.position()).toBe scan.string().length
+    expect((make Scanner()).eos()).toBe yes
+    return
+
+# Suite · compiler list utilities
+# Run related cases under the same fixture and compiler options.
+# Example    npm test -- --runInBand tdd/lang/runtime-boundaries.spec.mamba
+describe 'compiler list utilities', ->
+  # Test · sibling isolation
+  # Repeated names must not escape into the parent's scope, and flattening a
+  # single cached list must leave the cache independent of later modifications.
+  # Example    extendScope ['x'], ['x', 'y', 'y'] yields ['x', 'y'].
+  it 'isolates sibling scopes and singleton traversal results', ->
+    parent = ['x']
+    names = ['y', 'x', 'y', 'z']
+    branch = helpers.extendScope parent, names
+    expect(branch).toEqual ['x', 'y', 'z']
+    expect(helpers.extendScope(branch, names)).toBe branch
+    expect(parent).toEqual ['x']
+    # Function · identity
+    # Model a cached child list returned by a subtree visitor.
+    # Example    identity names returns the same array.
+    identity = (value) -> value
+    flat = helpers.concatMap [names], identity
+    flat.pop()
+    expect(names).toEqual ['y', 'x', 'y', 'z']
+    expect(helpers.concatMap([], identity)).toEqual []
+    expect(helpers.concatMap(['x'], identity)).toEqual ['x']
+
+
+  # Test · distinguishes a prefix from a partition and preserves scope identity
+  # Setup    nums = [2, 4, 3, 6]
+  # Example    expect(helpers.span(nums, even)).toEqual [[2, 4], [3, 6]]
+  it 'distinguishes a prefix from a partition and preserves scope identity', ->
+    nums = [2, 4, 3, 6]
+    # Function · even
+    # In distinguishes a prefix from a partition and preserves scope identity, even evaluates n % 2 is
+    # 0.
+    # Example    even n
+    even = (n) -> n % 2 is 0
+    expect(helpers.span(nums, even)).toEqual [[2, 4], [3, 6]]
+    expect(helpers.span([], even)).toEqual [[], []]
+    expect(helpers.partition(nums, even)).toEqual [[2, 4, 6], [3]]
+    expect(helpers.extendScope(nums, [4])).toBe nums
+    expect(helpers.extendScope(nums, [5, 5])).toEqual [2, 4, 3, 6, 5]
+    expect(helpers.divMod(-5, 3)).toEqual [-2, 1]
+    expect(helpers.divMod(8, 3)).toEqual [2, 2]
+    expect(helpers.find([3], even)).toBe nothing
+    expect(helpers.find(nums, even)).toBe 2
+    # Function · subtract
+    # Evaluate the arithmetic expression a - b with the operands supplied by distinguishes a prefix
+    # from a partition and preserves scope identity.
+    # Example    subtract a, b
+    subtract = (a, b) -> a - b
+    expect(helpers.flip(subtract)(1, 3)).toBe 2
+    expect(helpers.foldl1(nums, subtract)).toBe -11
+    expect(helpers.first(nums)).toBe 2
+    expect(helpers.last(nums)).toBe 6
+    return
+
+# Test · Overlapping scope names
+# Preserve left-hand order and keep shared identifiers only once when
+# combining declarations. Neither input can change during a nested walk.
+# Example    The inner scope adds y while x is already visible.
+it 'merges overlapping lists without extending the outer scope', ->
+  outer = ['x']
+  inner = ['x', 'y', 'y']
+  expect(helpers.union(outer, inner)).toEqual ['x', 'y']
+  expect(outer).toEqual ['x']
+  expect(inner).toEqual ['x', 'y', 'y']

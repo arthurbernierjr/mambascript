@@ -1,10 +1,25 @@
+# MambaScript · index.mamba
+# Support bst with the index module.
+
+# Blueprint · Node
+# Define Node for index.
+# Methods    insert, contains
+# Example    make Node data
 blueprint Node
 
+  # Method · Node.constructor
+  # Initialize Node with data, left, right.
+  # In the body    @right = right
+  # Example    make Node data, left, right
   constructor: (data, left = null, right = null) ->
     @data = data
     @left = left
     @right = right
 
+  # Method · Node.insert
+  # Choose the child branch by value and insert recursively until a free position is found.
+  # In the body    @right = new Node data
+  # Example    @left.insert data
   insert: (data) ->
     if data < @data and @left
       @left.insert data
@@ -15,6 +30,10 @@ blueprint Node
     else if data > @data
       @right = new Node data
 
+  # Method · Node.contains
+  # Follow the binary search ordering to stop at the matching node or an empty branch.
+  # In the body    null
+  # Example    @right.contains data
   contains: (data) ->
     if @data is data
       return @

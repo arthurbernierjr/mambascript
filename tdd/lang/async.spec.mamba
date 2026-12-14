@@ -1,20 +1,38 @@
+# MambaScript · async.spec.mamba
+# Exercise async through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/async.spec.mamba
+
 # Asynchrony: waitForIt (await, implicit async), waitForAll, promises, ordering, errors, async methods,
 # comprehensions, top-level waitForIt.
 {parsers, run, first, evaluate, code, agree, rejects} = require './_support'
 
 # run the program and wait for the promise it stored in `done` (a top-level variable)
+# Function · settle
+# Supply a timer to the sandbox and wait for its asynchronous result before comparing output.
+# First step    r = run src, parser, {setTimeout}
+# Example    settle src, parser
 settle = (src, parser) ->
   r = run src, parser, {setTimeout}
   r.result = waitForIt r.ctx.done
   r
 
+# Suite · async (%s)
+# Includes a function with waitForIt is async and returns a promise, waitForIt unwraps in sequence;
+# waitForAll runs promises together.
+# Example    npm test -- --runInBand tdd/lang/async.spec.mamba
 describe.each(parsers) 'async (%s)', (parser) ->
+  # Test · a function with waitForIt is async and returns a promise
+  # Setup    r = waitForIt settle src, parser
+  # Example    expect(r.out).toEqual [yes]
   it 'a function with waitForIt is async and returns a promise', ->
     src = "f = -> waitForIt Promise.resolve(2)\ndone = f()\nisPromise = done areYouA Promise\npresent isPromise"
     r = waitForIt settle src, parser
     expect(r.out).toEqual [yes]
     expect(r.result).toBe 2
 
+  # Test · waitForIt unwraps in sequence; waitForAll runs promises together
+  # Setup    delay = (ms, v) -> make Promise (ok) -> setTimeout (-> ok v), ms
+  # Example    expect(r.result).toEqual [['a', 'b'], ['x', 'y']]
   it 'waitForIt unwraps in sequence; waitForAll runs promises together', ->
     src = """
       delay = (ms, v) -> make Promise (ok) -> setTimeout (-> ok v), ms
@@ -28,41 +46,71 @@ describe.each(parsers) 'async (%s)', (parser) ->
     r = waitForIt settle src, parser
     expect(r.result).toEqual [['a', 'b'], ['x', 'y']]
 
+  # Test · the compiled function is async and the awaited expression is wrapped
+  # Inspect the generated JavaScript to catch changes in how the operator or expression is emitted.
+  # Example    expect(code "f = -> waitForIt g()", parser).toMatch /async function[\s\S]*await g\(\)/
   it 'the compiled function is async and the awaited expression is wrapped', ->
     expect(code "f = -> waitForIt g()", parser).toMatch /async function[\s\S]*await g\(\)/
     expect(code "f = -> waitForAll [a, b]", parser).toMatch /await Promise\.all\(\[/
 
+  # Test · waitForIt in a method and in a bound function
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect((waitForIt settle src, parser).result).toEqual [5, 6]
   it 'waitForIt in a method and in a bound function', ->
     src = "blueprint S\n  constructor: (@v) ->\n  get: -> waitForIt Promise.resolve @v\n  arrow: => waitForIt Promise.resolve @v + 1\ns = make S 5\ndone = Promise.all [s.get(), s.arrow()]"
     expect((waitForIt settle src, parser).result).toEqual [5, 6]
 
+  # Test · a rejection becomes an exception for attempt / onFail
+  # Require 'caught nope' as the exact result of (waitForIt settle src, parser).result.
+  # Example    expect((waitForIt settle src, parser).result).toBe 'caught nope'
   it 'a rejection becomes an exception for attempt / onFail', ->
     src = "f = ->\n  attempt\n    waitForIt Promise.reject make Error 'nope'\n  onFail e\n    'caught ' + e.message\ndone = f()"
     expect((waitForIt settle src, parser).result).toBe 'caught nope'
 
+  # Test · an error thrown in an async function rejects its promise
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect((waitForIt settle src, parser).result).toBe 'rejected: later'
   it 'an error thrown in an async function rejects its promise', ->
     src = "f = ->\n  waitForIt Promise.resolve 1\n  panic 'later'\ndone = f().catch (e) -> 'rejected: ' + e.message"
     expect((waitForIt settle src, parser).result).toBe 'rejected: later'
 
+  # Test · waitForIt inside a loop runs the iterations in order
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect((waitForIt settle src, parser).result).toEqual [2, 4, 6]
   it 'waitForIt inside a loop runs the iterations in order', ->
     src = "f = ->\n  out = []\n  forEvery n in [1, 2, 3]\n    out.push waitForIt Promise.resolve n * 2\n  out\ndone = f()"
     expect((waitForIt settle src, parser).result).toEqual [2, 4, 6]
 
+  # Test · waitForIt inside a comprehension makes the enclosing function async
+  # Setup    src = "f = -> (waitForIt Promise.resolve x for x in [1, 2])\ndone = f()"
+  # Example    expect((waitForIt settle src, parser).result).toEqual [1, 2]
   it 'waitForIt inside a comprehension makes the enclosing function async', ->
     src = "f = -> (waitForIt Promise.resolve x for x in [1, 2])\ndone = f()"
     expect((waitForIt settle src, parser).result).toEqual [1, 2]
 
+  # Test · synchronous code runs before any awaited continuation
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect((waitForIt settle src, parser).result).toEqual ['in f', 'after call', 'after await']
   it 'synchronous code runs before any awaited continuation', ->
     src = "log = []\nf = ->\n  log.push 'in f'\n  waitForIt nothing\n  log.push 'after await'\np = f()\nlog.push 'after call'\ndone = p.then -> log"
     expect((waitForIt settle src, parser).result).toEqual ['in f', 'after call', 'after await']
 
+  # Test · a top-level waitForIt wraps the program in an async function
+  # The emitted wrapper must give an outer await a valid asynchronous context.
+  # Example    npm test -- --runInBand tdd/lang/async.spec.mamba
   it 'a top-level waitForIt wraps the program in an async function', ->
     expect(code "x = waitForIt f()", parser).toMatch /async function \(\) \{[\s\S]*await f\(\)/
 
+  # Test · an async function returning a value resolves to it, and undefined when nothing is returned
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect((waitForIt settle src, parser).result).toEqual ['v', undefined]
   it 'an async function returning a value resolves to it, and undefined when nothing is returned', ->
     src = "f = ->\n  waitForIt nothing\n  'v'\ng = ->\n  waitForIt nothing\n  return\ndone = Promise.all [f(), g()]"
     expect((waitForIt settle src, parser).result).toEqual ['v', undefined]
 
+  # Test · parity
+  # Compare the two parsers on the same input to catch a change that only one parser accepts.
+  # Example    npm test -- --runInBand tdd/lang/async.spec.mamba
   it 'parity', ->
     agree "f = -> waitForIt g()\nh = => waitForAll [a, b]\nblueprint C\n  m: -> waitForIt @n()\nx = waitForIt y"
   return

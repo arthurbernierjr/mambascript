@@ -29,6 +29,9 @@ REPLACEMENTS =
   '||': 'or'
   '!': 'not'
 
+# Function · keywordReplacements
+# Find JavaScript spellings in executable source. Token offsets let the caller apply edits without touching strings.
+# Example    keywordReplacements 'class Player'
 keywordReplacements = (code :: String) ->
   tokens = Lexer.tokenize code
   replacements = []
@@ -45,16 +48,28 @@ keywordReplacements = (code :: String) ->
 
 # The generated AST exposes bindings in destructuring, loops and catch clauses too.
 # Suppress automatic builtin declarations so only authored bindings are considered.
+# Function · builtinBindingIssues
+# Find assignments that shadow the standard library or output functions. A binding inside a loop matters just as much as a top-level declaration.
+# Example    builtinBindingIssues '_ = 1'
 builtinBindingIssues = (code :: String) ->
   ast = M.compile M.parse(code, {typeCheck: 'off'}), {bare: yes, inScope: ['_', 'present', 'complain']}
   tree = JSON.parse JSON.stringify ast
   issues = []
   protectedNames = ['_', 'present', 'complain']
+  # Function · record
+  # Record the exact binding context so learners know which name to change.
+  # Example    record node.left, 'an assignment'
   record = (id, context) ->
     if id?.type is 'Identifier' and id.name in protectedNames
       issues.push {line: id.loc?.start?.line orElse 1, message: "builtin #{id.name} is bound as #{context}"}
+  # Function · realLibrary
+  # Recognize a deliberate import of the real standard library so it does not count as a shadowing mistake.
+  # Example    realLibrary node.id, node.init
   realLibrary = (target, node) ->
     target?.type is 'Identifier' and target.name is '_' and node?.type is 'CallExpression' and node.callee?.name is 'require' and node.arguments?[0]?.value is 'mambascript/stdlib'
+  # Function · walk
+  # Traverse lowered bindings, including nested functions and destructuring. Skip primitive leaves.
+  # Example    walk tree
   walk = (node) ->
     return unless node exists and typeof node is 'object'
     if Array.isArray node
@@ -80,10 +95,16 @@ builtinBindingIssues = (code :: String) ->
 
 # Calls are identified in the AST, including space calls and computed property access.
 # inScope prevents the compiler's own present initializer from looking authored.
+# Function · outputCallIssues
+# Find console output in executable expressions so the course can use the native output vocabulary.
+# Example    outputCallIssues 'console.log 42'
 outputCallIssues = (code :: String) ->
   ast = M.compile M.parse(code, {typeCheck: 'off'}), {bare: yes, inScope: ['_', 'present', 'complain']}
   tree = JSON.parse JSON.stringify ast
   issues = []
+  # Function · walk
+  # Visit call expressions and inspect their callee. Ignore ordinary strings that happen to mention console methods.
+  # Example    walk tree
   walk = (node) ->
     return unless node exists and typeof node is 'object'
     if Array.isArray node
@@ -103,6 +124,9 @@ outputCallIssues = (code :: String) ->
 
 # Preserve code-token offsets and whitespace, masking data and comments before
 # layout-only patterns run. Interpolation expressions remain visible tokens.
+# Function · codeForStylePatterns
+# Mask literal content while keeping offsets stable for the layout checks.
+# Example    codeForStylePatterns 'present 42'
 codeForStylePatterns = (code :: String) :: String ->
   tokens = Lexer.tokenize code
   characters = (if /\s/.test char then char otherwise ' ' forEvery char in code.split '')

@@ -749,8 +749,7 @@ Numbers). 15 `it`, 30 jest tests; 1 `rejects`.
   BigInt meets an Int in arithmetic (strict types)` (`1n + 1` is a TypeError because JavaScript
   would throw at run time; `Number(x) + 1` passes); `a BigInt literal has the BigInt type`.
 
-A comment in the suite records the cost of the `**` → `Math.pow` lowering: `2n ** 64n` throws at
-run time (todos.md "Output target"); the test multiplies instead.
+The 2.0.2 candidate checks BigInt powers and rejects mixing a BigInt base with an Int exponent in strict mode.
 
 **Skipped:** none. **History:** unchanged.
 
@@ -856,7 +855,7 @@ operators, `**`, bitwise (reference: Operators, Existence). 30 `it`, 60 jest tes
 
 **arithmetic and bitwise**
 
-- `the usual operators and **` (`2 ** 10` via `Math.pow`).
+- `the usual operators and **` (`2 ** 10` produces 1024).
 - `there is no // integer division: it is rejected with a hint`: `rejects "x = 7 // 2"` with "not
   an operator" (MS1025, `ed8f4f4`). **Decision:** CoffeeScript 2 has `//` (floor division);
   MambaScript rejects it because `//` reads as a comment to most programmers and as an empty regex

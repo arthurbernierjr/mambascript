@@ -1,8 +1,18 @@
+# MambaScript · test.spec.mamba
+# Exercise mambaview through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/mambaview/test.spec.mamba
+
 # MambaView (BlackMamba): HTML templates written as MambaScript functions.
 MambaScript = require '../../lib/module'
 {MambaView, BlackMamba} = MambaScript
 
+# Suite · MambaView
+# Includes renders nested tags to an HTML string, renders attributes, booleans and data attributes.
+# Example    npm test -- --runInBand tdd/mambaview/test.spec.mamba
 describe 'MambaView', ->
+  # Test · is exported under both names and as require("mambascript/mambaview")
+  # Require MambaView as the exact result of BlackMamba.
+  # Example    expect(BlackMamba).toBe MambaView
   it 'is exported under both names and as require("mambascript/mambaview")', ->
     expect(BlackMamba).toBe MambaView
     expect(require '../../mambaview').toBe MambaView
@@ -10,90 +20,199 @@ describe 'MambaView', ->
     expect(typeof MambaView.compile).toBe 'function'
     return
 
+  # Test · renders nested tags to an HTML string
+  # A document with nested elements must preserve the doctype and close children before their parents.
+  # Example    doctype 5
   it 'renders nested tags to an HTML string', ->
+    # Callback · MambaView.render
+    # Render a complete page to check that the doctype precedes the root element.
+    # In the body    p 'world'
+    # Example    html = MambaView.render -> …
     html = MambaView.render ->
       doctype 5
+      # Callback · html
+      # Group the title in the head and the heading and paragraph in the body to test nested HTML
+      # order.
+      # In the body    p 'world'
+      # Example    html -> …
       html ->
+        # Callback · head
+        # In renders nested tags to an HTML string, the callback evaluates title 'Hi'.
+        # Example    title 'Hi'
         head -> title 'Hi'
+        # Callback · body
+        # Build the view around “Hello” inside renders nested tags to an HTML string and keep its
+        # nested content in render order.
+        # In the body    p 'world'
+        # Example    body -> …
         body ->
           h1 '#top.big', 'Hello'
           p 'world'
     expect(html).toBe '<!DOCTYPE html><html><head><title>Hi</title></head><body><h1 id="top" class="big">Hello</h1><p>world</p></body></html>'
     return
 
+  # Test · renders attributes, booleans and data attributes
+  # Check the serialized attributes individually because presence flags and data fields follow different rules.
+  # Example    input type: 'checkbox', checked: yes, data: {role: 'x'}
   it 'renders attributes, booleans and data attributes', ->
+    # Callback · MambaView.render
+    # Render a checkbox to check boolean attributes alongside the supplied data attributes.
+    # In the body    a href: '/x', 'link'
+    # Example    html = MambaView.render -> …
     html = MambaView.render ->
       input type: 'checkbox', checked: yes, data: {role: 'x'}
       a href: '/x', 'link'
     expect(html).toBe '<input type="checkbox" checked="checked" data-role="x" /><a href="/x">link</a>'
     return
 
+  # Test · knows every tag in its lists, including the ones that began a line
+  # Setup    forEvery t in MambaView.tags then expect(t).toMatch /^[a-z][a-z0-9]*$/
+  # Example    expect(html).toBe '<section><em>hi</em><button type="submit">Go</button></section>'
   it 'knows every tag in its lists, including the ones that began a line', ->
     forEvery t in MambaView.tags then expect(t).toMatch /^[a-z][a-z0-9]*$/
     forEvery t in ['button', 'em', 'hgroup', 'object', 'section', 'tfoot', 'dialog', 'template', 'svg', 'path'] then expect(MambaView.tags).toContain t
+    # Callback · MambaView.render
+    # Group the section, em, button view calls under knows every tag in its lists, including the ones
+    # that began a line so Kofu attaches their output to the same parent.
+    # In the body    button type: 'submit', 'Go'
+    # Example    html = MambaView.render -> …
     html = MambaView.render ->
+      # Callback · section
+      # Put emphasized text and a submit button in a section to exercise sibling indentation.
+      # In the body    button type: 'submit', 'Go'
+      # Example    section -> …
       section ->
         em 'hi'
         button type: 'submit', 'Go'
     expect(html).toBe '<section><em>hi</em><button type="submit">Go</button></section>'
     return
 
+  # Test · self-closes void elements
+  # Require '<br />' as the exact result of MambaView.render -> br().
+  # Example    expect(MambaView.render -> br()).toBe '<br />'
   it 'self-closes void elements', ->
+    # Callback · MambaView.render
+    # In self-closes void elements, the callback evaluates br().
+    # Example    br()
     expect(MambaView.render -> br()).toBe '<br />'
+    # Callback · MambaView.render
+    # In self-closes void elements, the callback evaluates img src: 'a.png'.
+    # Example    img src: 'a.png'
     expect(MambaView.render -> img src: 'a.png').toBe '<img src="a.png" />'
     return
 
+  # Test · passes data as @
+  # Setup    html = MambaView.render (-> p @name), {name: 'mamba'}
+  # Example    expect(html).toBe '<p>mamba</p>'
   it 'passes data as @', ->
+    # Callback · MambaView.render
+    # Handle MambaView.render inside mambaview.
+    # Example    html = MambaView.render (-> p @name), {name: 'mamba'}
     html = MambaView.render (-> p @name), {name: 'mamba'}
     expect(html).toBe '<p>mamba</p>'
     return
 
+  # Test · supports locals
+  # Setup    html = MambaView.render (-> p name), {locals: {name: 'local'}}
+  # Example    expect(html).toBe '<p>local</p>'
   it 'supports locals', ->
+    # Callback · MambaView.render
+    # Handle MambaView.render inside mambaview.
+    # Example    html = MambaView.render (-> p name), {locals: {name: 'local'}}
     html = MambaView.render (-> p name), {locals: {name: 'local'}}
     expect(html).toBe '<p>local</p>'
     return
 
+  # Test · autoescapes when asked, and h() always escapes
+  # Setup    tpl = -> p '<b>'
+  # Example    expect(MambaView.render tpl).toBe '<p><b></p>'
   it 'autoescapes when asked, and h() always escapes', ->
+    # Function · tpl
+    # In autoescapes when asked, and h() always escapes, tpl evaluates p '<b>'.
+    # Example    tpl {}
     tpl = -> p '<b>'
     expect(MambaView.render tpl).toBe '<p><b></p>'
     expect(MambaView.render tpl, autoescape: yes).toBe '<p>&lt;b&gt;</p>'
+    # Callback · MambaView.render
+    # In autoescapes when asked, and h() always escapes, the callback evaluates p h '<i>'.
+    # Example    p h '<i>'
     expect(MambaView.render -> p h '<i>').toBe '<p>&lt;i&gt;</p>'
     return
 
+  # Test · formats with indentation when format is on
+  # Setup    html = MambaView.render (-> div -> p 'x'), format: yes
+  # Example    expect(html).toMatch /<div>\n  <p>x<\/p>\n<\/div>/
   it 'formats with indentation when format is on', ->
+    # Callback · MambaView.render
+    # Handle MambaView.render inside mambaview.
+    # Example    html = MambaView.render (-> div -> p 'x'), format: yes
     html = MambaView.render (-> div -> p 'x'), format: yes
     expect(html).toMatch /<div>\n  <p>x<\/p>\n<\/div>/
     return
 
+  # Test · renders comments, text and the mambascript helper block
+  # Setup    comment 'note'
+  # Example    expect(html).toMatch /<!--note-->raw<script>/
   it 'renders comments, text and the mambascript helper block', ->
+    # Callback · MambaView.render
+    # Combine a comment, literal markup and an embedded script to check that each helper writes once.
+    # Example    html = MambaView.render -> …
     html = MambaView.render ->
       comment 'note'
       text 'raw'
+      # Callback · mambascript
+      # In renders comments, text and the mambascript helper block, the callback evaluates window.ready
+      # = yes.
+      # Example    window.ready = yes
       mambascript -> window.ready = yes
     expect(html).toMatch /<!--note-->raw<script>/
     expect(html).toMatch /window\.ready = true/
     return
 
+  # Test · compile returns a standalone function
+  # Setup    tpl = MambaView.compile -> ul -> li 'a'
+  # Example    expect(typeof tpl).toBe 'function'
   it 'compile returns a standalone function', ->
+    # Callback · MambaView.compile
+    # Nest one list item in its parent template to check generated markup.
+    # Example    ul -> li 'a'
     tpl = MambaView.compile -> ul -> li 'a'
     expect(typeof tpl).toBe 'function'
     expect(tpl {}).toBe '<ul><li>a</li></ul>'
     return
 
+  # Test · accepts a MambaScript source string as the template
+  # Compiling template text must produce the same kind of HTML result as a template function.
+  # Example    npm test -- --runInBand tdd/mambaview/test.spec.mamba
   it 'accepts a MambaScript source string as the template', ->
     expect(MambaView.render "div -> span 'from source'").toBe '<div><span>from source</span></div>'
     return
 
+  # Test · has the standard library available as _ inside templates
+  # Require '<ul><li>a</li><li>b</li></ul>' as the exact result of html.
+  # Example    expect(html).toBe '<ul><li>a</li><li>b</li></ul>'
   it 'has the standard library available as _ inside templates', ->
+    # Callback · MambaView.render
+    # Handle MambaView.render inside mambaview.
+    # Example    MambaView.render()
     html = MambaView.render (-> ul -> li item for item in _.sortBy(@items, (i) -> i)), {items: ['b', 'a']}
     expect(html).toBe '<ul><li>a</li><li>b</li></ul>'
     return
 
+  # Test · uses `present` inside templates without a declaration
+  # Setup    out = []
+  # Example    expect(out).toEqual ['inside']
   it 'uses `present` inside templates without a declaration', ->
     out = []
     orig = console.log
+    # Function · console.log
+    # Record the observed value in call order so the test can detect extra or missing calls.
+    # Example    console.log args...
     console.log = (args...) -> out.push args.join ' '
     try
+      # Callback · MambaView.render
+      # Call present inside a paragraph to check which logging binding a view resolves.
+      # Example    p -> present 'inside'
       MambaView.render -> p -> present 'inside'
     finally
       console.log = orig

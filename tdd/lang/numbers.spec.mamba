@@ -1,57 +1,127 @@
+# MambaScript · numbers.spec.mamba
+# Exercise numbers through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/numbers.spec.mamba
+
 # Numbers: separators (1_000_000), BigInt literals (10n, 0xFFn), the forms both parsers must agree on.
 vm = require 'vm'
 path = require 'path'
 libDir = process.env.MAMBA_LIB ? path.join(__dirname, '..', '..', 'lib')
 MambaScript = require path.resolve(libDir, 'module')
 
+# Function · js
+# Run MambaScript.parse on the js input so numbers can check how the compiler handles it.
+# First step    ast = MambaScript.parse src, {parser, typeCheck, raw: yes, optimise: yes}
+# Example    MambaScript.js MambaScript.compile ast, bare: yes
 js = (src, parser, typeCheck = 'off') ->
   ast = MambaScript.parse src, {parser, typeCheck, raw: yes, optimise: yes}
   MambaScript.js MambaScript.compile ast, bare: yes
 
+# Function · run
+# Collect the values in ctx in encounter order so numbers can inspect the full sequence.
+# First step    ctx = {out: [], JSON, BigInt, Number}
+# Example    run "present [1_000_000, 0b1010_1010, 0xFF_FF, 0o7_7, 1_000.000_1, 1e1_0]", parser
 run = (src, parser) ->
   ctx = {out: [], JSON, BigInt, Number}
+  # Function · log
+  # Append the next entry to ctx.out in encounter order so run can inspect what happened during the
+  # callback.
+  # Example    log x
   ctx.console = {log: (x) -> ctx.out.push x}
   vm.runInNewContext js(src, parser), ctx
   ctx
 
+# Suite · numbers (%s)
+# Includes digit separators are dropped, BigInt literals keep every digit and print with the n suffix.
+# Example    npm test -- --runInBand tdd/lang/numbers.spec.mamba
 describe.each([['fast'], ['peg']]) 'numbers (%s)', (parser) ->
+  # Test · digit separators are dropped
+  # Setup    {out} = run "present [1_000_000, 0b1010_1010, 0xFF_FF, 0o7_7, 1_000.000_1, 1e1_0]", parser
+  # Example    expect(out[0]).toEqual [1000000, 170, 65535, 63, 1000.0001, 1e10]
   it 'digit separators are dropped', ->
     {out} = run "present [1_000_000, 0b1010_1010, 0xFF_FF, 0o7_7, 1_000.000_1, 1e1_0]", parser
     expect(out[0]).toEqual [1000000, 170, 65535, 63, 1000.0001, 1e10]
 
+  # Test · BigInt literals keep every digit and print with the n suffix
+  # Setup    code = js "big = 9_007_199_254_740_993n\nhex = 0xFFn", parser
+  # Example    expect(code).toMatch /big = 9007199254740993n;/
   it 'BigInt literals keep every digit and print with the n suffix', ->
     code = js "big = 9_007_199_254_740_993n\nhex = 0xFFn", parser
     expect(code).toMatch /big = 9007199254740993n;/
     expect(code).toMatch /hex = 0xFFn;/
 
+  # Test · BigInt arithmetic is BigInt arithmetic
+  # Setup    {out} = run "present [typeof 10n, 7n / 2n, 2n ** 64n > 0n, (1n + 2n).toString()]", parser
+  # Example    expect(out[0]).toEqual ['bigint', BigInt(3), true, '3']
   it 'BigInt arithmetic is BigInt arithmetic', ->
-    # `**` compiles to Math.pow, which does not take BigInt: multiply instead
-    {out} = run "present [typeof 10n, 7n / 2n, 2n * 64n > 0n, (1n + 2n).toString()]", parser
+    {out} = run "present [typeof 10n, 7n / 2n, 2n ** 64n > 0n, (1n + 2n).toString()]", parser
     expect(out[0]).toEqual ['bigint', BigInt(3), true, '3']
 
+  # Test · a BigInt is truthy unless it is zero
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(out[0]).toEqual ['no', 'yes', 'no']
   it 'a BigInt is truthy unless it is zero', ->
     {out} = run "present [(if 0n then 'yes' else 'no'), (if 1n then 'yes' else 'no'), (if 0x0n then 'yes' else 'no')]", parser
     expect(out[0]).toEqual ['no', 'yes', 'no']
 
+  # Test · a digit separator needs digits on both sides
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(-> js "x = 1__0", parser).toThrow()
   it 'a digit separator needs digits on both sides', ->
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “a digit separator needs digits on both
+    # sides” so a missing exception fails the test.
+    # Example    js "x = 1__0", parser
     expect(-> js "x = 1__0", parser).toThrow()
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “a digit separator needs digits on both
+    # sides” so a missing exception fails the test.
+    # Example    js "x = 1_", parser
     expect(-> js "x = 1_", parser).toThrow()
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “a digit separator needs digits on both
+    # sides” so a missing exception fails the test.
+    # Example    js "x = 0x_FF", parser
     expect(-> js "x = 0x_FF", parser).toThrow()
 
+  # Test · _1 is a plain identifier
+  # Setup    {out} = run "_1 = 5\npresent _1", parser
+  # Example    expect(out[0]).toBe 5
   it '_1 is a plain identifier', ->
     {out} = run "_1 = 5\npresent _1", parser
     expect(out[0]).toBe 5
 
+  # Test · a BigInt cannot have a decimal point or an exponent
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(-> js "x = 1.5n", parser).toThrow()
   it 'a BigInt cannot have a decimal point or an exponent', ->
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “a BigInt cannot have a decimal point or an
+    # exponent” so a missing exception fails the test.
+    # Example    js "x = 1.5n", parser
     expect(-> js "x = 1.5n", parser).toThrow()
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “a BigInt cannot have a decimal point or an
+    # exponent” so a missing exception fails the test.
+    # Example    js "x = 1e3n", parser
     expect(-> js "x = 1e3n", parser).toThrow()
 
+  # Test · both parsers agree on the tree
+  # Setup    src = "a = 1_000\nb = 0xF_Fn\nc = 12n\nd = 3.5e1_0"
+  # Example    expect(js(src, 'fast')).toBe js(src, 'peg')
   it 'both parsers agree on the tree', ->
     src = "a = 1_000\nb = 0xF_Fn\nc = 12n\nd = 3.5e1_0"
     expect(js(src, 'fast')).toBe js(src, 'peg')
   return
 
+# Suite · numbers (fast parser diagnostics and types)
+# Includes MS1003 for a misplaced separator, MS1002 for a fractional BigInt.
+# Example    npm test -- --runInBand tdd/lang/numbers.spec.mamba
 describe 'numbers (fast parser diagnostics and types)', ->
+  # Function · fail
+  # Run js on the fail input so numbers (fast parser diagnostics and types) can check how the compiler
+  # handles it.
+  # First step    try
+  # Example    fail 'x = 1__0'
   fail = (src, options = {}) ->
     try
       js src, 'fast', options.typeCheck
@@ -59,23 +129,80 @@ describe 'numbers (fast parser diagnostics and types)', ->
       return e
     throw new Error 'expected an error'
 
+  # Test · MS1003 for a misplaced separator
+  # Setup    e = fail 'x = 1__0'
+  # Example    expect(e.code).toBe 'MS1003'
   it 'MS1003 for a misplaced separator', ->
     e = fail 'x = 1__0'
     expect(e.code).toBe 'MS1003'
     expect(e.headline).toMatch /digit separator/
 
+  # Test · MS1002 for a fractional BigInt
+  # Setup    e = fail 'x = 1.5n'
+  # Example    expect(e.code).toBe 'MS1002'
   it 'MS1002 for a fractional BigInt', ->
     e = fail 'x = 1.5n'
     expect(e.code).toBe 'MS1002'
     expect(e.headline).toMatch /not a valid BigInt/
 
+  # Test · MS2007 when a BigInt meets an Int in arithmetic (strict types)
+  # Setup    e = fail 'x = 1n + 1', typeCheck: 'error'
+  # Example    expect(e instanceof MambaScript.TypeError).toBe yes
   it 'MS2007 when a BigInt meets an Int in arithmetic (strict types)', ->
     e = fail 'x = 1n + 1', typeCheck: 'error'
     expect(e instanceof MambaScript.TypeError).toBe yes
     expect(e.message).toMatch /BigInt and Int cannot be mixed/
+    # Callback · expect
+    # Delay execution until the assertion can confirm that “MS2007 when a BigInt meets an Int in
+    # arithmetic (strict types)” completes without an exception.
+    # Example    js 'x = 1n + 1n\ny = Number(x) + 1', 'fast', 'error'
     expect(-> js 'x = 1n + 1n\ny = Number(x) + 1', 'fast', 'error').not.toThrow()
 
+  # Test · a BigInt literal has the BigInt type
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(-> js 'x :: BigInt = 10n', 'fast', 'error').not.toThrow()
   it 'a BigInt literal has the BigInt type', ->
+    # Callback · expect
+    # Delay execution until the assertion can confirm that “a BigInt literal has the BigInt type”
+    # completes without an exception.
+    # Example    js 'x :: BigInt = 10n', 'fast', 'error'
     expect(-> js 'x :: BigInt = 10n', 'fast', 'error').not.toThrow()
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “a BigInt literal has the BigInt type” so a
+    # missing exception fails the test.
+    # Example    js 'x :: Int = 10n', 'fast', 'error'
     expect(-> js 'x :: Int = 10n', 'fast', 'error').toThrow /declared as Int, but this value is BigInt/
   return
+
+# Suite · literal boundaries (%s)
+# Includes reads the entire mantissa before converting scientific notation.
+# Example    npm test -- --runInBand tdd/lang/numbers.spec.mamba
+describe.each([['fast'], ['peg']]) 'literal boundaries (%s)', (parser) ->
+  # Test · reads the entire mantissa before converting scientific notation
+  # Setup    {out} = run "present #{literal}", parser
+  # Example    expect(out[0]).toBe Number(literal.replaceAll('_', ''))
+  it 'reads the entire mantissa before converting scientific notation', ->
+    forEvery literal in ['0.0000001e2', '1000000000000000000000e-21', '0.000000049e-2', '1e001', '1e0_1', '1_0.5E+00_2', '1.2_3e-01']
+      {out} = run "present #{literal}", parser
+      expect(out[0]).toBe Number(literal.replaceAll('_', ''))
+    return
+
+  # Test · allows separators within binary, octal and hexadecimal BigInt digits
+  # Setup    {out} = run 'present [0b10_01n, 0o7_1n, 0xCA_FEn]', parser
+  # Example    expect(out[0]).toEqual [BigInt(9), BigInt(57), BigInt(51966)]
+  it 'allows separators within binary, octal and hexadecimal BigInt digits', ->
+    {out} = run 'present [0b10_01n, 0o7_1n, 0xCA_FEn]', parser
+    expect(out[0]).toEqual [BigInt(9), BigInt(57), BigInt(51966)]
+    return
+
+  # Test · rejects fractional exponents, misplaced separators and invalid radix digits
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(-> js "x = #{literal}", parser).toThrow()
+  it 'rejects fractional exponents, misplaced separators and invalid radix digits', ->
+    forEvery literal in ['1.5e1.5', '1e-1.0', '2e+2.4', '0b_1n', '0o_7n', '0x_An', '0o78n', '0b10_2n', '0xFF_n', '0b1__0n', '0b11nfoo', '1e+_3', '1_.0']
+      # Callback · expect
+      # Invoke the operation inside the error assertion for “rejects fractional exponents, misplaced
+      # separators and invalid radix digits” so a missing exception fails the test.
+      # Example    js "x = #{literal}", parser
+      expect(-> js "x = #{literal}", parser).toThrow()
+    return

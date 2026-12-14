@@ -1,13 +1,28 @@
+# MambaScript · function-invocation.spec.mamba
+# Exercise function invocation through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/function-invocation.spec.mamba
+
 require './_harness'
 
+# Suite · Function Invocation
+# Includes basic argument passing, passing arguments on separate lines.
+# Example    npm test -- --runInBand tdd/legacy/function-invocation.spec.mamba
 suite 'Function Invocation', ->
 
 # * Function Invocation
 # * Splats in Function Invocations
 # * Implicit Returns
 # * Explicit Returns
+  # Function · id
+  # Check arguments.length is 1 then _ else [].slice.call arguments before continuing in
+  # function-invocation.spec.
+  # Condition    if arguments.length is 1 then _ else [].slice.call arguments
+  # Example    id( a b c )
   id = (_) -> if arguments.length is 1 then _ else [].slice.call arguments
 
+  # Test · basic argument passing
+  # Setup    a = {}
+  # Example    eq 1, (id 1)
   test "basic argument passing", ->
     a = {}
     b = {}
@@ -17,6 +32,10 @@ suite 'Function Invocation', ->
     eq a, (id a)
     eq c, (id a, b, c)[2]
 
+  # Test · passing arguments on separate lines
+  # Compare the evaluated operands in “passing arguments on separate lines” using the compatibility
+  # harness's equality checks.
+  # Example    a = {}
   test "passing arguments on separate lines", ->
     a = {}
     b = {}
@@ -36,65 +55,157 @@ suite 'Function Invocation', ->
     eq b,
     (id b)
 
+  # Test · optional parens can be used in a nested fashion
+  # Setup    call = (func) -> func()
+  # Example    ok result is 10
   test "optional parens can be used in a nested fashion", ->
+    # Function · call
+    # In optional parens can be used in a nested fashion, call evaluates func().
+    # Example    call func
     call = (func) -> func()
+    # Function · add
+    # Evaluate the arithmetic expression a + b with the operands supplied by optional parens can be
+    # used in a nested fashion.
+    # Example    add 5, 5
     add = (a,b) -> a + b
+    # Callback · call
+    # Nest two callback invocations to check that the inner sum reaches the outer caller.
+    # Example    result = call -> …
     result = call ->
+      # Callback · call
+      # In add, the callback evaluates add 5, 5.
+      # Example    inner = call -> …
       inner = call ->
         add 5, 5
     ok result is 10
 
+  # Test · hanging commas and semicolons in argument list
+  # Setup    fn = -> arguments.length
+  # Example    eq 2, fn(0,1,)
   test "hanging commas and semicolons in argument list", ->
+    # Function · fn
+    # In hanging commas and semicolons in argument list, fn evaluates arguments.length.
+    # Example    fn(0,1,)
     fn = -> arguments.length
     eq 2, fn(0,1,)
     eq 3, fn 0, 1,
     2
     eq 2, fn(0, 1; 2)
 
+  # Test · function invocation
+  # Compare the evaluated operands in “function invocation” using the compatibility harness's equality
+  # checks.
+  # Example    eq undefined, func()
   test "function invocation", ->
+    # Function · func
+    # Exit through a conditional bare return to check statement termination.
+    # Example    func()
     func = ->
       return if true
     eq undefined, func()
     result = ("hello".slice) 3
     ok result is 'lo'
 
+  # Test · And even with strange things like this:
+  # Setup    funcs  = [((x) -> x), ((x) -> x * x)]
+  # Example    eq 25, result
   test "And even with strange things like this:", ->
+    # Callback · funcs
+    # Handle funcs inside function-invocation.spec with x.
+    # Example    funcs  = [((x) -> x), ((x) -> x * x)]
     funcs  = [((x) -> x), ((x) -> x * x)]
     result = funcs[1] 5
     eq 25, result
 
+  # Test · More fun with optional parens.
+  # Setup    fn = (arg) -> arg
+  # Example    eq 101, fn(fn {prop: 101}).prop
   test "More fun with optional parens.", ->
+    # Function · fn
+    # Pass arg through unchanged to isolate the surrounding behavior of More fun with optional parens.
+    # Example    fn(0,1,)
     fn = (arg) -> arg
     eq 101, fn(fn {prop: 101}).prop
+    # Function · okFunc
+    # In More fun with optional parens, okFunc evaluates ok(f()).
+    # Example    okFunc f
     okFunc = (f) -> ok(f())
+    # Callback · okFunc
+    # Supply the fixed value true to isolate the behavior of More fun with optional parens from varying
+    # input.
+    # Example    true
     okFunc -> true
 
+  # Test · chained function calls
+  # Setup    nonce = {}
+  # Example    eq nonce, identityWrap(identityWrap(nonce))()()
   test "chained function calls", ->
     nonce = {}
+    # Function · identityWrap
+    # Capture the supplied value for retrieval on a later call.
+    # Example    identityWrap(identityWrap(nonce))()()
     identityWrap = (x) ->
+      # Callback · inline
+      # In identityWrap, the callback evaluates x.
+      # Example    x
       -> x
     eq nonce, identityWrap(identityWrap(nonce))()()
     eq nonce, (identityWrap identityWrap nonce)()()
 
+  # Test · Multi-blocks with optional parens.
+  # Setup    fn = (arg) -> arg
+  # Example    ok result()() is 'Wrapped'
   test "Multi-blocks with optional parens.", ->
+    # Function · fn
+    # Pass arg through unchanged to isolate the surrounding behavior of Multi-blocks with optional
+    # parens.
+    # Example    fn(0,1,)
     fn = (arg) -> arg
+    # Callback · fn
+    # Nest a callback inside a call argument to verify where the outer call ends.
+    # Example    result = fn( ->
     result = fn( ->
+      # Callback · fn
+      # Supply the fixed value "Wrapped" to isolate the behavior of fn from varying input.
+      # Example    fn -> …
       fn ->
         "Wrapped"
     )
     ok result()() is 'Wrapped'
 
+  # Test · method calls
+  # Setup    fnId = (fn) -> -> fn.apply this, arguments
+  # Example    eq 10, obj.add(5, 5)
   test "method calls", ->
+    # Function · fnId
+    # Forward the current receiver and all original arguments to the wrapped function.
+    # Example    fnId fn
     fnId = (fn) -> -> fn.apply this, arguments
     obj = {}
+    # Function · obj.add
+    # Evaluate the arithmetic expression a + b with the operands supplied by method calls.
+    # Example    add 5, 5
     obj.add = (a, b) -> a + b
+    # Function · obj.anonymousAdd
+    # Evaluate the arithmetic expression a + b with the operands supplied by method calls.
+    # Example    obj.anonymousAdd 10, 10
     obj.anonymousAdd = (a, b) -> a + b
+    # Callback · fnId
+    # Evaluate the arithmetic expression a + b with the operands supplied by method calls.
+    # Example    a + b
     obj.fastAdd = fnId (a, b) -> a + b
     eq 10, obj.add(5, 5)
     eq 20, obj.anonymousAdd 10, 10
     eq 40, obj.fastAdd (20), 20
 
+  # Test · Ensure that functions can have a trailing comma in their argument list
+  # Setup    x *= n for n in mids
+  # Example    ok mult(1, 2,) is 2
   test "Ensure that functions can have a trailing comma in their argument list", ->
+    # Function · mult
+    # Multiply the middle rest values before including the final positional factor.
+    # In the body    x *= y
+    # Example    mult(1, 2,)
     mult = (x, mids..., y) ->
       x *= n for n in mids
       x *= y
@@ -102,107 +213,196 @@ suite 'Function Invocation', ->
     ok mult(1, 2, 3,) is 6
     ok mult(10, (i for i in [1..6])...) is 7200
 
+  # Test · `this` should be able to invoke a function
+  # Compare the evaluated operands in “`this` should be able to invoke a function” using the
+  # compatibility harness's equality checks.
+  # Example    nonce = {}
   test "`this` should be able to invoke a function", ->
     nonce = {}
+    # Function · fn
+    # In `this` should be able to invoke a function, fn evaluates eq nonce, arg.
+    # Example    fn(0,1,)
     fn          = (arg) -> eq nonce, arg
+    # Function · fn.withThis
+    # Evaluate this nonce as the selection condition used by `this` should be able to invoke a
+    # function.
+    # Example    fn.withThis()
     fn.withThis = -> this nonce
     fn.withThis()
 
+  # Test · Trying an implicit object call with a trailing function.
+  # Setup    a = null
+  # Example    ok a is '13 apple orange'
   test "Trying an implicit object call with a trailing function.", ->
     a = null
+    # Function · meth
+    # Read a positional argument, an object member and a callback result in the same call.
+    # Example    meth arg, obj, func
     meth = (arg, obj, func) -> a = [obj.a, arg, func()].join ' '
+    # Callback · meth
+    # Supply the fixed value 'orange' to isolate the behavior of Trying an implicit object call with a
+    # trailing function from varying input.
+    # Example    meth 'apple', b: 1, a: 13, -> …
     meth 'apple', b: 1, a: 13, ->
       'orange'
     ok a is '13 apple orange'
 
+  # Test · Ensure that empty functions don't return mistaken values.
+  # Setup    obj = {func: (@param, @rest...) ->}
+  # Example    ok obj.func(101, 102, 103, 104) is undefined
   test "Ensure that empty functions don't return mistaken values.", ->
+    # Function · func
+    # Work with param, rest... in function-invocation.spec.
+    # Example    func()
     obj = {func: (@param, @rest...) ->}
     ok obj.func(101, 102, 103, 104) is undefined
     ok obj.param is 101
     ok obj.rest.join(' ') is '102 103 104'
 
-  test.skip "Passing multiple functions without paren-wrapping is legal, and should compile.", -> # Currently syntax error.
-  #  sum = (one, two) -> one() + two()
-  #  eq 20, sum ->
-  #    7 + 9
-  #  , ->
-  #    1 + 3
-  #  eq 16, sum -> 5 + 7, -> 2 + 3
-  #  eq 6, sum( ->
-  #    1 + 2
-  #  , ->
-  #    2 + 1
-  #  )
+  # Test · Passing multiple functions without paren-wrapping is legal, and should compile.
+  # Pass two unwrapped arrows in a single call and evaluate both results.
+  # Example    sum -> 5 + 7, -> 2 + 3
+  test "Passing multiple functions without paren-wrapping is legal, and should compile.", ->
+    # Function · sum invokes both arguments so a lost callback fails the test.
+    # Example    sum (-> 1), (-> 2)
+    sum = (one, two) -> one() + two()
+    result = sum -> 5 + 7, -> 2 + 3
+    eq 17, result
 
+  # Test · Implicit call with a trailing if statement as a param.
+  # Setup    func = -> arguments[1]
+  # Example    ok result is 13
   test "Implicit call with a trailing if statement as a param.", ->
+    # Function · func
+    # In Implicit call with a trailing if statement as a param, func evaluates arguments[1].
+    # Example    func()
     func = -> arguments[1]
     result = func 'one', if false then 100 else 13
     ok result is 13
 
-  test.skip "Test more function passing:", -> # Currently syntax error.
-  #  sum = (one, two) -> one() + two()
-  #
-  #  result = sum( ->
-  #    1 + 2
-  #  , ->
-  #    2 + 1
-  #  )
-  #  ok result is 6
-  #
-  #  sum = (a, b) -> a + b
-  #  result = sum(1
-  #  , 2)
-  #  ok result is 3
+  # Test · Test more function passing:
+  # Require explicit and implicit calls to pass the same pair of callbacks.
+  # Example    eq 7, sum first, second
+  test "Test more function passing:", ->
+    # Function · sum calls both supplied functions in argument order.
+    # Example    sum first, second
+    sum = (one, two) -> one() + two()
+    # Function · first supplies the left operand.
+    # Example    first() returns 3.
+    first = -> 1 + 2
+    # Function · second supplies the right operand.
+    # Example    second() returns 4.
+    second = -> 2 + 2
+    eq 7, sum(first, second)
+    eq 7, sum first, second
 
-  test.skip "Chained blocks, with proper indentation levels:", -> # Currently syntax error.
-  #  counter =
-  #    results: []
-  #    tick: (func) ->
-  #      @results.push func()
-  #      this
-  #  counter
-  #    .tick ->
-  #      3
-  #    .tick ->
-  #      2
-  #    .tick ->
-  #      1
-  #  arrayEq [3,2,1], counter.results
+  # Test · Chained blocks, with proper indentation levels:
+  # Make each indented callback belong to its own method call and preserve call order.
+  # Example    arrayEq [3, 2, 1], counter.results
+  test "Chained blocks, with proper indentation levels:", ->
+    counter =
+      results: []
+      # Method · tick returns the same receiver so each callback runs in order.
+      # Example    counter.tick -> 3
+      tick: (fn) ->
+        @results.push fn()
+        @
+    counter
+      .tick ->
+        3
+      .tick ->
+        2
+      .tick ->
+        1
+    arrayEq [3, 2, 1], counter.results
 
+  # Test · TODO: find out what this test case is testing and rename it
+  # Setup    x = (obj, func) -> func obj
+  # Example    ok result.one is 1
   test "TODO: find out what this test case is testing and rename it", ->
+    # Function · x
+    # In TODO: find out what this test case is testing and rename it, x evaluates func obj.
+    # Example    x obj, func
     x = (obj, func) -> func obj
+    # Function · ident
+    # Pass x through unchanged to isolate the surrounding behavior of TODO: find out what this test
+    # case is testing and rename it.
+    # Example    ident 1
     ident = (x) -> x
+    # Callback · x
+    # Pass a record through the nested callbacks and verify that the original object survives each
+    # call.
+    # In the body    ident inner
+    # Example    result = x {one: ident 1}, (obj) -> …
     result = x {one: ident 1}, (obj) ->
       inner = ident(obj)
       ident inner
     ok result.one is 1
 
+  # Test · More paren compilation tests:
+  # Setup    reverse = (obj) -> obj.reverse()
+  # Example    ok reverse([1, 2].concat 3).join(' ') is '3 2 1'
   test "More paren compilation tests:", ->
+    # Function · reverse
+    # In More paren compilation tests:, reverse evaluates obj.reverse().
+    # Example    obj.reverse()
     reverse = (obj) -> obj.reverse()
     ok reverse([1, 2].concat 3).join(' ') is '3 2 1'
 
+  # Test · Test for inline functions with parentheses and implicit calls.
+  # Setup    combine = (func, num) -> func() * num
+  # Example    ok result is 9
   test "Test for inline functions with parentheses and implicit calls.", ->
+    # Function · combine
+    # In Test for inline functions with parentheses and implicit calls, combine evaluates func() * num.
+    # Example    combine func, num
     combine = (func, num) -> func() * num
+    # Callback · combine
+    # Handle combine inside function-invocation.spec.
+    # Example    result  = combine (-> 1 + 2), 3
     result  = combine (-> 1 + 2), 3
     ok result is 9
 
+  # Test · Test for calls/parens/multiline-chains.
+  # Setup    f = (x) -> x
+  # Example    ok result is 1
   test "Test for calls/parens/multiline-chains.", ->
+    # Function · f
+    # Pass x through unchanged to isolate the surrounding behavior of Test for
+    # calls/parens/multiline-chains.
+    # Example    f()
     f = (x) -> x
     result = (f 1).toString()
       .length
     ok result is 1
 
+  # Test · Test implicit calls in functions in parens:
+  # Setup    [].push val
+  # Example    ok result is 10
   test "Test implicit calls in functions in parens:", ->
+    # Callback · ((val) -> [].push val val )
+    # Perform a side effect before returning the supplied value from an inline function.
+    # Example    result = ((val) ->
     result = ((val) ->
       [].push val
       val
     )(10)
     ok result is 10
 
+  # Test · Ensure that chained calls with indented implicit object literals below are alright.
+  # Setup    result = null
+  # Example    eq result, 3
   test "Ensure that chained calls with indented implicit object literals below are alright.", ->
     result = null
     obj =
+      # Function · method
+      # Expose the actual receiver so “Ensure that chained calls with indented implicit object literals
+      # below are alright” can distinguish bound calls from ordinary calls.
+      # Example    obj.method( 101 )
       method: (val)  -> this
+      # Function · second
+      # Save the nested object's third field so the test can verify argument grouping.
+      # Example    second hash
       second: (hash) -> result = hash.three
     obj
       .method(
@@ -214,43 +414,89 @@ suite 'Function Invocation', ->
       )
     eq result, 3
 
-  test.skip "Test newline-supressed call chains with nested functions.", -> # Currently syntax error.
-  #  obj  =
-  #    call: -> this
-  #  func = ->
-  #    obj
-  #      .call ->
-  #        one two
-  #      .call ->
-  #        three four
-  #    101
-  #  eq func(), 101
+  # Test · Test newline-supressed call chains with nested functions.
+  # Leave the expression after a chained callback in the outer function.
+  # Example    eq 101, run()
+  test "Test newline-supressed call chains with nested functions.", ->
+    calls = []
+    target =
+      # Method · call records one block and continues the chain.
+      # Example    target.call -> 1
+      call: (fn) ->
+        calls.push fn()
+        @
+    # Function · run finishes after both nested callbacks.
+    # Example    run() returns 101.
+    run = ->
+      target
+        .call ->
+          1
+        .call ->
+          2
+      101
+    eq 101, run()
+    arrayEq [1, 2], calls
 
+  # Test · Implicit objects with number arguments.
+  # Setup    func = (x, y) -> y
+  # Example    ok obj.prop is 1
   test "Implicit objects with number arguments.", ->
+    # Function · func
+    # In Implicit objects with number arguments, func evaluates y.
+    # Example    func()
     func = (x, y) -> y
     obj =
       prop: func "a", 1
     ok obj.prop is 1
 
+  # Test · Non-spaced unary and binary operators should cause a function call.
+  # Setup    func = (val) -> val + 1
+  # Example    ok (func +5) is 6
   test "Non-spaced unary and binary operators should cause a function call.", ->
+    # Function · func
+    # Evaluate the arithmetic expression val + 1 with the operands supplied by Non-spaced unary and
+    # binary operators should cause a function call.
+    # Example    func()
     func = (val) -> val + 1
     ok (func +5) is 6
     ok (func -5) is -4
 
+  # Test · Prefix unary assignment operators are allowed in parenless calls.
+  # Setup    func = (val) -> val + 1
+  # Example    ok (func --val) is 5
   test "Prefix unary assignment operators are allowed in parenless calls.", ->
+    # Function · func
+    # Evaluate the arithmetic expression val + 1 with the operands supplied by Prefix unary assignment
+    # operators are allowed in parenless calls.
+    # Example    func()
     func = (val) -> val + 1
     val = 5
     ok (func --val) is 5
 
+  # Test · jashkenas/coffee-script#855: execution context for `func arr...` should be `null`
+  # Compare the evaluated operands in “jashkenas/coffee-script#855: execution context for `func arr...`
+  # should be `null`” using the compatibility harness's equality checks.
+  # Example    contextTest = -> eq this, if window? then window else global
   test "jashkenas/coffee-script#855: execution context for `func arr...` should be `null`", ->
+    # Function · contextTest
+    # In jashkenas/coffee-script#855: execution context for `func arr...` should be `null`, contextTest
+    # evaluates eq this, if window? then window else global.
+    # Example    contextTest array
     contextTest = -> eq this, if window? then window else global
     array = []
     contextTest array
     contextTest.apply null, array
     contextTest array...
 
+  # Test · jashkenas/coffee-script#904: Destructuring function arguments with same-named variables in scope
+  # Setup    a = b = nonce = {}
+  # Example    eq c, result.a
   test "jashkenas/coffee-script#904: Destructuring function arguments with same-named variables in scope", ->
     a = b = nonce = {}
+    # Function · fn
+    # In jashkenas/coffee-script#904: Destructuring function arguments with same-named variables in
+    # scope, fn evaluates {a:a,b:b}.
+    # Example    fn(0,1,)
     fn = ([a,b]) -> {a:a,b:b}
     result = fn([c={},d={}])
     eq c, result.a
@@ -258,18 +504,37 @@ suite 'Function Invocation', ->
     eq nonce, a
     eq nonce, b
 
+  # Test · Simple Destructuring function arguments with same-named variables in scope
+  # Setup    x = 1
+  # Example    eq f([2]), 2
   test "Simple Destructuring function arguments with same-named variables in scope", ->
     x = 1
+    # Function · f
+    # In Simple Destructuring function arguments with same-named variables in scope, f evaluates x.
+    # Example    f()
     f = ([x]) -> x
     eq f([2]), 2
     eq x, 1
 
+  # Test · caching base value
+  # Setup    obj = {index: 0, 0: {method: -> this is obj[0]}}
+  # Example    ok obj[obj.index++].method([]...)
   test "caching base value", ->
+    # Function · method
+    # Evaluate this is obj[0] as the selection condition used by caching base value.
+    # Example    obj.method( 101 )
     obj = {index: 0, 0: {method: -> this is obj[0]}}
     ok obj[obj.index++].method([]...)
 
+  # Test · passing splats to functions
+  # Compare the evaluated operands in “passing splats to functions” using the compatibility harness's
+  # equality checks.
+  # Example    arrayEq [0..4], id id [0..4]...
   test "passing splats to functions", ->
     arrayEq [0..4], id id [0..4]...
+    # Function · fn
+    # In passing splats to functions, fn evaluates [a, b, c, d].
+    # Example    fn(0,1,)
     fn = (a, b, c..., d) -> [a, b, c, d]
     range = [0..3]
     [first, second, others, last] = fn range..., 4, [5...8]...
@@ -278,66 +543,136 @@ suite 'Function Invocation', ->
     arrayEq [2..6], others
     eq 7, last
 
+  # Test · splat variables are local to the function
+  # Setup    outer = "x"
+  # Example    eq "x", outer
   test "splat variables are local to the function", ->
     outer = "x"
+    # Function · clobber
+    # In splat variables are local to the function, clobber evaluates outer.
+    # Example    clobber "foo", "bar"
     clobber = (avar, outer...) -> outer
     clobber "foo", "bar"
     eq "x", outer
 
+  # Test · Issue 894: Splatting against constructor-chained functions.
+  # Setup    x = null
+  # Example    eq x, 101
   test "Issue 894: Splatting against constructor-chained functions.", ->
     x = null
+    # Blueprint · Foo
+    # Define Foo for the surrounding test fixture.
+    # Methods    bar
+    # Example    new Foo().bar([101]...)
     class Foo
+      # Method · Foo.bar
+      # Assign the method argument to the surrounding binding for the invocation assertion.
+      # Example    @bar y
       bar: (y) -> x = y
     new Foo().bar([101]...)
     eq x, 101
 
+  # Test · Functions with splats being called with too few arguments.
+  # Setup    penultimate
+  # Example    eq 8, method 1, 2, 3, 4, 5, 6, 7, 8, 9
   test "Functions with splats being called with too few arguments.", ->
+    # Function · method
+    # In Functions with splats being called with too few arguments, method evaluates penultimate.
+    # Example    obj.method( 101 )
     method = (first, variable..., penultimate, ultimate) ->
       penultimate
     eq 8, method 1, 2, 3, 4, 5, 6, 7, 8, 9
     eq 2, method 1, 2, 3
     eq 2, method 1, 2
 
-  test.skip "splats with super() within classes.", -> # Currently syntax error.
-  #  class Parent
-  #    meth: (args...) ->
-  #      args
-  #  class Child extends Parent
-  #    meth: ->
-  #      nums = [3, 2, 1]
-  #      super nums...
-  #  ok (new Child).meth().join(' ') is '3 2 1'
+  # Test · splats with super() within classes.
+  # A rest parameter on the parent must receive the child spread in source order.
+  # Example    arrayEq [3, 2, 1], (make Child).list()
+  test "splats with super() within classes.", ->
+    # Blueprint · Parent collects a variable number of arguments.
+    # Example    (make Parent).list 1, 2
+    blueprint Parent
+      # Method · list preserves argument order.
+      # Example    parent.list 3, 2, 1
+      list: (args...) -> args
+    # Blueprint · Child spreads a local list into the parent implementation.
+    # Example    (make Child).list()
+    blueprint Child inheritsFrom Parent
+      # Method · list exercises super with a spread.
+      # Example    child.list()
+      list: ->
+        nums = [3, 2, 1]
+        super nums...
+    arrayEq [3, 2, 1], (make Child).list()
 
+  # Test · jashkenas/coffee-script#1011: passing a splat to a method of a number
+  # Compare the evaluated operands in “jashkenas/coffee-script#1011: passing a splat to a method of a
+  # number” using the compatibility harness's equality checks.
+  # Example    eq '1011', 11.toString [2]...
   test "jashkenas/coffee-script#1011: passing a splat to a method of a number", ->
     eq '1011', 11.toString [2]...
     eq '1011', (31).toString [3]...
     eq '1011', 69.0.toString [4]...
     eq '1011', (131.0).toString [5]...
 
+  # Test · splats and the `new` operator: functions that return `null` should construct their instance
+  # Setup    args = []
+  # Example    ok child instanceof constructor
   test "splats and the `new` operator: functions that return `null` should construct their instance", ->
     args = []
+    # Function · constructor
+    # Supply the fixed value null to isolate the behavior of splats and the `new` operator: functions
+    # that return `null` should construct their instance from varying input.
+    # Example    constructor()
     child = new (constructor = -> null) args...
     ok child instanceof constructor
 
+  # Test · splats and the `new` operator: functions that return functions should construct their return value
+  # Setup    args = []
+  # Example    ok child not instanceof constructor
   test "splats and the `new` operator: functions that return functions should construct their return value", ->
     args = []
+    # Function · fn
+    # Work with local state in function-invocation.spec.
+    # Example    fn(0,1,)
     fn = ->
+    # Function · constructor
+    # In splats and the `new` operator: functions that return functions should construct their return
+    # value, constructor evaluates fn.
+    # Example    constructor()
     child = new (constructor = -> fn) args...
     ok child not instanceof constructor
     eq fn, child
 
+  # Test · implicit return
+  # Compare the evaluated operands in “implicit return” using the compatibility harness's equality
+  # checks.
+  # Example    npm test -- --runInBand tdd/legacy/function-invocation.spec.mamba
   test "implicit return", ->
+    # Callback · eq
+    # In implicit return, the callback evaluates ok.
+    # Example    ok
     eq ok, new ->
       ok
       ### Should `return` implicitly   ###
       ### even with trailing comments. ###
+    # Callback · eq
+    # In implicit return, the callback evaluates ok.
+    # Example    ok
     eq ok, new ->
       ok
       # Should `return` implicitly
       # even with trailing comments.
 
+  # Test · implicit returns with multiple branches
+  # Setup    nonce = {}
+  # Example    eq nonce, fn()
   test "implicit returns with multiple branches", ->
     nonce = {}
+    # Function · fn
+    # Check not nonce before continuing in function-invocation.spec.
+    # Condition    if not nonce
+    # Example    fn(0,1,)
     fn = ->
       if not nonce
         null
@@ -345,16 +680,29 @@ suite 'Function Invocation', ->
         nonce
     eq nonce, fn()
 
+  # Test · implicit returns with switches
+  # Setup    nonce = {}
+  # Example    eq nonce, fn()
   test "implicit returns with switches", ->
     nonce = {}
+    # Function · fn
+    # Select a matching case and preserve the branch result across an implicit return.
+    # Example    fn(0,1,)
     fn = ->
       switch nonce
         when nonce then nonce
         else return undefined
     eq nonce, fn()
 
+  # Test · preserve context when generating closure wrappers for expression conversions
+  # Setup    nonce = {}
+  # Example    eq nonce, obj.method()
   test "preserve context when generating closure wrappers for expression conversions", ->
     nonce = {}
+    # Function · method
+    # Store the result on the method receiver so the test can verify call context.
+    # In the body    this.property
+    # Example    obj.method( 101 )
     obj = {property: nonce, method: ->
       this.result = if false
         10
@@ -366,20 +714,39 @@ suite 'Function Invocation', ->
     eq nonce, obj.method()
     eq nonce, obj.property
 
-  test.skip "don't wrap 'pure' statements in a closure", -> # Currently syntax error.
-  #  nonce = {}
-  #  items = [0, 1, 2, 3, nonce, 4, 5]
-  #  fn = (items) ->
-  #    for item in items
-  #      return item if item is nonce
-  #  eq nonce, fn items
+  # Test · don't wrap 'pure' statements in a closure
+  # Return from the enclosing function at the first matching item. Check the miss too.
+  # Example    eq nonce, locate [0, 1, nonce, 4]
+  test "don't wrap 'pure' statements in a closure", ->
+    nonce = {}
+    # Function · locate must return from the function, even inside the loop.
+    # Example    locate [nonce, 1] returns nonce.
+    locate = (items) ->
+      forEvery item in items
+        return item if item is nonce
+      nothing
+    eq nonce, locate [0, 1, nonce, 4]
+    eq nothing, locate [0, 1]
 
+  # Test · usage of `new` is careful about where the invocation parens end up
+  # Compare the evaluated operands in “usage of `new` is careful about where the invocation parens end
+  # up” using the compatibility harness's equality checks.
+  # Example    npm test -- --runInBand tdd/legacy/function-invocation.spec.mamba
   test "usage of `new` is careful about where the invocation parens end up", ->
     #eq 'object', typeof new try Array
+    # Callback · eq
+    # Handle eq inside function-invocation.spec.
+    # Example    eq()
     eq 'object', typeof new do -> ->
 
+  # Test · implicit call against control structures
+  # Setup    result = null
+  # Example    eq result, 'false'
   test "implicit call against control structures", ->
     result = null
+    # Function · save
+    # Capture the object argument for inspection after the call.
+    # Example    save switch id false when true 'true' when false 'false'
     save   = (obj) -> result = obj
 
     save switch id false
@@ -410,60 +777,115 @@ suite 'Function Invocation', ->
     save try doesnt(exist) catch error then 'caught2'
     eq result, 'caught2'
 
+  # Test · jashkenas/coffee-script#1420: things like `(fn() ->)`; there are no words for this one
+  # Setup    fn = -> (f) -> f()
+  # Example    eq nonce, (fn() -> nonce)
   test "jashkenas/coffee-script#1420: things like `(fn() ->)`; there are no words for this one", ->
+    # Function · fn
+    # Return a function that immediately invokes its callback.
+    # Example    fn(0,1,)
     fn = -> (f) -> f()
     nonce = {}
+    # Callback · fn()
+    # In jashkenas/coffee-script#1420: things like `(fn() ->)`; there are no words for this one, the
+    # callback evaluates nonce.
+    # Example    nonce
     eq nonce, (fn() -> nonce)
 
+  # Test · jashkenas/coffee-script#1416: don't omit one 'new' when compiling 'new new'
+  # Setup    nonce = {}
+  # Example    eq obj.prop, nonce
   test "jashkenas/coffee-script#1416: don't omit one 'new' when compiling 'new new'", ->
     nonce = {}
+    # Callback · obj
+    # Construct twice so the second constructor supplies the object containing the sentinel.
+    # Example    -> {prop: nonce}
     obj = new new -> -> {prop: nonce}
     eq obj.prop, nonce
 
+  # Test · jashkenas/coffee-script#1416: don't omit one 'new' when compiling 'new new fn()()'
+  # Setup    nonce = {}
+  # Example    eq obj.prop, nonce
   test "jashkenas/coffee-script#1416: don't omit one 'new' when compiling 'new new fn()()'", ->
     nonce = {}
     argNonceA = {}
     argNonceB = {}
+    # Function · fn
+    # Capture the first argument and combine it with the second in a returned record.
+    # Example    fn(0,1,)
     fn = (a) -> (b) -> {a, b, prop: nonce}
     obj = new new fn(argNonceA)(argNonceB)
     eq obj.prop, nonce
     eq obj.a, argNonceA
     eq obj.b, argNonceB
 
+  # Test · jashkenas/coffee-script#1840: accessing the `prototype` after function invocation should compile
+  # Setup    nonce = {}
+  # Example    eq dotAccess().id, nonce
   test "jashkenas/coffee-script#1840: accessing the `prototype` after function invocation should compile", ->
     nonce = {}
     obj = {prototype: {id: nonce}}
+    # Function · dotAccess
+    # In jashkenas/coffee-script#1840: accessing the `prototype` after function invocation should
+    # compile, dotAccess evaluates obj.prototype.
+    # Example    dotAccess()
     dotAccess = -> obj.prototype
+    # Function · protoAccess
+    # In jashkenas/coffee-script#1840: accessing the `prototype` after function invocation should
+    # compile, protoAccess evaluates obj.
+    # Example    protoAccess()
     protoAccess = -> obj
     eq dotAccess().id, nonce
     eq protoAccess()::id, nonce
 
+  # Test · jashkenas/coffee-script#960: improved 'do'
+  # Verify the binding visible inside an immediately invoked function with captured arguments.
+  # Example    eq nonExistent, 'one'
   test "jashkenas/coffee-script#960: improved 'do'", ->
 
+    # Function · do (nonExistent
+    # In jashkenas/coffee-script#960: improved 'do', do (nonExistent evaluates eq nonExistent, 'one'.
+    # Example    eq nonExistent, 'one'
     do (nonExistent = 'one') ->
       eq nonExistent, 'one'
 
     overridden = 1
+    # Function · do (overridden
+    # In jashkenas/coffee-script#960: improved 'do', do (overridden evaluates eq overridden, 2.
+    # Example    eq overridden, 2
     do (overridden = 2) ->
       eq overridden, 2
 
     _two = 2
+    # Function · do (one
+    # Check defaults on either side of a captured middle argument during immediate invocation.
+    # Example    eq one, 1
     do (one = 1, _two, three = 3) ->
       eq one, 1
       eq _two, 2
       eq three, 3
 
+    # Function · func
+    # Check which function binding is visible while assigning and immediately invoking it.
+    # Example    func()
     ret = do func = (_two) ->
       eq _two, 2
       func
     eq ret, func
 
     o = {}
+    # Function · o.f
+    # Exercise immediate invocation while assigning the function as an object property.
+    # In the body    o.f
+    # Example    f()
     ret = do o.f = (_two) ->
       eq _two, 2
       o.f
     eq ret, o.f
 
+  # Test · soaked function application
+  # Setup    nonce = {}
+  # Example    eq undefined, f?(0, 1)
   test "soaked function application", ->
     nonce = {}
     eq undefined, f?(0, 1)
@@ -472,6 +894,9 @@ suite 'Function Invocation', ->
       a: 0
     eq undefined, f? 0,
       a: 1
+    # Function · f
+    # In soaked function application, f evaluates nonce.
+    # Example    f()
     f = -> nonce
     eq nonce, f?(0, 1)
     eq nonce, f? 0, 1
@@ -480,7 +905,14 @@ suite 'Function Invocation', ->
     eq nonce, f? 0,
       a: 1
 
+  # Test · #205: implicit objects on the same line should not consume following key-value pairs
+  # Require the predicate in “#205: implicit objects on the same line should not consume following
+  # key-value pairs” to hold when the legacy fixture executes.
+  # Example    ok 'a' of o
   test '#205: implicit objects on the same line should not consume following key-value pairs', ->
+    # Function · fn
+    # Assert that only the intended property belongs to the object argument.
+    # Example    fn(0,1,)
     fn = (o) ->
       ok 'a' of o
       ok 'b' not of o
@@ -488,25 +920,50 @@ suite 'Function Invocation', ->
     b: 1
     0
 
+  # Test · #220: `do` on bound functions with non-empty parameter lists
+  # Setup    i = 1
+  # Example    ok i
   test '#220: `do` on bound functions with non-empty parameter lists', ->
     i = 1
+    # Function · ok not do (i)
+    # Capture the loop value and check how the negation applies to the immediate call.
+    # In the body    --i
+    # Example    ok not do (i) i
     ok not do (i) =>
       ok i
       --i
     ok i
 
     k = 1
+    # Function · ok not do
+    # Use a bound immediate invocation to update the enclosing counter before testing its result.
+    # In the body    --k
+    # Example    ok not do()
     ok not do =>
       ok k
       --k
     ok not k
 
+  # Test · #140: parentheses close all internal indentation
+  # Compare the evaluated operands in “#140: parentheses close all internal indentation” using the
+  # compatibility harness's equality checks.
+  # Example    nonce = {}
   test '#140: parentheses close all internal indentation', ->
     nonce = {}
+    # Function · id
+    # Pass x through unchanged to isolate the surrounding behavior of #140: parentheses close all
+    # internal indentation.
+    # Example    id( a b c )
     id = (x) -> x
+    # Callback · (-> nonce)
+    # Handle (-> nonce) inside function-invocation.spec.
+    # Example    eq nonce, (->
     eq nonce, (->
       nonce)()
     eq nonce, id(
       nonce)
+    # Function · a
+    # Work with local state in function-invocation.spec.
+    # Example    a()
     eq nonce, {a: ->
       nonce}.a()

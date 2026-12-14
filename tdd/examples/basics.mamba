@@ -1,3 +1,5 @@
+# Build a small binary search tree through the Node registration hook.
+# The example checks that a required MambaScript blueprint retains its identity.
 require('../../lib/module').register()
 BST = require '../bst'
 

@@ -1,57 +1,109 @@
+# MambaScript · test.spec.mamba
+# Exercise typecheck through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/typecheck/test.spec.mamba
+
 # Type checking: errors are reported with file:line:col, modes work, state resets.
 MambaScript = require '../../lib/module'
 
+# Function · typed
+# Run MambaScript.parse on the typed input so test can check how the compiler handles it.
+# In the body    MambaScript.parse src, options
+# Example    typed "x :: Int = 'a'"
 typed = (src, opts = {}) -> ->
+  # Function · warn
+  # Work with local state in typed.
+  # Example    warn()
   options = {raw: yes, optimise: no, typeCheck: 'error', filename: 'inline.mamba', warn: (->)}
   options[k] = v for own k, v of opts
   MambaScript.parse src, options
 
+# Suite · type checking
+# Includes rejects a bad assignment and names the location, accepts a good assignment.
+# Example    npm test -- --runInBand tdd/typecheck/test.spec.mamba
 describe 'type checking', ->
+  # Test · rejects a bad assignment and names the location
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(typed "x :: Int = 'a'").toThrow /inline\.mamba:1:\d+/
   it 'rejects a bad assignment and names the location', ->
     expect(typed "x :: Int = 'a'").toThrow /inline\.mamba:1:\d+/
     return
 
+  # Test · accepts a good assignment
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(typed "x :: Int = 1").not.toThrow()
   it 'accepts a good assignment', ->
     expect(typed "x :: Int = 1").not.toThrow()
     return
 
+  # Test · reports a typed function returning the wrong type
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(typed "f :: Int -> Int = (n) -> 'nope'").toThrow /inline\.mamba:1:\d+/
   it 'reports a typed function returning the wrong type', ->
     expect(typed "f :: Int -> Int = (n) -> 'nope'").toThrow /inline\.mamba:1:\d+/
     return
 
+  # Test · checks bodies under while and try
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(typed "while yes\n  y :: Int = 'a'").toThrow()
   it 'checks bodies under while and try', ->
     expect(typed "while yes\n  y :: Int = 'a'").toThrow()
     expect(typed "try\n  z :: String = 5\ncatch e\n  e").toThrow()
     return
 
+  # Test · checks the right side of and / or
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(typed "ok = yes and (w :: Int = 'a')").toThrow()
   it 'checks the right side of and / or', ->
     expect(typed "ok = yes and (w :: Int = 'a')").toThrow()
     return
 
+  # Test · resets checker state between compiles
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(typed "x :: Int = 'a'").toThrow()
   it 'resets checker state between compiles', ->
     expect(typed "x :: Int = 'a'").toThrow()
     expect(typed "x :: Int = 1").not.toThrow()
     expect(typed "x :: Int = 2").not.toThrow()
     return
 
+  # Test · warn mode reports through the warn callback without throwing
+  # Setup    messages = []
+  # Example    expect(typed "x :: Int = 'a'", typeCheck: 'warn', warn: (m) -> messages.push m).not.toThrow()
   it 'warn mode reports through the warn callback without throwing', ->
     messages = []
+    # Function · warn
+    # Append the next entry to messages in encounter order so warn mode reports through the warn
+    # callback without throwing can inspect what happened during the callback.
+    # Example    warn m
     expect(typed "x :: Int = 'a'", typeCheck: 'warn', warn: (m) -> messages.push m).not.toThrow()
     expect(messages.length).toBe 1
     expect(messages[0]).toMatch /inline\.mamba:1:\d+/
     expect(messages[0]).toMatch /TypeError/
     return
 
+  # Test · is warn mode by default
+  # Setup    messages = []
+  # Example    expect(messages.length).toBe 1
   it 'is warn mode by default', ->
     messages = []
+    # Function · warn
+    # Append the next entry to messages in encounter order so is warn mode by default can inspect what
+    # happened during the callback.
+    # Example    warn m
     MambaScript.parse "x :: Int = 'a'", {raw: yes, warn: (m) -> messages.push m}
     expect(messages.length).toBe 1
     return
 
+  # Test · off mode skips the checker entirely
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(typed "x :: Int = 'a'", typeCheck: 'off').not.toThrow()
   it 'off mode skips the checker entirely', ->
     expect(typed "x :: Int = 'a'", typeCheck: 'off').not.toThrow()
     return
 
+  # Test · throws a real Error carrying the structured entries
+  # Setup    typed("x :: Int = 'a'")()
+  # Example    expect(e instanceof Error).toBe yes
   it 'throws a real Error carrying the structured entries', ->
     try
       typed("x :: Int = 'a'")()
@@ -63,6 +115,9 @@ describe 'type checking', ->
       expect(e.file).toBe 'inline.mamba'
     return
 
+  # Test · includes a code frame pointing at the line
+  # Setup    typed("a = 1\nb :: String = 2\nc = 3")()
+  # Example    expect(e.message).toMatch /2 \| b :: String = 2/
   it 'includes a code frame pointing at the line', ->
     try
       typed("a = 1\nb :: String = 2\nc = 3")()
@@ -70,40 +125,64 @@ describe 'type checking', ->
       expect(e.message).toMatch /2 \| b :: String = 2/
     return
 
+  # Test · lets untyped (Any) values flow into typed slots - gradual typing
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(typed "f = (x) -> x\ny :: Int = f 1").not.toThrow()
   it 'lets untyped (Any) values flow into typed slots - gradual typing', ->
     expect(typed "blueprint P\n  name :: String\n  constructor: (name) ->\n    @name = name").not.toThrow()
     expect(typed "f = (x) -> x\ny :: Int = f 1").not.toThrow()
     return
 
+  # Test · does not report double bind for plain reassignment
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(typed "if tok = scan 1\n  go tok\nif tok = scan 2\n  go tok").not.toThrow()
   it 'does not report double bind for plain reassignment', ->
     expect(typed "if tok = scan 1\n  go tok\nif tok = scan 2\n  go tok").not.toThrow()
     expect(typed "consider k\n  when 'a'\n    if tok = scan 1 then go tok\n  when 'b'\n    if tok = scan 2 then go tok").not.toThrow()
     expect(typed "consider k\n  when 1\n    t = (e) -> e\n  when 2\n    t = (e) -> e").not.toThrow()
     return
 
+  # Test · still reports a conflicting re-declaration
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(typed "x :: Int = 1\nx :: String = 'a'").toThrow /declared again with a different type/
   it 'still reports a conflicting re-declaration', ->
     expect(typed "x :: Int = 1\nx :: String = 'a'").toThrow /declared again with a different type/
     return
 
+  # Test · allows a subclass to redeclare an inherited field with a compatible type
+  # A compatible field on a derived blueprint must remain usable through its inherited contract.
+  # Example    npm test -- --runInBand tdd/typecheck/test.spec.mamba
   it 'allows a subclass to redeclare an inherited field with a compatible type', ->
     expect(typed "blueprint Human\n  name :: String\nblueprint Hero inheritsFrom Human\n  name :: String\n  powers :: String[]").not.toThrow()
     expect(typed "blueprint Human\n  name :: String\nblueprint Hero inheritsFrom Human\n  name :: Int").toThrow /declared again with a different type/
     return
 
+  # Test · does not check positions after a spread argument
+  # An expansion of unknown length prevents reliable positional checks of the arguments that follow.
+  # Example    npm test -- --runInBand tdd/typecheck/test.spec.mamba
   it 'does not check positions after a spread argument', ->
     expect(typed "f = (a :: Number, b :: Number) -> a + b\npair = [1, 2]\nf pair...").not.toThrow()
     return
 
+  # Test · keeps array types through generic substitution
+  # Substituting a concrete element type must preserve the surrounding array dimension.
+  # Example    npm test -- --runInBand tdd/typecheck/test.spec.mamba
   it 'keeps array types through generic substitution', ->
     expect(typed "map<T, U> :: T[] * (T -> U) -> U[]\nmap = (list, fn) -> (fn i for i in list)\nlist :: String[] = map<Int, String> [1..3], (n) -> 'x'").not.toThrow()
     expect(typed "map<T, U> :: T[] * (T -> U) -> U[]\nmap = (list, fn) -> (fn i for i in list)\nlist :: Int = map<Int, String> [1..3], (n) -> 'x'").toThrow()
     return
 
+  # Test · accepts an object literal for the Object type
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(typed "cart :: Object = {tee: 2}").not.toThrow()
   it 'accepts an object literal for the Object type', ->
     expect(typed "cart :: Object = {tee: 2}").not.toThrow()
     expect(typed "bad :: Object = 5").toThrow()
     return
 
+  # Test · rejects a bad argument to a typed function
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(typed "f :: Int -> Int = (n) -> n\nf 'a'").toThrow()
   it 'rejects a bad argument to a typed function', ->
     expect(typed "f :: Int -> Int = (n) -> n\nf 'a'").toThrow()
     expect(typed "f :: Int -> Int = (n) -> n\nf 1").not.toThrow()

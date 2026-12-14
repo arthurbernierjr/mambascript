@@ -1,3 +1,7 @@
+# MambaScript · index.mamba
+# Support chunk with the index module.
+# Entry points and helpers    chunk
+
 # --- Directions
 # Given an array and chunk size, divide the array into many subarrays
 # where each subarray is of length size
@@ -8,6 +12,10 @@
 # chunk([1, 2, 3, 4, 5], 4) --> [[ 1, 2, 3, 4], [5]]
 # chunk([1, 2, 3, 4, 5], 10) --> [[ 1, 2, 3, 4, 5]]
 
+# Function · chunk
+# Group consecutive array items into chunks and retain the shorter final group.
+# First step    chunked = []
+# Example    chunk array, size
 chunk = (array :: Int[], size :: Int) ->
   chunked = []
   index = 0

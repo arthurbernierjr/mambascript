@@ -1,3 +1,8 @@
+# MambaScript · type-walker.mamba
+# Visit the MambaScript tree and propagate types. Check annotations at declarations and uses before
+# types are erased.
+# Entry points and helpers    checkNodes, fromMemberAccessToRef, createIdentifier, mergeStruct, walkStruct, walkVardef
+
 {debug} = require './helpers'
 reporter = require './reporter'
 MS = require './nodes'
@@ -9,6 +14,12 @@ _ = require './underscore'
 {initializeGlobalTypes, ImplicitAny }  = require './types'
 
 # CS_AST -> Scope
+# Function · checkNodes
+# @reference types
+# The type walker visits a parsed program and records what names mean in each scope. It resets
+# information from the previous traversal so unrelated programs cannot lend each other variables.
+# An interactive session can explicitly preserve its scope between submissions.
+# Example    root = checkNodes program, {persistScope: no}
 checkNodes = (cs_ast, options = {}) ->
   resetUnknownTypes()
   assignedMembers.clear()
@@ -29,36 +40,29 @@ checkNodes = (cs_ast, options = {}) ->
   walk cs_ast, root
   return root
 
+# Function · fromMemberAccessToRef
+# Rebuild a qualified name from the receiver outwards. An expression such
+# as factory().Item has no static namespace and must remain dynamic.
+# Example    Store.Stock.Item becomes ((Store, Stock), Item).
 fromMemberAccessToRef = (node) ->
-  if node instanceof MS.Identifier
-    return node.data
+  names = []
+  while node instanceof MS.MemberAccessOp
+    names.push node.memberName
+    node = node.expression
+  return nothing unless node instanceof MS.Identifier or node instanceof MS.This
+  ref = if node instanceof MS.This then '@' otherwise node.data
+  while names.length
+    ref = {left:ref, right:names.pop(), nodeType:'MemberAccess'}
+  ref
 
-  if node instanceof MS.This
-    return '@'
-
-  head = left: {}, right: node.memberName , nodeType: 'MemberAccess'
-  cur = node.expression
-  h = head.left
-  parent = head
-
-  while cur
-    if cur instanceof MS.Identifier
-      parent.left = cur.data
-      break
-    else if cur instanceof MS.This
-      parent.left = '@'
-      break
-    else if cur instanceof MS.MemberAccessOp
-      h.nodeType = 'MemberAccess'
-      h = h.left = {}
-      h.right = cur.memberName
-      parent = h
-    cur = cur.expression
-  head
-
+# Function · createIdentifier
+# Normalize a name or identifier node into the reference format understood by the type resolver.
+# Example    createIdentifier('Program')
 createIdentifier = (node) ->
-  if node instanceof MS.Identifier
+  if node instanceof MS.Identifier or node instanceof MS.String
     typeRef: node.data
+  otherwise if node instanceof MS.Int or node instanceof MS.Float
+    typeRef: String node.data
   else if node instanceof MS.MemberAccessOp
     ref = fromMemberAccessToRef node
     typeRef: ref
@@ -67,12 +71,18 @@ createIdentifier = (node) ->
   else
     node
 
+# Function · mergeStruct
+# Merge properties from the supplied struct types into the destination shape.
+# Example    mergeStruct node.expr, extendList
 mergeStruct = (left, list) ->
   for right in list
     for prop in right.properties
       left.properties.push prop
   left
 
+# Function · walkStruct
+# Visit struct and propagate its type information to the enclosing scope.
+# Example    walkStruct node, scope
 walkStruct = (node, scope) ->
   s = _.cloneDeep node
   if node.implementArguments?.length
@@ -84,6 +94,10 @@ walkStruct = (node, scope) ->
   scope.addStructType s
   node.typeAnnotation = ImplicitAny
 
+# Function · walkVardef
+# Install a typed declaration in the current scope. A second declaration must agree with the
+# original type so later reads stay consistent.
+# Example    walkVardef statement, classScope
 walkVardef = (node, scope) ->
   symbol = node.name.identifier.typeRef
   if (scope instanceof ClassScope) or (scope instanceof ModuleScope)
@@ -96,24 +110,15 @@ walkVardef = (node, scope) ->
       scope._this.splice scope._this.indexOf(val), 1
       val = null
     unless val
-      unless node.isStatic
+      if not node.isStatic or scope instanceof ModuleScope
         scope.addThis
           nodeType: 'variable'
           identifier:
             typeRef: symbol
-            typeArguments: node.name?.identifier?.typeArguments
-          typeAnnotation: node.expr
-      else if scope instanceof ModuleScope # FIXME: need refactor
-        scope.addThis
-          nodeType: 'variable'
-          identifier:
-            typeRef: symbol
-            typeArguments: node.name?.identifier?.typeArguments
+            typeArguments: node.name.identifier.typeArguments
           typeAnnotation: node.expr
     else
-      if val.typeAnnotation.implicit and val.typeAnnotation.identifier.typeRef is 'Any'
-        val.typeAnnotation = node.expr
-      else if isAcceptable scope, val.typeAnnotation, node.expr
+      if isAcceptable scope, val.typeAnnotation, node.expr
         # redeclaring an (inherited) field with a compatible type is fine
         val.typeAnnotation = node.expr
       else
@@ -124,7 +129,7 @@ walkVardef = (node, scope) ->
         nodeType: 'variable'
         identifier:
           typeRef: symbol
-          typeArguments: node.name?.identifier?.typeArguments
+          typeArguments: node.name.identifier.typeArguments
         typeAnnotation: node.expr
     else
       if val.typeAnnotation.implicit and val.typeAnnotation.identifier.typeRef is 'Any'
@@ -132,11 +137,18 @@ walkVardef = (node, scope) ->
       else
         reporter.add_error node, "#{symbol} is declared again with a different type", {code: 'MS2002', why: "A name keeps the type of its first declaration; #{symbol} already has one, and this declaration gives it a type the first one does not accept.", fix: "keep one annotation for #{symbol}, or use a different name for the second value."}
 
+# Function · walkProgram
+# Visit program and propagate its type information to the enclosing scope.
+# Example    walkProgram node, scope
 walkProgram = (node, scope) ->
   walk node.body.statements, scope
   node.typeAnnotation =
     identifier: createIdentifier('Program')
 
+# Function · walkBlock
+# Combine types from explicit returns with the final expression. A function can finish through
+# either path, so both affect its inferred result.
+# Example    walkBlock node, scope
 walkBlock = (node, scope) ->
   walk node.statements, scope
   returnables = scope.getReturnables()
@@ -147,30 +159,30 @@ walkBlock = (node, scope) ->
 
   node.typeAnnotation = scope.getHighestCommonType returnables
 
+# Function · walkReturn
+# Record the returned expression type in the current scope. The enclosing block uses that evidence
+# when it computes its result.
+# Example    walkReturn node, scope
 walkReturn = (node, scope) ->
   walk node.expression, scope
   if node.expression?.typeAnnotation?
     node.typeAnnotation = node.expression.typeAnnotation
     scope.addReturnable node.typeAnnotation
 
-walkBinOp = (node, scope) ->
-  walk node.left, scope
-  walk node.right, scope
+# Function · walkBinOp
+# Visit bin op and propagate its type information to the enclosing scope.
+# Example    walkBinOp node, scope, node.assignee, node.expression
+walkBinOp = (node, scope, left = node.left, right = node.right) ->
+  walk left, scope
+  walk right, scope
 
-  [leftAnnotation, rightAnnotation] = [node.left.typeAnnotation, node.right.typeAnnotation].map (node) =>
-    unless node? # FIXME
-      return ImplicitAny
-
-    if node.nodeType is 'identifier'
-      scope.getTypeByNode(node)
-    else if node.nodeType is 'primitiveIdentifier'
-      node
-    else if node.nodeType is 'members'
-      node
-    else if node.nodeType is 'functionType'
-      node
-    else
-      throw node?.nodeType + " is not registered nodeType"
+  # Callback · [left.typeAnnotation, right.typeAnnotation].map
+  # Only identifiers need scope lookup. Structural and callable operands
+  # already carry the annotation to use when inferring a result.
+  # Example    A function operand has no numeric typeRef, so it falls back to Any.
+  [leftAnnotation, rightAnnotation] = [left.typeAnnotation, right.typeAnnotation].map (annotation) ->
+    return ImplicitAny unless annotation?
+    if annotation.nodeType is 'identifier' then scope.getTypeByNode(annotation) otherwise annotation
 
   leftRef = leftAnnotation?.identifier?.typeRef
   rightRef = rightAnnotation?.identifier?.typeRef
@@ -227,6 +239,9 @@ walkBinOp = (node, scope) ->
   else
     node.typeAnnotation = ImplicitAny
 
+# Function · walkConditional
+# Visit conditional and propagate its type information to the enclosing scope.
+# Example    walkConditional node, scope
 walkConditional = (node, scope) ->
   walk node.condition, scope #=> Expr
   if node.consequent
@@ -249,56 +264,56 @@ walkConditional = (node, scope) ->
   else
     node.typeAnnotation = ImplicitAny
 
+# Function · walkSwitch
+# Visit switch and propagate its type information to the enclosing scope.
+# Example    walkSwitch node, scope
 walkSwitch = (node, scope) ->
   if node.expression
     walk node.expression, scope
 
-  canditates = []
+  candidates = []
   for c in node.cases
     for cond in c.conditions
       walk cond, scope #=> Expr (walking `c` here walked every consequent twice)
     if c.consequent
       walk c.consequent, scope
-      canditates.push c.consequent.typeAnnotation
+      candidates.push c.consequent.typeAnnotation
 
   if node.alternate
     walk node.alternate, scope #=> Block
-    if c.alternate?.typeAnnotation?
-      canditates.push c.alternate.typeAnnotation
+    candidates.push node.alternate.typeAnnotation if node.alternate.typeAnnotation?
 
-  ann = scope.getHighestCommonType canditates
+  node.typeAnnotation = scope.getHighestCommonType(candidates) ? ImplicitAny
 
-  if ann?
-    node.typeAnnotation = ann ? ImplicitAny
-  else
-    node.typeAnnotation = ImplicitAny
-
+# Function · walkNewOp
+# Resolve the constructed type and compare the supplied arguments with the applicable constructor.
+# Account for optional and rest parameters when deciding whether the call is valid.
+# Example    walkNewOp node, scope
 walkNewOp = (node, scope) ->
-  ctor = node.ctor?.ctor ? node.ctor
-  args = node.ctor?.arguments ? node.arguments
+  ctor = node.ctor
+  args = node.arguments
 
   if ctor instanceof MS.Identifier
     ann = scope.getTypeByIdentifier createIdentifier(ctor)
   else if ctor instanceof MS.MemberAccessOp
-    if ctor.expression?
-      # a namespace path (A.B.C); anything else (`make(f x).prop`) is just a value
-      try
-        ns = fromMemberAccessToRef(ctor.expression)
-        parentScope = scope.getParentModule().resolveNamespace ns
-        if parentScope
-          ann = parentScope.getType ctor.memberName
-      catch e
-        ann = ImplicitAny
+    ns = fromMemberAccessToRef ctor.expression
+    if ns?
+      parentScope = scope.getParentModule().resolveNamespace ns
+      ann = parentScope?.getType ctor.memberName
     ann ?= ImplicitAny
 
-  # override types
-  if ctor.typeArguments?.length
-    givenArgs = ctor.typeArguments
+  # A generic on an external constructor has no local declaration to extend.
+  # Either the constructor or its enclosing call can own the arguments.
+  givenArgs = node.typeArguments ? ctor.typeArguments
+  if ann? and givenArgs?.length
     ann = extendType scope, _.cloneDeep(ann), givenArgs
 
   if ann
+    # Callback · _.find
+    # Locate the constructor property to determine the arguments a new instance accepts.
+    # Example    ctorAnnotation = _.find ann.properties, (i) -> …
     ctorAnnotation = _.find ann.properties, (i) ->
-      i.identifier?.typeRef is '_constructor_'
+      propertyRef(i) is '_constructor_'
 
   # argument type check. A rest parameter is an array (`@names...`); its constructor
   # argument carries `splats` so each value passed to `make` is checked as an element.
@@ -306,11 +321,10 @@ walkNewOp = (node, scope) ->
   for arg, n in args
     walk arg, scope
     left = ctorAnnotation?.typeAnnotation?.arguments?[n]
-    right = arg?.typeAnnotation
+    right = arg.typeAnnotation
     if left?.identifier?.splats
       splatsType = _.cloneDeep left
       delete splatsType.identifier.splats
-      splatsType = elementOf splatsType if splatsType.identifier.isArray
       left = splatsType
     else
       left ?= splatsType
@@ -319,10 +333,16 @@ walkNewOp = (node, scope) ->
 
   node.typeAnnotation = ann ? ImplicitAny
 
+# Function · walkOfOp
+# Visit of op and propagate its type information to the enclosing scope.
+# Example    walkOfOp node, scope
 walkOfOp = (node, scope) ->
   node.typeAnnotation ?= ImplicitAny
   return # TODO
 
+# Function · walkModule
+# Visit module and propagate its type information to the enclosing scope.
+# Example    walkModule node, scope
 walkModule = (node, scope) ->
   global._root_.hasModule = true
   if node.ident instanceof MS.Identifier
@@ -336,10 +356,23 @@ walkModule = (node, scope) ->
     moduleScope = scope.getParentModule().resolveNamespace ns, true
   walk node.body, moduleScope
 
+# Function · walkFor
+# Visit for and propagate its type information to the enclosing scope.
+# Example    walkFor node, scope
 walkFor = (node, scope) ->
+  # In a postfix chain the last loop runs first. Only flag a direct read
+  # of the inner binding when the surrounding scope supplies no such name.
+  inner = node.body
+  if node.target instanceof MS.Identifier and inner instanceof MS.ForIn and inner.valAssignee instanceof MS.Identifier
+    name = node.target.data
+    if inner.valAssignee.data is name and not scope.getVarInScope(name)
+      reporter.add_warning node.target, "the outer loop reads #{name} before the inner loop assigns it",
+        code: 'MS2013'
+        why: 'The last postfix loop runs first. Its collection must already exist.'
+        fix: "put the loop that supplies #{name} last, or write nested loops on separate lines."
   walk node.target, scope
   if node.valAssignee?
-    preAnnotation = node?.valAssignee?.typeAnnotation
+    preAnnotation = node.valAssignee.typeAnnotation
     walk node.valAssignee, scope
     # Override annotation if it is implicit Any
     if preAnnotation
@@ -379,21 +412,39 @@ walkFor = (node, scope) ->
         typeAnnotation:
           nodeType: 'identifier'
           identifier: createIdentifier('String')
-  # check body
-  walk node.body, scope #=> Block
+  # A comprehension collects its body's values. Without a typed body the
+  # element type is unknown, just as for a dynamically supplied collection.
+  walk node.body, scope
+  bodyType = node.body?.typeAnnotation
+  node.typeAnnotation = if bodyType?.identifier then arrayOf bodyType otherwise ImplicitAny
 
-  if node.body?
-    bodyType =  _.cloneDeep node.body.typeAnnotation
+# Function · changesReceiverResult
+# Scan only a candidate fluent body. Another function owns its exits. A return of a
+# different value or a promise or iterator wrapper prevents receiver substitution.
+# Example    return make Account if reset  can exit before the final @.
+changesReceiverResult = (node) ->
+  return no unless node instanceof MS.Nodes
+  return no if node.instanceof MS.Functions, MS.Class
+  return not (node.expression instanceof MS.This) if node instanceof MS.Return
+  return yes if node.instanceof MS.AwaitOp, MS.Yield
+  return yes if node instanceof MS.ForFrom and node.isAwait
+  visitChildren node, changesReceiverResult
 
-  if bodyType?.identifier
-    if node.body?
-      bodyType = arrayOf bodyType
-      node.typeAnnotation = bodyType
-    else
-      node.typeAnnotation = ImplicitAny
-  else
-    node.typeAnnotation = ImplicitAny
+# Function · returnsReceiver
+# Recognize a direct implicit or explicit return of @ before inference assigns a concrete
+# blueprint name. A method with an explicit return annotation keeps its declared contract.
+# Example    reset: -> @
+returnsReceiver = (method) ->
+  return no unless method instanceof MS.Function or method instanceof MS.BoundFunction
+  return no if method.typeAnnotation?.returnType?
+  body = method.body
+  last = if body instanceof MS.Block then body.statements.at(-1) otherwise body
+  last = last.expression if last instanceof MS.Return
+  last instanceof MS.This and not changesReceiverResult(body)
 
+# Function · walkClassProtoAssignOp
+# Visit class proto assign op and propagate its type information to the enclosing scope.
+# Example    walkClassProtoAssignOp node, scope
 walkClassProtoAssignOp = (node, scope) ->
   left  = node.assignee
   right = node.expression
@@ -405,8 +456,13 @@ walkClassProtoAssignOp = (node, scope) ->
     scope._this.splice scope._this.indexOf(existing), 1
     existing = null
 
+  # Store the promise on this member, never on the shared parent signature.
+  fluent = returnsReceiver right
   if (right.instanceof MS.Function) and existing
-    annotation = scope.getThis(symbol)?.typeAnnotation
+    # A standalone signature or interface owns its result. An override keeps
+    # inherited fluency only when its own body makes the same guarantee.
+    existing.returnsReceiver = fluent and existing.returnsReceiver is yes
+    annotation = existing.typeAnnotation
     # register before walk. for recursive call
     if annotation?
       left.typeAnnotation = annotation
@@ -420,25 +476,38 @@ walkClassProtoAssignOp = (node, scope) ->
       nodeType: 'variable'
       identifier: createIdentifier(left)
       typeAnnotation: null
+      returnsReceiver: fluent
     scope.addThis annotation
     walk right, scope
 
     if right.typeAnnotation
       annotation.typeAnnotation = right.typeAnnotation
 
+# Function · walkCompoundAssignOp
+# Visit compound assign op and propagate its type information to the enclosing scope.
+# Example    walkCompoundAssignOp node, scope
 walkCompoundAssignOp = (node, scope) ->
+  if node.op is MS.ExpOp::className
+    walkBinOp node, scope, node.assignee, node.expression
+    return
   node.typeAnnotation ?= ImplicitAny
   return # TODO
 
-walkAssignOp = (node, scope) ->
+# Function · walkAssignOp
+# Open generic type parameters only for the duration of the assignment check.
+# Example    walkAssignOp node, scope
+walkAssignOp = (node, scope, previous) ->
   # `identity<T> :: T -> T = ...`: T is a type parameter of this declaration, not an unknown type
-  opened = pushOpenTypeParameters node.assignee?.typeArguments
+  opened = pushOpenTypeParameters node.assignee.typeArguments
   try
-    walkAssignChecked node, scope
+    walkAssignChecked node, scope, previous
   finally
     popOpenTypeParameters opened
 
-walkAssignChecked = (node, scope) ->
+# Function · walkAssignChecked
+# Visit assign checked and propagate its type information to the enclosing scope.
+# Example    walkAssignChecked node, scope, previous
+walkAssignChecked = (node, scope, previous) ->
   left  = node.assignee
   right = node.expression
   symbol = left.data
@@ -460,75 +529,36 @@ walkAssignChecked = (node, scope) ->
   else
     walk right, scope
 
-  # Array initializer
+  # Keep each literal position available for mixed tuples and the slots
+  # following a rest binding. Named arrays use their declared element type.
   if left instanceof MS.ArrayInitialiser
-    if right.typeAnnotation?.identifier?.typeRef is 'Any'
-      '' # ignore case
-    else
-      if right instanceof MS.ArrayInitialiser
-        for lprop, n in left.members
-          rprop = right?.members?[n]
-          if lprop and rprop # FIXME: right may be null
-            checkType scope, node, lprop, rprop
-      else if right.typeAnnotation?.identifier?.isArray
-        for lprop, n in left.members
-          rpropAnn = elementOf right.typeAnnotation
-          if lprop and rpropAnn # FIXME: right may be null
-            checkTypeAnnotation scope, node, lprop.typeAnnotation, rpropAnn
-
-    for member in left.members
-      target = if member instanceof MS.DefaultParam then member.param else member
-      walk member.default, scope if member instanceof MS.DefaultParam
-      symbol = target.data
-      unless scope.getVarInScope(symbol)
-        scope.addVar
-          nodeType: 'variable'
-          identifier: createIdentifier(left)
-          typeAnnotation: target.typeAnnotation
-
-  # Destructive Assignment
+    values = right.members if right instanceof MS.ArrayInitialiser
+    # Only reuse positional information from the immediately preceding
+    # literal binding. After another statement, a mutable array may have
+    # been reordered, reassigned or passed to code outside this scope.
+    # Example    xs = [1, "x"] followed by [a,b] = xs gives b a String.
+    sourceType = right.typeAnnotation
+    if right instanceof MS.Identifier and previous instanceof MS.AssignOp and previous.assignee instanceof MS.Identifier and previous.assignee.data is right.data and previous.expression instanceof MS.ArrayInitialiser
+      sourceType = previous.expression.typeAnnotation
+    bindPattern scope, left, sourceType, yes, values
   else if left instanceof MS.ObjectInitialiser
-    if right.typeAnnotation?.identifier?.typeRef is 'Any'
-      '' # ignore case
-    else
+    unless right.typeAnnotation?.identifier?.typeRef is 'Any'
       return unless checkType scope, node, left, right
-
-    for member in left.members
-      if member.computed
-        walk member.key, scope
-        if member.expression instanceof MS.Identifier and not scope.getVarInScope(member.expression.data)
-          scope.addVar
-            nodeType: 'variable'
-            identifier: createIdentifier(left)
-            typeAnnotation: ImplicitAny
-        continue
-      if member instanceof MS.Rest
-        symbol = member.expression.data
-        unless scope.getVarInScope(symbol)
-          scope.addVar
-            nodeType: 'variable'
-            identifier: createIdentifier(left)
-            typeAnnotation: ImplicitAny
-        continue
-      value = member.expression
-      value = value.param if value instanceof MS.DefaultParam
-      walk member.expression.default, scope if member.expression instanceof MS.DefaultParam
-      symbol = if value instanceof MS.Identifier then value.data else member.key.data
-      unless scope.getVarInScope(symbol)
-        scope.addVar
-          nodeType: 'variable'
-          identifier: createIdentifier(left)
-          typeAnnotation: value.typeAnnotation ? member.typeAnnotation
-
-  # Member
+    bindPattern scope, left, right.typeAnnotation, yes
   else if left.instanceof MS.ProtoMemberAccessOp
     # `A::late = -> …` adds a member to every instance of A
     if left.expression instanceof MS.Identifier and (t = scope.getTypeByIdentifier createIdentifier left.expression)?.properties?
-      unless _.find t.properties, (prop) -> prop.identifier?.typeRef is left.memberName
+      # Callback · _.find
+      # Check for an existing member before inserting a second declaration with the same name.
+      # Example    propertyRef(prop) is left.memberName
+      unless _.find t.properties, (prop) -> propertyRef(prop) is left.memberName
         t.properties.push {nodeType: 'identifier', identifier: {typeRef: left.memberName}, typeAnnotation: right.typeAnnotation ? ImplicitAny}
     return unless checkType scope, node, left, right
   else if left.instanceof MS.MemberAccessOp
-    if (t = scope.getTypeByNode left.expression?.typeAnnotation)?.closed
+    # An assignment used as the implicit return of a method has the assigned value.
+    if left.typeAnnotation? and not left.typeAnnotation.implicit
+      node.typeAnnotation = left.typeAnnotation
+    if (t = scope.getTypeByNode left.expression.typeAnnotation)?.closed
       checkKnownMember node, scope, t, left.memberName
     return unless checkType scope, node, left, right
   # Identifier
@@ -536,11 +566,8 @@ walkAssignChecked = (node, scope) ->
     if scope.getVarInScope(symbol) and preAnnotation
       return reporter.add_error node, "#{symbol} is declared again with a different type", {code: 'MS2002', why: "A name keeps the type of its first declaration; #{symbol} already has one, and this declaration gives it a type the first one does not accept.", fix: "keep one annotation for #{symbol}, or use a different name for the second value."}
 
-    if left.typeAnnotation? and right.typeAnnotation?
-      if left.typeAnnotation?.properties?
-        return unless checkType scope, node, left, right
-      else
-        return unless checkType scope, node, left, right
+    if right.typeAnnotation?
+      return unless checkType scope, node, left, right
 
     if preAnnotation?
       ident = createIdentifier(left)
@@ -551,7 +578,7 @@ walkAssignChecked = (node, scope) ->
         identifier: ident
         typeAnnotation: preAnnotation
 
-    else if right.typeAnnotation? and not right.typeAnnotation.implicit and left?.typeAnnotation.implicit
+    else if right.typeAnnotation? and not right.typeAnnotation.implicit and left.typeAnnotation.implicit
       left.typeAnnotation = right.typeAnnotation
       scope.addVar
         nodeType: 'variable'
@@ -562,13 +589,14 @@ walkAssignChecked = (node, scope) ->
         nodeType: 'variable'
         identifier: createIdentifier(left)
         typeAnnotation: ImplicitAny
-      left.typeAnnotation ?= ImplicitAny
 
   # Vanilla CS
-  else
-    return # TODO
-    throw 'unexpected node:' + left?.className
+  otherwise
+    return
 
+# Function · walkPrimitives
+# Visit primitives and propagate its type information to the enclosing scope.
+# Example    walkPrimitives node, scope
 walkPrimitives = (node, scope) ->
   switch
     # String
@@ -580,51 +608,74 @@ walkPrimitives = (node, scope) ->
     when node.instanceof MS.BigInt then walkBigInt node, scope
     when node.instanceof MS.Float then walkFloat node, scope
     when node.instanceof MS.Numbers then walkNumbers node, scope
-    when node.instanceof MS.Null then walkNull node, scope
-    when node.instanceof MS.Undefined then walkUndefined node, scope
 
+
+# Function · walkUndefined
+# Visit undefined and propagate its type information to the enclosing scope.
+# Example    walkUndefined node, scope
 walkUndefined = (node, scope) ->
   node.typeAnnotation ?=
     implicit: true
     nodeType: 'identifier'
     identifier: createIdentifier('Undefined')
 
+# Function · walkNull
+# Visit null and propagate its type information to the enclosing scope.
+# Example    walkNull node, scope
 walkNull = (node, scope) ->
   node.typeAnnotation ?=
     implicit: true
     nodeType: 'identifier'
     identifier: createIdentifier('Null')
 
+# Function · walkString
+# Visit string and propagate its type information to the enclosing scope.
+# Example    walkString node, scope
 walkString = (node, scope) ->
   node.typeAnnotation ?=
     implicit: true
     nodeType: 'identifier'
     identifier: createIdentifier('String')
 
+# Function · walkBigInt
+# Visit big int and propagate its type information to the enclosing scope.
+# Example    walkBigInt node, scope
 walkBigInt = (node, scope) ->
   node.typeAnnotation ?=
     nodeType: 'identifier'
     implicit: true
     identifier: createIdentifier('BigInt')
 
+# Function · walkInt
+# Visit int and propagate its type information to the enclosing scope.
+# Example    walkInt node, scope
 walkInt = (node, scope) ->
   node.typeAnnotation ?=
     nodeType: 'identifier'
     implicit: true
     identifier: createIdentifier('Int')
 
+# Function · walkBool
+# Visit bool and propagate its type information to the enclosing scope.
+# Example    walkBool node, scope
 walkBool = (node, scope) ->
   node.typeAnnotation ?=
     nodeType: 'identifier'
     implicit: true
     identifier: createIdentifier 'Boolean'
 
+# Function · walkFloat
+# Visit float and propagate its type information to the enclosing scope.
+# Example    walkFloat node, scope
 walkFloat = (node, scope) ->
   node.typeAnnotation ?=
     nodeType: 'identifier'
     implicit: true
     identifier: createIdentifier 'Float'
 
+# Function · walkNumbers
+# Visit numbers and propagate its type information to the enclosing scope.
+# Example    walkNumbers node, scope
 walkNumbers = (node, scope) ->
   node.typeAnnotation ?=
     nodeType: 'identifier'
@@ -632,8 +683,14 @@ walkNumbers = (node, scope) ->
     identifier: createIdentifier 'Number'
 
 
+# Function · moduleToProperties
+# Expose a module's declarations as properties so qualified lookups can traverse them.
+# Example    moduleToProperties(mod)
 moduleToProperties = (mod) ->
   properties = mod._this.slice()
+  # Callback · mod._modules.forEach
+  # Recursively add nested module namespaces to the containing module's property list.
+  # Example    mod._modules.forEach ({scope, identifier}) => …
   mod._modules.forEach ({scope, identifier}) =>
     properties.push
       nodeType: 'moduleRef'
@@ -641,9 +698,12 @@ moduleToProperties = (mod) ->
       moduleId: scope.id
   properties
 
+# Function · walkIdentifier
+# Visit identifier and propagate its type information to the enclosing scope.
+# Example    walkIdentifier node, scope
 walkIdentifier = (node, scope) ->
   if val = scope.getVarInScope(node.data)
-    typeAnnotation = val?.typeAnnotation
+    typeAnnotation = val.typeAnnotation
     node.typeAnnotation = typeAnnotation ? ImplicitAny
   else if mod = scope.getModuleInScope(node.data)
     properties = moduleToProperties(mod)
@@ -657,6 +717,10 @@ walkIdentifier = (node, scope) ->
 # Every `@` gets its own member list (so later pushes do not reach the scope)
 # sharing the member entries; deep-copying them for each `this` was a quarter
 # of a compile on class-heavy code.
+# Function · walkThis
+# Every `@` gets its own member list (so later pushes do not reach the scope) sharing the member
+# entries; deep-copying them for each `this` was a quarter of a compile on class-heavy code.
+# Example    walkThis node, scope
 walkThis = (node, scope) ->
   if scope.thisUnknown
     node.typeAnnotation = ImplicitAny
@@ -668,20 +732,33 @@ walkThis = (node, scope) ->
     properties: scope._this.slice()
     closed: !!scope.thisClosed
 
+# Function · walkDynamicMemberAccessOp
+# Visit dynamic member access op and propagate its type information to the enclosing scope.
+# Example    walkDynamicMemberAccessOp node, scope
 walkDynamicMemberAccessOp = (node, scope) ->
   node.typeAnnotation ?= ImplicitAny
   return # TODO
 
+# Function · walkDynamicProtoMemberAccessOp
+# Visit dynamic proto member access op and propagate its type information to the enclosing scope.
+# Example    walkDynamicProtoMemberAccessOp node, scope
 walkDynamicProtoMemberAccessOp = (node, scope) ->
   node.typeAnnotation ?= ImplicitAny
   return # TODO
 
+# Function · walkProtoMemberAccessOp
+# Visit proto member access op and propagate its type information to the enclosing scope.
+# Example    walkProtoMemberAccessOp node, scope
 walkProtoMemberAccessOp = (node, scope) ->
   node.typeAnnotation ?= ImplicitAny
   return # TODO
 
 # the value of a rest parameter (`@members...`) is an array. An untyped one is Any[],
 # written as an identifier so the error text says Any[] rather than the bare primitive Any.
+# Function · restArrayType
+# the value of a rest parameter (`@members...`) is an array. An untyped one is Any[], written as an
+# identifier so the error text says Any[] rather than the bare primitive Any.
+# Example    restArrayType(target.typeAnnotation)
 restArrayType = (ann) ->
   if ann? and not (ann.implicit and ann.nodeType is 'primitiveIdentifier')
     arrayOf ann
@@ -689,57 +766,79 @@ restArrayType = (ann) ->
     {nodeType: 'identifier', implicit: true, identifier: {typeRef: 'Any', isArray: true}}
 
 # `@::[name] = fn` adds members whose names are computed. The blueprint cannot be closed.
-hasDynamicPrototype = (node) ->
-  return no unless node? and typeof node.instanceof is 'function'
-  return yes if node instanceof MS.DynamicProtoMemberAccessOp
-  for childName in node.childNodes ? []
-    child = node[childName]
+# Function · visitChildren
+# Visit structural children without treating metadata as syntax. A truthy
+# return stops the scan, allowing a search to share traversal with collectors.
+# Example    visitChildren node, hasDynamicPrototype
+visitChildren = (node, visit) ->
+  forEvery name in node.childNodes
+    child = node[name]
     continue unless child?
-    if childName in (node.listMembers ? [])
-      for c in child
-        return yes if hasDynamicPrototype c
-    else
-      return yes if hasDynamicPrototype child
+    if name in node.listMembers
+      forEvery item in child
+        return yes if visit item
+    otherwise
+      return yes if visit child
   no
 
-# members every object has, whatever its declared type
+# Function · hasDynamicPrototype
+# Dynamic prototype writes can add fields that static analysis cannot name.
+# Example    Box::[key] keeps the instance open for later property access.
+hasDynamicPrototype = (node) ->
+  return no unless node? and typeof node.instanceof is 'function'
+  node instanceof MS.DynamicProtoMemberAccessOp or visitChildren node, hasDynamicPrototype
+
+# Function · propertyRef
+# Accept named fields and anonymous structural entries through a single
+# lookup. An unnamed entry cannot satisfy a named property requirement.
+# Example    propertyRef field returns the reference for a declared field.
+propertyRef = (field) -> field.identifier?.typeRef
 OBJECT_MEMBERS = ['toString', 'valueOf', 'hasOwnProperty', 'constructor', 'isPrototypeOf', 'propertyIsEnumerable', 'toLocaleString', '__proto__']
 
 # Names the program assigns on some object somewhere (`doc.model = m`, `Object.defineProperty doc,
 # 'model', …`): a blueprint instance may carry them even when the blueprint never mentions them (a
 # store hydrating documents), so reading one is not a typo. Structs stay strict.
 assignedMembers = new Set()
+# Function · collectAssignedMembers
+# Inspect assignments for properties introduced by the program so later reads can be checked.
+# Example    collectAssignedMembers cs_ast
 collectAssignedMembers = (node) ->
   return unless node? and typeof node.instanceof is 'function'
   # `doc.model = m` on some object; `@b = …` inside a blueprint defines that blueprint's member only
   if (node instanceof MS.AssignOp or node instanceof MS.CompoundAssignOp) and node.assignee instanceof MS.MemberAccessOp and not (node.assignee.expression instanceof MS.This)
     assignedMembers.add node.assignee.memberName
-  if node instanceof MS.FunctionApplication and node.arguments?[1] instanceof MS.String
+  if node instanceof MS.FunctionApplication and node.arguments[1] instanceof MS.String
     # `Object.defineProperty doc, 'model', …` and helpers in the same shape (`hidden @, 'model', m`)
     fn = node.function
     byName = fn instanceof MS.MemberAccessOp and fn.memberName in ['defineProperty', 'defineProperties']
     onThis = node.arguments[0] instanceof MS.This or node.arguments[0] instanceof MS.Identifier
     assignedMembers.add node.arguments[1].data if byName or onThis
-  for childName in node.childNodes ? []
-    child = node[childName]
-    continue unless child?
-    if childName in (node.listMembers ? []) then (collectAssignedMembers c for c in child) else collectAssignedMembers child
+  visitChildren node, collectAssignedMembers
   return
 
 # a member read or written on a value whose type declares every member it has (a struct, a blueprint
 # instance whose parent is known, `@` inside such a blueprint) must be one of them
+# Function · checkKnownMember
+# Report an absent field only when the receiver type has enough information to check it.
+# Example    checkKnownMember node, scope, t, left.memberName
 checkKnownMember = (node, scope, type, name) ->
-  return unless type?.closed and name? and name not in OBJECT_MEMBERS
+  return unless type.closed and name? and name not in OBJECT_MEMBERS
   return if scope.checkingSoak
-  return if _.find type.properties, (prop) -> prop.identifier?.typeRef is name
+  # Callback · _.find
+  # Stop when the requested name is already present in the known type.
+  # Example    propertyRef(prop) is name
+  return if _.find type.properties, (prop) -> propertyRef(prop) is name
   # a blueprint instance (not a struct) may have been given the member from outside
-  return if (type.newable or type.identifier?.typeRef is scope.thisName or type.implicit) and assignedMembers.has name
-  typeName = type.identifier?.typeRef ? 'this'
-  typeName = typeName.right if typeName?.right?
-  known = (prop.identifier?.typeRef for prop in type.properties when prop.identifier?.typeRef?)
+  return if (type.newable or propertyRef(type) is scope.thisName or type.implicit) and assignedMembers.has name
+  typeName = propertyRef(type) ? 'this'
+  typeName = typeName.right if typeName.right?
+  known = type.properties.map(propertyRef).filter Boolean
   members = if known.length then "its members are #{known.join ', '}" else 'it has no members'
   reporter.add_error node, "#{typeName} has no member #{name}", {code: 'MS2009', why: "#{typeName} declares every member it has (#{members}); #{name} is not one of them, so this is a typo or a member that was never declared.", fix: "use one of #{typeName}'s members, or declare #{name} (a field #{name} :: Type, a constructor @#{name}, or a method)."}
 
+# Function · walkMemberAccess
+# Visit member access and propagate its type information to the enclosing scope.
+# Example    walkMemberAccess node, scope
 walkMemberAccess = (node, scope) ->
   walk node.expression, scope
   # a list of structs (`items :: Item[]`) is a list: its members are the list's, not the struct's
@@ -747,14 +846,19 @@ walkMemberAccess = (node, scope) ->
     node.typeAnnotation ?= ImplicitAny
     return
   if type = scope.getTypeByNode(node.expression.typeAnnotation)
-    member = _.find type.properties, (prop) => prop.identifier?.typeRef is node.memberName
+    # Callback · _.find
+    # Retrieve the matching member's annotation for a property access.
+    # Example    propertyRef(prop) is node.memberName
+    member = _.find type.properties, (prop) => propertyRef(prop) is node.memberName
     checkKnownMember node, scope, type, node.memberName unless member?
     if member?
       if member.nodeType is 'moduleRef'
 
         mod = scope.findModuleById(member.moduleId)
         unless mod?
-          throw 'unresolved module:'+member.moduleId
+          reporter.add_error node, "cannot resolve module #{node.memberName}", {code:'MS2012',why:'The referenced module is no longer available in this scope.',fix:'Load the module again before using this member.'}
+          node.typeAnnotation = ImplicitAny
+          return
 
         props = moduleToProperties(mod)
         node.typeAnnotation =
@@ -766,10 +870,17 @@ walkMemberAccess = (node, scope) ->
     node.typeAnnotation ?= member?.typeAnnotation
 
   node.typeAnnotation ?= ImplicitAny
+  member?.returnsReceiver
 
+# Function · walkArrayInializer
+# Visit array inializer and propagate its type information to the enclosing scope.
+# Example    walkArrayInializer node, scope
 walkArrayInializer = (node, scope) ->
   for member in node.members
     walk member, scope
+  # Callback · node.members.map
+  # Collect element annotations in order before inferring a common array type.
+  # Example    m.typeAnnotation
   memberTypes = node.members.map (m) -> m.typeAnnotation
   ann = scope.getHighestCommonType memberTypes
 
@@ -780,6 +891,9 @@ walkArrayInializer = (node, scope) ->
   ann.memberTypes = memberTypes if ann?.mixed
   node.typeAnnotation = ann
 
+# Function · walkRange
+# Visit range and propagate its type information to the enclosing scope.
+# Example    walkRange node, scope
 walkRange = (node, scope) ->
   node.typeAnnotation =
     nodeType: 'identifier'
@@ -788,8 +902,10 @@ walkRange = (node, scope) ->
       typeRef: 'Int'
       isArray: true
 
+# Function · walkObjectInitializer
+# Visit object initializer and propagate its type information to the enclosing scope.
+# Example    walkObjectInitializer node, scope
 walkObjectInitializer = (node, scope) ->
-  obj = {}
   nextScope = new Scope scope
   nextScope.name = 'object'
 
@@ -803,8 +919,8 @@ walkObjectInitializer = (node, scope) ->
     ann = expression.typeAnnotation
     if expression instanceof MS.DefaultParam
       # `{height = width} = …`: a member with a default may be missing from the value
-      ann = _.cloneDeep(expression.param?.typeAnnotation ? ImplicitAny)
-      ann.identifier ?= {typeRef: 'Any'}
+      fieldType = expression.param.typeAnnotation
+      ann = _.cloneDeep(if fieldType?.identifier then fieldType otherwise ImplicitAny)
       ann.identifier.nullable = true
     props.push
       implicit: true
@@ -818,25 +934,25 @@ walkObjectInitializer = (node, scope) ->
     implicit: true
     identifier: createIdentifier '[object]'
 
+# Function · walkClass
+# Resolve inherited members, constructor parameters and declared interfaces before checking methods.
+# Example    walkClass node, scope
 walkClass = (node, scope) ->
   classScope = new ClassScope scope
   className = null
 
   isThis = false
 
-  if node?.nameAssignee instanceof MS.Identifier
+  if node.nameAssignee instanceof MS.Identifier
     walk node.nameAssignee, scope
-    ident = createIdentifier node.nameAssignee
-    className = ident?.typeRef.right ? ident?.typeRef ? '_class' + _.uniqueId()
-    if ns = ident.typeRef.left
-      parentScope = scope.resolveNamespace ns, true
-  else if node?.nameAssignee instanceof MS.MemberAccessOp
-    ref = fromMemberAccessToRef node.nameAssignee #.expression
-    className = ref.right
-    if ref.left in ['@', 'this']
+    className = node.nameAssignee.data
+  else if node.nameAssignee instanceof MS.MemberAccessOp
+    ref = fromMemberAccessToRef node.nameAssignee
+    className = node.nameAssignee.memberName
+    if ref? and ref.left in ['@', 'this']
       isThis = true
-    else
-      parentScope = scope.getParentModule().resolveNamespace ref.left, true
+    otherwise if ref? and ref.left?
+      parentScope = scope.getParentModule().resolveNamespace ref.left, yes
 
   className ?= '[unnamed-class]'+_.uniqueId()
   staticAnn =
@@ -849,8 +965,9 @@ walkClass = (node, scope) ->
   classScope.name = className
 
   # resolve at new
-  if node.typeArguments?.length
-    for arg in node.typeArguments
+  typeArgs = node.typeArguments ? []
+  if typeArgs.length
+    for arg in typeArgs
       classScope.addType
         nodeType: 'identifier'
         identifier:
@@ -865,12 +982,17 @@ walkClass = (node, scope) ->
   implementsPending = {}
   if node.implementArguments?.length
     for implArg in node.implementArguments
-      parentAnnotation = scope.getTypeByIdentifier(implArg.identifier) # TODO: member access
-      if parentAnnotation?.properties?.length
-        parentAnnotation?.properties?.map (prop) ->
+      # Resolve the declared interface even when it has no fields. An unknown
+      # name must produce the same diagnostic as an unknown variable type.
+      parentAnnotation = resolveType scope, implArg
+      if parentAnnotation.properties?.length
+        # Callback · parentAnnotation.properties.map
+        # Copy inherited members before applying child-specific changes to their annotations.
+        # Example    parentAnnotation.properties.map (prop) -> …
+        parentAnnotation.properties.map (prop) ->
           entry = _.clone(prop)
           entry.pendingImplements = implArg.identifier.typeRef
-          implementsPending[prop.identifier?.typeRef] = entry
+          implementsPending[propertyRef(prop)] = entry
           classScope.addThis entry
 
   # has parent class?
@@ -886,19 +1008,24 @@ walkClass = (node, scope) ->
     parentAnnotation = scope.getTypeByIdentifier(createIdentifier node.parent)
     # a primitive parent (Object) is a known type and has no member list to copy
     if parentAnnotation?.properties?
+      # Callback · parentAnnotation.properties.map
+      # Merge inherited fields with the subclass's own declarations.
+      # Example    parentAnnotation.properties.map (prop) -> …
       parentAnnotation.properties.map (prop) ->
+        # An explicit child constructor owns its signature. Only a forwarding child inherits it.
+        return if node.ctor? and propertyRef(prop) is '_constructor_'
         classScope.addThis _.clone(prop)
 
   # every method of the body is a member before any body is walked (`a: -> @b()` may come before b)
-  if node.body?.statements?
+  if node.body instanceof MS.Block
     for statement in node.body.statements when statement instanceof MS.ClassProtoAssignOp and statement.assignee instanceof MS.Identifier
       name = statement.assignee.data
       unless classScope.getThis name
         classScope.addThis {nodeType: 'variable', identifier: {typeRef: name}, typeAnnotation: ImplicitAny, placeholder: true}
   # collect @values first for recursive
-  if node.body?.statements?
+  if node.body instanceof MS.Block
     for statement in node.body.statements when statement.nodeType is 'vardef'
-      delete implementsPending[statement.name?.identifier?.typeRef] unless statement.isStatic
+      delete implementsPending[statement.name.identifier.typeRef] unless statement.isStatic
       if statement.isStatic
         staticAnn.properties.push
           nodeType: 'variable'
@@ -909,16 +1036,20 @@ walkClass = (node, scope) ->
 
   # the constructor's `@name` parameters and every `@name = …` assignment in the blueprint (any
   # method) are members of every instance
+  # Function · addInstanceMember
+  # Record a named instance property and remove it from the outstanding interface requirements.
+  # Example    addInstanceMember target.memberName, ann
   addInstanceMember = (name, ann) ->
-    return unless name?
     delete implementsPending[name]
     return if classScope.getThis name
     classScope.addThis
       nodeType: 'variable'
       identifier: {typeRef: name}
       typeAnnotation: ann ? ImplicitAny
-  if node.ctor?.expression instanceof MS.Function
-    for param in node.ctor.expression.parameters ? []
+  ctor = node.ctor?.expression
+  ctorParams = if ctor instanceof MS.Function then ctor.parameters otherwise []
+  if ctor instanceof MS.Function
+    for param in ctorParams
       target = if param instanceof MS.DefaultParam then param.param else param
       # `@members...` is a Rest; the member it defines is the array of values
       rest = target instanceof MS.Rest
@@ -926,19 +1057,21 @@ walkClass = (node, scope) ->
       if target instanceof MS.MemberAccessOp and target.expression instanceof MS.This
         ann = if rest then restArrayType(target.typeAnnotation) else target.typeAnnotation
         addInstanceMember target.memberName, ann
+  # Function · collectThisAssignments
+  # Walk receiver assignments to infer which fields a constructor supplies.
+  # Example    collectThisAssignments c
   collectThisAssignments = (n) ->
     return unless n? and typeof n.instanceof is 'function'
     return if n instanceof MS.Class and n isnt node
     if n instanceof MS.AssignOp or n instanceof MS.CompoundAssignOp
       collectAtTarget n.assignee
-    for childName in n.childNodes ? []
-      child = n[childName]
-      continue unless child?
-      if childName in (n.listMembers ? []) then (collectThisAssignments c for c in child) else collectThisAssignments child
+    visitChildren n, collectThisAssignments
     return
   # `{@name, @level} = options` and `@name = …` both define instance members
+  # Function · collectAtTarget
+  # Unwrap parameter targets to identify fields initialized through receiver shorthand.
+  # Example    collectAtTarget n.assignee
   collectAtTarget = (target) ->
-    return unless target?
     if target instanceof MS.DefaultParam
       collectAtTarget target.param
     else if target instanceof MS.Rest
@@ -946,9 +1079,9 @@ walkClass = (node, scope) ->
     else if target instanceof MS.MemberAccessOp and target.expression instanceof MS.This
       addInstanceMember target.memberName, target.typeAnnotation
     else if target instanceof MS.ObjectInitialiser
-      collectAtTarget member.expression for member in target.members ? []
+      collectAtTarget member.expression for member in target.members
     else if target instanceof MS.ArrayInitialiser
-      collectAtTarget member for member in target.members ? []
+      collectAtTarget member for member in target.members
     return
   collectThisAssignments node.ctor?.expression
   collectThisAssignments node.body
@@ -961,19 +1094,25 @@ walkClass = (node, scope) ->
 
   # without a `constructor :: A -> ()` declaration, the typed parameters
   # (`constructor: (@name :: String, count :: Int) ->`) give `make` its argument types
-  if node.ctor? and not classScope.getConstructorType()?
+  if ctor instanceof MS.Function and not classScope.getConstructorType()?
+    # Callback · do
+    # Isolate construction of the constructor signature from the rest of the class walk.
+    # Example    params = ctorParams
     do ->
-      params = node.ctor.expression?.parameters ? []
+      params = ctorParams
       argTypes = for param in params
         target = if param instanceof MS.DefaultParam then param.param else param
         rest = target instanceof MS.Rest
         target = target.expression if rest
-        ann = if rest then restArrayType(target?.typeAnnotation) else (target?.typeAnnotation ? ImplicitAny)
+        ann = target.typeAnnotation ? ImplicitAny
         if rest
           # `splats` tells `make` to check each argument against the element type
-          ann = _.cloneDeep ann
+          ann = if ann.implicit then {nodeType:"identifier", implicit:yes, identifier:{typeRef:"Any"}} otherwise _.cloneDeep ann
           ann.identifier.splats = yes
         ann
+      # Callback · _.some
+      # Retain a constructor contract when at least one argument carries an explicit type.
+      # Example    not t.implicit
       if _.some(argTypes, (t) -> not t.implicit)
         classScope.addThis
           nodeType: 'variable'
@@ -986,26 +1125,50 @@ walkClass = (node, scope) ->
       typeRef: className
     typeAnnotation: staticAnn
 
+  # A later blueprint can rebind a name in the same scope. Replace the
+  # corresponding lookup entries without mutating already created instances.
+  owner = parentScope ? scope
+  prior = owner.getTypeByString className
+  if prior?.newable
+    owner.types.splice owner.types.indexOf(prior), 1
+    unless parentScope? or isThis
+      previous = scope.getVar className
+      scope.vars.splice scope.vars.indexOf(previous), 1 if previous?
+
   if isThis
     scope.addThis val
-    parentScope?.addThis val
   else
     scope.addVar val
 
-  (parentScope ? scope).addType
+  registered = owner.addType
     nodeType: 'members'
     newable: true
     closed: classScope.thisClosed
     identifier:
       typeRef: className
-      typeArguments: node.typeArguments ? []
+      typeArguments: typeArgs
+    # Callback · _.map
+    # Copy instance fields into the class annotation so later scope edits cannot alter it.
+    # Example    properties: _.map _.cloneDeep(classScope._this), (prop) -> …
     properties: _.map _.cloneDeep(classScope._this), (prop) ->
       prop.nodeType = 'identifier' # hack for type checking
       prop
 
   # constructor
-  if node.ctor?
-    walkFunction node.ctor.expression, classScope, classScope.getConstructorType()
+  if ctor instanceof MS.Function
+    contract = classScope.getConstructorType()
+    # Callback · contract.arguments.some
+    # Detect variadic parameters before matching constructor arguments by fixed position.
+    # Example    arg.identifier?.splats
+    if contract?.arguments and not contract.arguments.some((arg) -> arg.identifier?.splats)
+      forEvery param, index in ctorParams when index >= contract.arguments.length
+        unless param instanceof MS.DefaultParam or param instanceof MS.Rest
+          reporter.add_error param, "constructor declares #{contract.arguments.length} parameters but requires another", {code: 'MS2001', why: 'The declared constructor signature omits a required parameter.', fix: 'Add its type to the signature or give the parameter a default.'}
+          break
+    walkFunction ctor, classScope, contract
+  otherwise if ctor?
+    # A reference such as constructor: build is an expression, not a parameter list.
+    walk ctor, classScope
 
   # walk
   if node.body instanceof MS.Block
@@ -1017,48 +1180,64 @@ walkClass = (node, scope) ->
       else if statement instanceof MS.AssignOp and statement.assignee instanceof MS.MemberAccessOp and statement.assignee.expression instanceof MS.This
         delete implementsPending[statement.assignee.memberName]
 
-  # methods and members that the body added join the registered instance type
-  if registered = (parentScope ? scope).getTypeByString className
-    for entry in classScope._this
-      name = entry.identifier?.typeRef
-      continue if not name? or _.find registered.properties, (prop) -> prop.identifier?.typeRef is name
-      copy = _.clone entry
-      copy.nodeType = 'identifier'
-      registered.properties.push copy
-
+  # Replace the provisional method types after the body has been checked.
+  # Keeping the same registered object lets later references see the result
+  # even when a method called another method before its definition.
+  # Callback · instanceProperty
+  # Expose the method signature on instances without changing its class-scope entry.
+  # Example    total: -> 4 gives (make Cart).total() an integer result.
+  registered.properties = _.map classScope._this, (entry) ->
+    Object.assign {}, entry, {nodeType:'identifier'}
   for name, entry of implementsPending
     reporter.add_error node, "#{className} implements #{entry.pendingImplements} but does not define #{name}", {code: 'MS2008', why: "implements promises every member of #{entry.pendingImplements}; #{name} is in the struct but nothing in #{className} defines it: no field (#{name} :: …), no @#{name} in the constructor, no method named #{name}.", fix: "define #{name} in #{className}, or drop it from the struct."}
 
-# TODO: move
-addValuesByInitializer = (scope, initializerNode, preAnnotation = null) ->
-  if initializerNode instanceof MS.ArrayInitialiser
-    for member in initializerNode.members
-      member = member.param if member instanceof MS.DefaultParam
-      symbol = member.data
-      unless scope.getVar(symbol)
-        scope.addVar
-          nodeType: 'variable'
-          identifier: createIdentifier(member)
-          typeAnnotation: member.typeAnnotation ? ImplicitAny
-  else if initializerNode instanceof MS.ObjectInitialiser
-    for member in initializerNode.members
-      if member instanceof MS.Rest
-        unless scope.getVar(member.expression.data)
-          scope.addVar
-            nodeType: 'variable'
-            identifier: createIdentifier(member.expression)
-            typeAnnotation: ImplicitAny
-        continue
-      target = member.expression
-      target = target.param if target instanceof MS.DefaultParam
-      symbol = if target instanceof MS.Identifier then target.data else member.key.data
-      unless scope.getVar(symbol)
-        scope.addVar
-          nodeType: 'variable'
-          identifier: createIdentifier(if target instanceof MS.Identifier then target else member.key)
-          typeAnnotation: target.typeAnnotation ? member.typeAnnotation ? ImplicitAny
 
+# Function · bindPattern
+# Bind the local name, not the object or array containing it. Parameters
+# introduce a new scope. An assignment keeps any existing binding and its
+# declared type. Rest targets collect an array rather than one element.
+# Example    {stats: {count: n}} = row gives n the type of row.stats.count.
+bindPattern = (scope, target, annotation, assigning = no, values = nothing) ->
+  if target instanceof MS.DefaultParam
+    walk target.default, scope
+    bindPattern scope, target.param, annotation, assigning
+  otherwise if target instanceof MS.Rest
+    bindPattern scope, target.expression, annotation, assigning
+  otherwise if target instanceof MS.ArrayInitialiser
+    element = if annotation?.identifier?.isArray then elementOf(annotation) otherwise ImplicitAny
+    positions = annotation?.memberTypes
+    offset = 0
+    forEvery item, index in target.members
+      if item instanceof MS.Rest
+        count = values?.length ? positions?.length ? target.members.length
+        offset = count - target.members.length
+        itemType = if annotation?.mixed then restArrayType(ImplicitAny) otherwise annotation
+      otherwise
+        sourceIndex = index + offset
+        itemType = values?[sourceIndex]?.typeAnnotation ? positions?[sourceIndex] ? element
+        if assigning and item.typeAnnotation? and itemType?
+          checkTypeAnnotation scope, item, item.typeAnnotation, itemType
+      bindPattern scope, item, itemType, assigning
+  otherwise if target instanceof MS.ObjectInitialiser
+    shape = resolveType scope, annotation if annotation?
+    forEvery item in target.members
+      if item instanceof MS.Rest or item.computed
+        bindPattern scope, item.expression, ImplicitAny, assigning
+      otherwise
+        # Callback · findField
+        # Match the source key before introducing its local alias.
+        # Example    {total: count} finds total, then binds count.
+        field = _.find (shape?.properties ? []), (prop) -> prop.identifier.typeRef is item.key.data
+        bindPattern scope, item.expression, field?.typeAnnotation, assigning
+  otherwise if target instanceof MS.Identifier
+    return if assigning and scope.getVarInScope(target.data)
+    target.typeAnnotation = annotation ? target.typeAnnotation ? ImplicitAny
+    scope.addVar {nodeType:'variable',identifier:createIdentifier(target),typeAnnotation:target.typeAnnotation}
+  return
 # walkFunction :: Node * Scope * TypeAnnotation? -> ()
+# Function · walkFunction
+# Create a function scope, bind parameters and compare its body result with the declared return type.
+# Example    walkFunction right, scope, annotation
 walkFunction = (node, scope, preAnnotation = null) ->
   functionScope = new Scope scope
   if scope instanceof ClassScope # TODO: fat arrow
@@ -1074,81 +1253,53 @@ walkFunction = (node, scope, preAnnotation = null) ->
     # a plain -> that is not a method: whoever calls it decides what @ is
     functionScope.thisUnknown = true
 
+  # Synthesized callbacks can reach this pass before the parser has supplied a signature.
+  node.typeAnnotation ?= {implicit:yes,nodeType:'functionType',returnType:nothing,arguments:[]} unless preAnnotation?
   if preAnnotation?
     if node.typeAnnotation?
       annotation = _.cloneDeep node.typeAnnotation
       annotation.returnType ?= ImplicitAny
-      annotation.arguments ?= annotation.arguments?.map (arg) -> arg ? ImplicitAny
+      # Missing parameter types are allowed in gradual signatures.
       annotation.arguments ?= []
       return unless checkTypeAnnotation scope, node,  annotation, preAnnotation
 
     node.typeAnnotation = preAnnotation
-    node.parameters?.map (param, n) ->
+    # Callback · node.parameters.map
+    # Pair each formal parameter with its declared or inferred signature entry.
+    # Bind fields in the function scope, keeping outer declarations independent.
+    # Example    expectedArgs = preAnnotation.arguments ? []
+    expectedArgs = preAnnotation.arguments ? []
+    node.parameters.map (param, n) ->
       if param.typeAnnotation?
-        return unless checkTypeAnnotation scope, node, preAnnotation.arguments?[n], param.typeAnnotation
+        return unless checkTypeAnnotation scope, node, expectedArgs[n], param.typeAnnotation
       # FIXME: we should always walk param
       if param instanceof MS.MemberAccessOp
         walk param, functionScope
 
-      param.typeAnnotation ?= preAnnotation.arguments?[n] ? ImplicitAny
+      param.typeAnnotation ?= expectedArgs[n] ? ImplicitAny
       if param instanceof MS.Identifier
         functionScope.addVar
           nodeType: 'variable'
           identifier: createIdentifier(param)
           typeAnnotation: param.typeAnnotation
       else if param instanceof MS.Rest
-        # a non-function pre-annotation (Any) says nothing about the parameters.
-        # a rest argument is already an array (`@members...` on a constructor); do not wrap it again
-        preLastArg = preAnnotation.arguments?[n]
-        if preLastArg?.identifier?.isArray
-          argType = _.cloneDeep preLastArg
-          delete argType.identifier.splats
-        else if preLastArg?.identifier?
-          argType = arrayOf preLastArg
-          delete argType.identifier.splats
-        else
-          argType = {nodeType: 'identifier', implicit: true, identifier: {typeRef: 'Any', isArray: true}}
+        # A call signature describes one argument. The body sees an array,
+        # even when each individual argument is itself an array.
+        # Example    Int[]... collects all the rows into an Int[][].
+        argType = restArrayType expectedArgs[n]
+        thanos argType.identifier.splats
         param.typeAnnotation = argType
-        functionScope.addVar
-          nodeType: 'variable'
-          identifier: createIdentifier(param.expression)
-          typeAnnotation: param.typeAnnotation
-
-      # getX :: Int[] -> Int = ([x, y]) -> x
-      else if param instanceof MS.ArrayInitialiser
-        preAnn = preAnnotation.arguments?[n]
-        if preAnn
-          for member in param.members
-            type = elementOf resolveType scope, preAnn
-            if type.nodeType is 'primitiveIdentifier'
-              member.typeAnnotation = elementOf preAnn
-            else
-              member.typeAnnotation = type ? ImplicitAny
-
-        addValuesByInitializer scope, param
-      # f :: Point -> Int = ({x, y}) -> Int
-      else if param instanceof MS.ObjectInitialiser
-        preAnn = preAnnotation.arguments?[n]
-        if preAnn
-          for member in param.members
-            type =  resolveType scope, preAnn
-            if type.nodeType is 'members'
-              memberAnn =  _.find type.properties, (prop) -> prop.identifier?.typeRef is member.key?.data
-              member.typeAnnotation = memberAnn?.typeAnnotation ? ImplicitAny
-        addValuesByInitializer scope, param
-
-  else
-    node.parameters?.map (param, n) ->
-      walk param, functionScope
-      if param instanceof MS.Identifier
-        functionScope.addVar
-          nodeType: 'variable'
-          identifier: createIdentifier(param)
-          typeAnnotation: param.typeAnnotation ? ImplicitAny
-      else if param instanceof MS.ObjectInitialiser
-        addValuesByInitializer scope, param
-      else if param instanceof MS.ArrayInitialiser
-        addValuesByInitializer scope, param
+        bindPattern functionScope, param.expression, argType
+      otherwise if param instanceof MS.ArrayInitialiser or param instanceof MS.ObjectInitialiser
+        bindPattern functionScope, param, expectedArgs[n]
+  otherwise
+    forEvery param in node.parameters
+      if param instanceof MS.Identifier or param instanceof MS.ObjectInitialiser or param instanceof MS.ArrayInitialiser
+        bindPattern functionScope, param, param.typeAnnotation
+      otherwise if param instanceof MS.Rest
+        bindPattern functionScope, param.expression, restArrayType(param.expression.typeAnnotation)
+      otherwise
+        walk param, functionScope
 
   if node.body?
     if node.body instanceof MS.Function
@@ -1158,38 +1309,61 @@ walkFunction = (node, scope, preAnnotation = null) ->
 
     # a declared return type (`(v :: String) :: String[] -> ...`) stays and the
     # body is checked against it below; only an undeclared one is inferred
-    unless preAnnotation
-      if node.typeAnnotation?
-        node.typeAnnotation.returnType ?= node.body.typeAnnotation
-
-    node.typeAnnotation ?=
-      implicit: true
-      nodeType: 'functionType'
-      returnType: null
-      arguments: []
+    node.typeAnnotation.returnType ?= node.body.typeAnnotation unless preAnnotation
 
     left = node.typeAnnotation.returnType ?= ImplicitAny
     right = node.body.typeAnnotation ?= ImplicitAny
     return unless checkTypeAnnotation scope, node, left, right
 
 
+# Function · walkSoakedFunctionApplication
+# Visit soaked function application and propagate its type information to the enclosing scope.
+# Example    walkSoakedFunctionApplication node, scope
 walkSoakedFunctionApplication = (node, scope) ->
   # `potion.describe?()` asks whether the member is there; a missing one is not a typo
+  previous = scope.checkingSoak
   scope.checkingSoak = yes
-  walk node.function, scope
-  scope.checkingSoak = no
+  attempt
+    walk node.function, scope
+  regardless
+    scope.checkingSoak = previous
   walk node.arguments, scope if node.arguments?
   node.typeAnnotation ?= ImplicitAny
 
+# Function · warnConditionalField
+# Preserve the 2.0 parse of an ungrouped, conditional last field. Warn only on implicit objects used
+# directly as call arguments.
+# Example    warnConditionalField field
+warnConditionalField = (arg) ->
+  unless arg instanceof MS.ObjectInitialiser and arg.raw and not /^[{(]/.test(arg.raw)
+    return
+  field = arg.members.at(-1)?.expression
+  if field instanceof MS.ObjectInitialiser
+    return warnConditionalField field
+  if field instanceof MS.Conditional and field.raw and not /^(if\b|unless\b|\()/.test(field.raw)
+    reporter.add_warning field, 'This condition changes the field value. The function still runs.', {
+      code: 'MS2011'
+      why: 'In an unbraced argument, a trailing if or unless belongs to the last field.'
+      fix: 'Put the call under an indented if or unless to skip it, or parenthesize the field value to keep the call.'
+    }
+
+# Function · walkFunctionApplication
+# Visit function application and propagate its type information to the enclosing scope.
+# Example    walkFunctionApplication node, scope
 walkFunctionApplication = (node, scope) ->
-  walk node.function, scope
+  # Only a direct call supplies a receiver. Reading a detached function does not bind it.
+  if node.function instanceof MS.MemberAccessOp
+    fluent = walkMemberAccess node.function, scope
+  otherwise
+    walk node.function, scope
+  warnConditionalField node.arguments.at(-1)
 
   for arg, n in node.arguments
     walk arg, scope
 
   # `Object.assign Weapon.prototype, Mixin` adds members the checker cannot see
   if node.function instanceof MS.MemberAccessOp and node.function.memberName is 'assign'
-    target = node.arguments?[0]
+    target = node.arguments[0]
     if target instanceof MS.MemberAccessOp and target.memberName is 'prototype' and target.expression instanceof MS.Identifier
       opened = scope.getTypeByIdentifier createIdentifier target.expression
       opened.closed = no if opened?
@@ -1198,7 +1372,7 @@ walkFunctionApplication = (node, scope) ->
   if type?.identifier?.typeArguments?.length
     typeScope = new Scope scope
     typeArguments = node.function.typeArguments
-    for arg, n in type.identifier?.typeArguments
+    for arg, n in type.identifier.typeArguments
       # `identity 5` with no <Int>: the parameter is Any for this call (gradual)
       givenArg = typeArguments?[n] ? {nodeType: 'identifier', identifier: {typeRef: 'Any'}}
       typeScope.addType
@@ -1211,7 +1385,7 @@ walkFunctionApplication = (node, scope) ->
     node.function.typeAnnotation = extendType typeScope, _.cloneDeep(node.function.typeAnnotation)
 
   if node.function.typeAnnotation?.nodeType is 'functionType'
-    node.typeAnnotation = node.function.typeAnnotation.returnType ? ImplicitAny
+    node.typeAnnotation = if fluent then node.function.expression.typeAnnotation otherwise node.function.typeAnnotation.returnType ? ImplicitAny
   else if node.function.typeAnnotation?.nodeType is 'primitiveIdentifier'
     node.typeAnnotation ?= ImplicitAny
 
@@ -1219,41 +1393,48 @@ walkFunctionApplication = (node, scope) ->
   for arg, n in node.arguments
     break if arg instanceof MS.Spread  # `f list...`: positions are unknown from here on
     left = node.function.typeAnnotation?.arguments?[n]
-    right = arg?.typeAnnotation
+    right = arg.typeAnnotation
 
     if left?.identifier?.splats
-      splatsType = _.clone left
+      splatsType = _.cloneDeep left
       delete splatsType.identifier.splats
 
     left ?= splatsType
 
-    if arg instanceof MS.Function
-      if node.function.typeAnnotation?.identifier?.typeRef isnt 'Any'
-        preAnn = node.function.typeAnnotation?.arguments?[n]
-        if preAnn
-          # walk arg again to build annotation by new arguments
-          for param, i in arg.parameters
-            a = preAnn.arguments[i]
-            param.typeAnnotation = preAnn.arguments[i]
-          delete arg.typeAnnotation
-          delete arg.body.typeAnnotation
-          walkFunction arg, scope, preAnn
-          right = preAnn
+    # Only a callable contract supplies parameter types. Passing a callback
+    # to an Any slot must not read a missing arguments list or an empty body.
+    if arg instanceof MS.Function and left?.nodeType is 'functionType'
+      forEvery param, i in arg.parameters
+        # Replace only the provisional type inferred before the call was resolved.
+        param.typeAnnotation = left.arguments[i] if not param.typeAnnotation? or param.typeAnnotation.implicit
+      thanos arg.typeAnnotation
+      thanos arg.body.typeAnnotation if arg.body?
+      walkFunction arg, scope, left
+      right = left
 
     if left and right
       checkTypeAnnotation scope, node, left, right
 
+# Function · walkDynamicImport
+# Visit dynamic import and propagate its type information to the enclosing scope.
+# Example    walkDynamicImport node, scope
 walkDynamicImport = (node, scope) ->
   walk node.expression, scope
   node.typeAnnotation = ImplicitAny
 
+# Function · walkYield
+# Visit yield and propagate its type information to the enclosing scope.
+# Example    walkYield node, scope
 walkYield = (node, scope) ->
   walk node.expression, scope if node.expression?
   node.typeAnnotation = ImplicitAny
 
+# Function · walkAwaitOp
+# Visit await op and propagate its type information to the enclosing scope.
+# Example    walkAwaitOp node, scope
 walkAwaitOp = (node, scope) ->
   walk node.expression, scope
-  t = node.expression?.typeAnnotation
+  t = node.expression.typeAnnotation
   # waitForIt on a Promise<T> gives T; anything else is Any
   node.typeAnnotation =
     if t?.identifier?.typeRef is 'Promise' and t.identifier.typeArguments?[0]
@@ -1261,11 +1442,17 @@ walkAwaitOp = (node, scope) ->
     else
       ImplicitAny
 
+# Function · walkWhile
+# Visit while and propagate its type information to the enclosing scope.
+# Example    walkWhile node, scope
 walkWhile = (node, scope) ->
   walk node.condition, scope
   walk node.body, scope
   node.typeAnnotation = ImplicitAny
 
+# Function · walkTry
+# Visit try and propagate its type information to the enclosing scope.
+# Example    walkTry node, scope
 walkTry = (node, scope) ->
   walk node.body, scope
   if node.catchAssignee instanceof MS.Identifier
@@ -1284,8 +1471,10 @@ BooleanType =
   isPrimitive: true
   identifier: typeRef: 'Boolean'
 
-# Any binary operator the specialised walkers don't cover: walk both sides so
-# nested functions and assignments are checked; comparisons are Booleans.
+# Function · walkBinOpGeneric
+# Any binary operator the specialised walkers don't cover: walk both sides so nested functions and
+# assignments are checked; comparisons are Booleans.
+# Example    walkBinOpGeneric node, scope
 walkBinOpGeneric = (node, scope) ->
   walk node.left, scope
   walk node.right, scope
@@ -1298,12 +1487,17 @@ walkBinOpGeneric = (node, scope) ->
     else
       ImplicitAny
 
+# Function · walkLogicalNotOp
+# Visit logical not op and propagate its type information to the enclosing scope.
+# Example    walkLogicalNotOp node, scope
 walkLogicalNotOp = (node, scope) ->
   walk node.expression, scope
   node.typeAnnotation = BooleanType
 
-# Fallback for every node kind without a dedicated walker: visit all children
-# so nothing underneath escapes the checker.
+# Function · walkGeneric
+# Fallback for every node kind without a dedicated walker: visit all children so nothing underneath
+# escapes the checker.
+# Example    walkGeneric node, scope
 walkGeneric = (node, scope) ->
   for childName in node.childNodes when node[childName]?
     if childName in node.listMembers
@@ -1312,91 +1506,84 @@ walkGeneric = (node, scope) ->
       walk node[childName], scope
   node.typeAnnotation ?= ImplicitAny
 
-# Traverse all nodes
-# Node -> void
-walk = (node, scope) ->
+# Function · walkModuleSyntax
+# Imports and exports carry the expression the checker needs in their CJS form.
+# Example    a share statement checks the value being exported.
+walkModuleSyntax = (node, scope) -> walk node.cjs, scope
+
+# Function · visitorFor
+# Match specific syntax before broader node families. Each visitor still
+# receives the live node and scope, so repeating a check never reuses a type.
+# Example    a soaked call selects walkSoakedFunctionApplication before the generic call rule.
+visitorFor = (node) ->
+  consider
+    when node.instanceof MS.Identifier then walkIdentifier
+    when node.instanceof MS.Primitives then walkPrimitives
+    when node.instanceof MS.Null then walkNull
+    when node.instanceof MS.This then walkThis
+    when node.instanceof MS.Program then walkProgram
+    when node.instanceof MS.Module then walkModule
+    when node.instanceof MS.Block then walkBlock
+    when node.instanceof MS.Return then walkReturn
+    when node.instanceof MS.NewOp then walkNewOp
+    when node.instanceof MS.PlusOp, MS.MultiplyOp, MS.DivideOp, MS.SubtractOp, MS.ExpOp, MS.RemOp then walkBinOp
+    when node.instanceof MS.AwaitOp then walkAwaitOp
+    when node.instanceof MS.Yield then walkYield
+    when node.instanceof MS.Grab, MS.Share then walkModuleSyntax
+    when node.instanceof MS.DynamicImport then walkDynamicImport
+    when node.instanceof MS.LogicalNotOp then walkLogicalNotOp
+    when node.instanceof MS.While then walkWhile
+    when node.instanceof MS.Try then walkTry
+    when node.instanceof MS.Switch then walkSwitch
+    when node.instanceof MS.Conditional then walkConditional
+    when node.instanceof MS.Undefined then walkUndefined
+    when node.instanceof MS.OfOp then walkOfOp
+    when node.instanceof MS.ForIn, MS.ForOf, MS.ForFrom then walkFor
+    when node.instanceof MS.ClassProtoAssignOp then walkClassProtoAssignOp
+    when node.instanceof MS.DynamicProtoMemberAccessOp then walkDynamicProtoMemberAccessOp
+    when node.instanceof MS.DynamicMemberAccessOp then walkDynamicMemberAccessOp
+    when node.instanceof MS.ProtoMemberAccessOp then walkProtoMemberAccessOp
+    when node.instanceof MS.MemberAccessOps then walkMemberAccess
+    when node.instanceof MS.ArrayInitialiser then walkArrayInializer
+    when node.instanceof MS.Range then walkRange
+    when node.instanceof MS.ObjectInitialiser then walkObjectInitializer
+    when node.instanceof MS.Class then walkClass
+    when node.instanceof MS.Function, MS.BoundFunction then walkFunction
+    when node.instanceof MS.SoakedFunctionApplication then walkSoakedFunctionApplication
+    when node.instanceof MS.FunctionApplications then walkFunctionApplication
+    when node.instanceof MS.CompoundAssignOp then walkCompoundAssignOp
+    when node.instanceof MS.AssignOp then walkAssignOp
+    when node.instanceof MS.BinOps then walkBinOpGeneric
+    otherwise walkGeneric
+
+# Cache only the visitor chosen for a native node prototype. Custom matchers
+# may depend on individual values, even on two nodes with the same prototype.
+visitors = make WeakMap
+
+# Function · walk
+# Reuse a native node's dispatch decision across visits. Preserve statement
+# order and pass the previous statement only to assignment checking. Other
+# visitors use their third parameter for operands or signature annotations.
+# Example    walk program, root
+walk = (node, scope, previous) ->
   return unless node?
-  # console.error 'walking node:', node?.className, node?.raw
-  switch
-    # undefined(mayby null body)
-    when not node? then return
-    # Nodes Array
-    when node.length?                    then  walk s, scope for s in node
-    # plain objects (type annotations, module identifiers) are not AST nodes
-    when typeof node.instanceof isnt 'function' and node.nodeType not in ['struct', 'vardef'] then return
-    # Struct
-    # Dirty hack on Number
-    when node.nodeType is 'struct'       then walkStruct node, scope
-    when node.nodeType is 'vardef'       then walkVardef node, scope
-    # Program
-    when node.instanceof MS.Program      then walkProgram node, scope
-    # Module
-    when node.instanceof MS.Module       then walkModule node, scope
-    # Block
-    when node.instanceof MS.Block        then walkBlock node, scope
-    # Retrun
-    when node.instanceof MS.Return       then  walkReturn node, scope
-    # New
-    when node.instanceof MS.NewOp        then  walkNewOp node, scope
-    # BinaryOperator
-    when node.instanceof(MS.PlusOp) or node.instanceof(MS.MultiplyOp) or node.instanceof(MS.DivideOp) or node.instanceof(MS.SubtractOp)
-      walkBinOp node, scope
-    # waitForIt
-    when node.instanceof MS.AwaitOp then walkAwaitOp node, scope
-    when node.instanceof MS.Yield then walkYield node, scope
-    when node.instanceof MS.Grab, MS.Share then walk node.cjs, scope
-    when node.instanceof MS.DynamicImport then walkDynamicImport node, scope
-    when node.instanceof MS.LogicalNotOp then walkLogicalNotOp node, scope
-    # While / until / loop
-    when node.instanceof MS.While then walkWhile node, scope
-    # Try
-    when node.instanceof MS.Try then walkTry node, scope
-
-    # === Controlle flow ===
-    # Switch
-    when node.instanceof MS.Switch then walkSwitch node, scope
-    # If
-    when node.instanceof MS.Conditional  then walkConditional node, scope
-
-    when node.instanceof MS.Undefined         then walkUndefined node, scope
-
-    when node.instanceof MS.OfOp              then walkOfOp node, scope
-    # For
-    when (node.instanceof MS.ForIn) or (node.instanceof MS.ForOf, MS.ForFrom) then walkFor node, scope
-    # Primitives
-    when node.instanceof MS.Primitives        then walkPrimitives node, scope
-    when node.instanceof MS.Null              then walkNull node, scope
-    # This
-    when node.instanceof MS.This              then walkThis node, scope
-    # Identifier
-    when node.instanceof MS.Identifier        then walkIdentifier node, scope
-    # ClassProto
-    when node.instanceof MS.ClassProtoAssignOp then walkClassProtoAssignOp node, scope
-    # MemberAccessOps TODO: imperfect
-    when node.instanceof MS.DynamicProtoMemberAccessOp
-      walkDynamicProtoMemberAccessOp node, scope
-    when node.instanceof MS.DynamicMemberAccessOp then walkDynamicMemberAccessOp node, scope
-    when node.instanceof MS.ProtoMemberAccessOp then walkProtoMemberAccessOp node, scope
-    when node.instanceof MS.MemberAccessOps   then walkMemberAccess node, scope
-    # Array
-    when node.instanceof MS.ArrayInitialiser  then walkArrayInializer node, scope
-    # Range
-    when node.instanceof MS.Range             then walkRange node, scope
-    # Object
-    when node.instanceof MS.ObjectInitialiser then walkObjectInitializer node, scope
-    # Class
-    when node.instanceof MS.Class             then walkClass node, scope
-    # Function
-    when (node.instanceof MS.Function) or node.instanceof MS.BoundFunction then walkFunction node, scope
-    # FunctionApplication
-    when node.instanceof MS.SoakedFunctionApplication then walkSoakedFunctionApplication node, scope
-    when node.instanceof MS.FunctionApplications then walkFunctionApplication node, scope
-    # left.typeAnnotation.identifier
-    when node.instanceof MS.CompoundAssignOp then walkCompoundAssignOp node, scope
-    when node.instanceof MS.AssignOp then walkAssignOp node, scope
-    # remaining binary operators (and, or, ?, string interpolation, comparisons ...)
-    when node.instanceof MS.BinOps then walkBinOpGeneric node, scope
-    # everything else: walk the children
-    when node.childNodes? then walkGeneric node, scope
+  if Array.isArray node
+    walk s, scope, node[index - 1] forEvery s, index in node
+    return
+  return walkStruct node, scope if node.nodeType is 'struct'
+  return walkVardef node, scope if node.nodeType is 'vardef'
+  return unless typeof node.instanceof is 'function'
+  if node.instanceof is MS.Nodes::instanceof
+    proto = Object.getPrototypeOf node
+    visit = visitors.get proto
+    unless visit
+      visit = visitorFor node
+      visitors.set proto, visit
+  otherwise
+    visit = visitorFor node
+  if visit is walkAssignOp
+    visit node, scope, previous
+  otherwise
+    visit node, scope
 
 module.exports = {checkNodes}

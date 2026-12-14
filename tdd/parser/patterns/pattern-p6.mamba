@@ -1,0 +1,5 @@
+[
+  first # c
+  rest...
+] = [1, 2, 3]
+present first, rest.length

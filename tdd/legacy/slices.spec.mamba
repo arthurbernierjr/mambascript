@@ -1,25 +1,47 @@
+# MambaScript · slices.spec.mamba
+# Exercise slices through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/slices.spec.mamba
+
 require './_harness'
 
+# Suite · Slices
+# Includes basic slicing, slicing with variables as endpoints.
+# Example    npm test -- --runInBand tdd/legacy/slices.spec.mamba
 suite 'Slices', ->
 
+  # Fixture · setup
+  # Prepare shared state between cases so results stay independent.
+  # Example    @shared = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
   setup ->
     @shared = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 
+  # Test · basic slicing
+  # Compare bounded slices with the exact values at the selected indices.
+  # Example    arrayEq [7, 8, 9]   , @shared[7..9]
   test "basic slicing", ->
     arrayEq [7, 8, 9]   , @shared[7..9]
     arrayEq [2, 3]      , @shared[2...4]
     arrayEq [2, 3, 4, 5], @shared[2...6]
 
+  # Test · slicing with variables as endpoints
+  # Setup    [a, b] = [1, 4]
+  # Example    arrayEq [1, 2, 3, 4], @shared[a..b]
   test "slicing with variables as endpoints", ->
     [a, b] = [1, 4]
     arrayEq [1, 2, 3, 4], @shared[a..b]
     arrayEq [1, 2, 3]   , @shared[a...b]
 
+  # Test · slicing with expressions as endpoints
+  # Setup    [a, b] = [1, 3]
+  # Example    arrayEq [2, 3, 4, 5, 6], @shared[(a+1)..2*b]
   test "slicing with expressions as endpoints", ->
     [a, b] = [1, 3]
     arrayEq [2, 3, 4, 5, 6], @shared[(a+1)..2*b]
     arrayEq [2, 3, 4, 5]   , @shared[a+1...(2*b)]
 
+  # Test · unbounded slicing
+  # Omit one slice endpoint and verify that the corresponding edge of the sequence is used.
+  # Example    arrayEq [7, 8, 9]   , @shared[7..]
   test "unbounded slicing", ->
     arrayEq [7, 8, 9]   , @shared[7..]
     arrayEq [8, 9]      , @shared[-2..]
@@ -37,11 +59,17 @@ suite 'Slices', ->
 
     arrayEq [1, 2, 3], [1, 2, 3][..]
 
+  # Test · #930, #835, #831, #746 #624: inclusive slices to -1 should slice to end
+  # Keep the last element when an inclusive slice ends at negative one.
+  # Example    arrayEq @shared, @shared[0..-1]
   test "#930, #835, #831, #746 #624: inclusive slices to -1 should slice to end", ->
     arrayEq @shared, @shared[0..-1]
     arrayEq @shared, @shared[..-1]
     arrayEq @shared.slice(1,@shared.length), @shared[1..-1]
 
+  # Test · string slicing
+  # Setup    str = "abcdefghijklmnopqrstuvwxyz"
+  # Example    ok str[1...1] is ""
   test "string slicing", ->
     str = "abcdefghijklmnopqrstuvwxyz"
     ok str[1...1] is ""
@@ -50,12 +78,20 @@ suite 'Slices', ->
     ok str[0..4] is "abcde"
     ok str[-5..] is "vwxyz"
 
-  test.skip "#1722: operator precedence in unbounded slice compilation", -> # Currently syntax error.
-  #  list = [0..9]
-  #  n = 2 # some truthy number in `list`
-  #  arrayEq [0..n], list[..n]
-  #  arrayEq [0..n], list[..n or 0]
-  #  arrayEq [0..n], list[..if n then n else 0]
+  # Test · #1722: operator precedence in unbounded slice compilation
+  # Both ends of a slice may contain a conditional. Check inclusive and exclusive results.
+  # Example    arrayEq [0..n], list[..n or 0]
+  test "#1722: operator precedence in unbounded slice compilation", ->
+    list = [0..9]
+    n = 2
+    arrayEq [0..n], list[..n]
+    arrayEq [0..n], list[..n or 0]
+    arrayEq [0..n], list[..(if n then n otherwise 0)]
+    arrayEq [2, 3], list[(if n then n otherwise 0)...(if n then 4 otherwise 6)]
+    arrayEq [0], list[..(unless n then 3 otherwise 0)]
 
+  # Test · #2349: inclusive slicing to numeric strings
+  # Coerce a numeric string before adjusting the upper bound of an inclusive slice.
+  # Example    arrayEq [0, 1], [0..10][.."1"]
   test "#2349: inclusive slicing to numeric strings", ->
     arrayEq [0, 1], [0..10][.."1"]

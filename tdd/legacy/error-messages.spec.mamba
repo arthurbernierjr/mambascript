@@ -1,3 +1,7 @@
+# MambaScript · error-messages.spec.mamba
+# Exercise error messages through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/error-messages.spec.mamba
+
 require './_harness'
 
 # `mamba` patches Error.prepareStackTrace (src/run.mamba) to map stack frames back to .mamba
@@ -6,8 +10,14 @@ require './_harness'
 child_process = require 'child_process'
 os = require 'os'
 
+# Suite · Error Messages
+# Includes patched stack trace prelude consistency with V8.
+# Example    npm test -- --runInBand tdd/legacy/error-messages.spec.mamba
 suite 'Error Messages', ->
 
+  # Test · patched stack trace prelude consistency with V8
+  # Setup    file = path.join os.tmpdir(), "mamba-stack-#{process.pid}.mamba"
+  # Example    arrayEq ['Error\n', 'Error: message\n'], JSON.parse out
   test 'patched stack trace prelude consistency with V8', ->
     file = path.join os.tmpdir(), "mamba-stack-#{process.pid}.mamba"
     fs.writeFileSync file, '''

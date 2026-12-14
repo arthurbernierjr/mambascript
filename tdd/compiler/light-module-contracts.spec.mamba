@@ -1,0 +1,141 @@
+# MambaScript · light-module-contracts.spec.mamba
+# Verify the compiler facade used by tooling without installing the Node hook.
+# Exercise errors at parser, callback and code generation boundaries.
+core = require '../../lib/light-module'
+
+# Suite · Compiler diagnostics
+# A user error needs a precise span. A host failure must keep its identity.
+# Example    A throwing warning sink should reach its caller unchanged.
+describe 'light compiler API', ->
+  # Test · Configuration
+  # Explicit parser options override inherited ones. Invalid type policies
+  # must fail before lexing begins.
+  # Example    An invalid environment choice cannot override parser fast.
+  it 'validates runtime policies and gives an explicit parser precedence', ->
+    old = process.env.MAMBA_PARSER
+    attempt
+      process.env.MAMBA_PARSER = 'unregistered'
+      expect(-> core.parse 'x = 1').toThrow /parser must be one of/
+      expect(core.parse('x = 1',{parser:'fast'}).className).toBe 'Program'
+      expect(-> core.parse 'x = 1',{typeCheck:'sometimes'}).toThrow /typeCheck must be one of/
+    regardless
+      if old? then process.env.MAMBA_PARSER = old otherwise thanos process.env.MAMBA_PARSER
+    return
+
+  # Test · Warning sinks
+  # Host exceptions must not be classified as syntax failures.
+  # Example    A broken IDE warning callback can throw its own RangeError.
+  it 'propagates host exceptions from warning callbacks', ->
+    forEvery issue in [make RangeError('range'),make Error('renderer')]
+      # Function · warn
+      # Model a host that cannot display a warning.
+      # Example    The original renderer error must reach the caller.
+      warn = -> panic issue
+      expect(-> core.parse 'x :: Int = "a"',{parser:'fast',typeCheck:'warn',warn}).toThrow issue
+    return
+
+  # Test · Parser adapters
+  # Preserve source coordinates supplied by a fallback adapter. A fast
+  # extension can omit its error code and receive the public default.
+  # Example    A failure reported at 2,3 should point into the second line.
+  it 'retains adapter positions and assigns missing syntax codes', ->
+    peg = jest.spyOn core.Preprocessor,'process'
+    fast = jest.spyOn core.FastParser,'parse'
+    attempt
+      peg.mockImplementationOnce -> panic Object.assign (make Error 'invalid block'),{line:2,column:3}
+      fast.mockImplementationOnce -> panic make core.FastParser.SyntaxError 'invalid token',1,1,0,'x'
+      expect(-> core.parse 'a\n  b',{parser:'peg'}).toThrow expect.objectContaining {line:2,column:3}
+      expect(-> core.parse 'x',{parser:'fast'}).toThrow expect.objectContaining {diagnostic:expect.objectContaining({code:'MS1125'})}
+    regardless
+      fast.mockRestore()
+      peg.mockRestore()
+    return
+
+  # Test · Compiler extension errors
+  # Unpositioned exceptions pass through. A positioned compile-stage error
+  # on an externally supplied tree gets a default file and code.
+  # Example    An editor tree may lack both source text and a filename.
+  it 'distinguishes an extension exception from a positioned compile failure', ->
+    compile = jest.spyOn core.Compiler,'compile'
+    attempt
+      compile.mockImplementationOnce -> panic nothing
+      observed = 'did not throw'
+      attempt
+        core.compile {}
+      onFail e
+        observed = e
+      expect(observed).toBeNull()
+      compile.mockImplementationOnce -> panic Object.assign (make Error 'invalid node'),{line:1,column:1,compileStage:yes}
+      expect(-> core.compile {}).toThrow expect.objectContaining {diagnostic:expect.objectContaining({code:'MS1300',file:'<input>'})}
+    regardless
+      compile.mockRestore()
+    return
+
+  # Test · Source maps
+  # Record the output basename for either path convention. A supplied map
+  # name wins, and a custom formatting policy should reach the printer.
+  # Example    build/app.js and app.js both name app.js as the generated file.
+  it 'names maps consistently and respects caller formatting', ->
+    tree = core.compile core.parse('value = 1',{raw:yes}),{bare:yes}
+    forEvery output in ['app.js','build/app.js','build\\app.js']
+      result = core.jsWithSourceMap tree,'app.mamba',{output,sourceMap:yes,format:{compact:yes}}
+      expect(JSON.parse(result.map.toString()).file).toBe 'app.js'
+      expect(result.code).toContain 'value=1'
+    expect(core.smoothCompile('share {x:1}')).toContain 'export'
+    return
+
+  # Test · plain output bypasses mapping without changing the printed program
+  # Check readable and compact output and the ESM adapter with a real printer spy.
+  # Example    core.js tree should match the code in core.jsWithSourceMap tree.
+  it 'builds mappings only when requested', ->
+    printer = require '../../vendor/escodegen/escodegen'
+    spy = jest.spyOn printer, 'generate'
+    attempt
+      tree = core.compile core.parse("square = (n) -> n * n\npresent square 3", {raw: yes}), {bare: yes}
+      expect(JSON.parse(core.jsWithSourceMap(tree).map.toString()).sources).toContain 'unknown'
+      forEvery compact in [yes, no]
+        mapped = core.jsWithSourceMap tree, 'square.mamba', {compact}
+        expect(JSON.parse(mapped.map.toString()).mappings.length).toBeGreaterThan 0
+        expect(core.js(tree, {compact})).toBe mapped.code
+        expect(spy.mock.calls.at(-1)[1].sourceMap).toBeFalsy()
+      core.jsEsm tree
+      expect(spy.mock.calls.at(-1)[1].sourceMap).toBeFalsy()
+    regardless
+      spy.mockRestore()
+    return
+
+# Test · Cold compiler loading
+# Keep the fast parser independent of the fallback grammar and type walker.
+# Loading the public API must preserve both aliases without invoking a getter.
+# Example    An unchecked edit followed by a strict check loads the walker once.
+it 'loads optional stages on demand and preserves parser identity', ->
+  loaded = []
+  # Function · track
+  # Record demand for a module while preserving its real behavior.
+  # Example    track '../../lib/parser' records the first PEG request.
+  track = (name) ->
+    loaded.push name
+    jest.requireActual name
+  jest.doMock '../../lib/parser', -> track '../../lib/parser'
+  jest.doMock '../../lib/type-walker', -> track '../../lib/type-walker'
+  attempt
+    # Callback · isolated package
+    # Start with fresh module state and select each optional stage explicitly.
+    # Example    fast parsing stays independent of MAMBA_PARSER.
+    jest.isolateModules ->
+      api = require '../../lib/module'
+      source = 'total = 2 + 3'
+      code = api.cs2js source, {typeCheck: 'off', parser: 'fast', bare: yes}
+      expect(code).toContain 'total'
+      expect(loaded).toEqual []
+      api.parse source, {typeCheck: 'error', parser: 'fast'}
+      expect(loaded).toEqual ['../../lib/type-walker']
+      expect(api.Parser).toBe api.parsers.peg
+      expect(api.Parser).toBe require('../../lib/light-module').Parser
+      expect(api.cs2js(source, {typeCheck: 'off', parser: 'peg', bare: yes})).toBe code
+      expect(loaded).toEqual ['../../lib/type-walker', '../../lib/parser']
+      return
+  regardless
+    jest.dontMock '../../lib/parser'
+    jest.dontMock '../../lib/type-walker'
+  return

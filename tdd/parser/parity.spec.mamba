@@ -1,3 +1,7 @@
+# MambaScript · parity.spec.mamba
+# Exercise parity through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/parser/parity.spec.mamba
+
 # The hand-written parser must agree with the PEG parser on every file in the
 # repository: node positions, raw text where the compiler reads it, generated
 # JavaScript, source maps and type warnings. scripts/parity.js does the work;
@@ -7,9 +11,16 @@ parity = require '../../scripts/parity'
 
 ROOT = path.resolve __dirname, '..', '..'
 
+# Suite · parser parity (fast vs peg)
+# Includes produces identical results on examples/, src/ and the smoke files, rejects every error
+# fixture at the recorded line and column.
+# Example    npm test -- --runInBand tdd/parser/parity.spec.mamba
 describe 'parser parity (fast vs peg)', ->
   jest.setTimeout 120000
 
+  # Test · produces identical results on examples/, src/ and the smoke files
+  # Setup    details = (("#{r.file}: #{r.kind} #{r.detail}" for r in out.mismatches)[0...10]).join '\n'
+  # Example    expect(details).toBe ''
   it 'produces identical results on examples/, src/ and the smoke files', ->
     out = parity.run {dirs: [path.join(ROOT, 'examples'), path.join(ROOT, 'src'), path.join(ROOT, 'scripts', 'smoke')], fuzz: 0}
     details = (("#{r.file}: #{r.kind} #{r.detail}" for r in out.mismatches)[0...10]).join '\n'
@@ -17,8 +28,27 @@ describe 'parser parity (fast vs peg)', ->
     expect(out.total).toBeGreaterThan 40
     return
 
+  # Test · rejects every error fixture at the recorded line and column
+  # Setup    out = parity.run {dirs: [path.join(ROOT, 'tdd', 'parser', 'errors')], errors: yes, fuzz: 0}
+  # Example    expect(details).toBe ''
   it 'rejects every error fixture at the recorded line and column', ->
     out = parity.run {dirs: [path.join(ROOT, 'tdd', 'parser', 'errors')], errors: yes, fuzz: 0}
     details = (("#{r.file}: #{r.kind} #{r.detail}" for r in out.mismatches)[0...10]).join '\n'
     expect(details).toBe ''
     return
+
+  # Test · Additional application sources
+  # Run a full comparison inside the coverage process for each requested source
+  # directory. Missing inputs, shared rejections and skipped comparisons fail here
+  # because these applications must compile successfully with either parser.
+  # Example    MAMBA_APP_SOURCES=examples npm run coverage:runtime
+  if process.env.MAMBA_APP_SOURCES
+    it 'emits matching code, source maps and warnings for each requested application tree', ->
+      forEvery item in process.env.MAMBA_APP_SOURCES.split(path.delimiter)
+        expect(item.trim().length).toBeGreaterThan 0
+        report = parity.run {dirs:[path.resolve(item)],fuzz:0}
+        expect(report.total).toBeGreaterThan 0
+        expect(report.skipped).toBe 0
+        failures = (row forEvery row in report.results when row.status isnt 'ok' or row.detail?)
+        expect(failures).toEqual []
+      return

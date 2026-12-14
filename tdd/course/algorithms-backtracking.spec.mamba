@@ -1,3 +1,7 @@
+# MambaScript · algorithms-backtracking.spec.mamba
+# Exercise algorithms backtracking through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/algorithms-backtracking.spec.mamba
+
 # Course corpus: algorithms/backtracking.js from the Super Coder prep library, in MambaScript 2.0.
 # WHAT   : DFS over a decision tree; build a partial solution, recurse, undo. Enumerate or search.
 # TELL   : "all possible", "generate all", "combinations / permutations / subsets", "place N ...",
@@ -18,11 +22,25 @@
 #   Permutations: pass a used[] array so every element is considered at every position.
 #   Duplicates: SORT FIRST, then `keepGoing if i > start and a[i] is a[i-1]` (or `not used[i-1]` for permutations).
 
+# Suite · course: algorithms/backtracking
+# Includes 11. Word search (grid DFS with visited): mark cell '#.
+# Example    npm test -- --runInBand tdd/course/algorithms-backtracking.spec.mamba
 describe 'course: algorithms/backtracking', ->
+  # Test · 1. Subsets (power set): at each index, include or not; or start-index loop; O(2^n * n)
+  # Setup    out = []
+  # Example    expect(subsets [1, 2, 3]).toEqual [[], [1], [1, 2], [1, 2, 3], [1, 3], [2], [2, 3], [3]]
   it '1. Subsets (power set): at each index, include or not; or start-index loop; O(2^n * n)', ->
+    # Function · subsets
+    # Include or omit each item to enumerate every subset, including the empty choice.
+    # First step    out = []
+    # Example    subsets [1, 2, 3]
     subsets = (nums) ->
       out = []
       path = []
+      # Function · bt
+      # Explore one decision in subsets and return to the previous choice after completing the branch.
+      # First step    out.push path[..]
+      # Example    bt i + 1
       bt = (start) ->
         out.push path[..]
         forEvery i in [start...nums.length]
@@ -35,11 +53,26 @@ describe 'course: algorithms/backtracking', ->
     expect(subsets [1, 2, 3]).toEqual [[], [1], [1, 2], [1, 2, 3], [1, 3], [2], [2, 3], [3]]
     expect(subsets []).toEqual [[]]
 
+  # Test · 2. Subsets II (with duplicates): sort; skip a[i] is a[i-1] when i > start; O(2^n * n)
+  # Setup    nums = [nums...].sort (a, b) -> a - b
+  # Example    expect(subsetsWithDup [1, 2, 2]).toEqual [[], [1], [1, 2], [1, 2, 2], [2], [2, 2]]
   it '2. Subsets II (with duplicates): sort; skip a[i] is a[i-1] when i > start; O(2^n * n)', ->
+    # Function · subsetsWithDup
+    # Skip equivalent choices at the same recursion depth so equal items do not duplicate subsets.
+    # First step    nums = [nums...].sort (a, b) -> a - b
+    # Example    subsetsWithDup [1, 2, 2]
     subsetsWithDup = (nums) ->
+      # Callback · [nums...].sort
+      # Evaluate the arithmetic expression a - b with the operands supplied by subsetsWithDup.
+      # Example    a - b
       nums = [nums...].sort (a, b) -> a - b
       out = []
       path = []
+      # Function · bt
+      # Explore one decision in subsetsWithDup and return to the previous choice after completing the
+      # branch.
+      # First step    out.push path[..]
+      # Example    bt i + 1
       bt = (start) ->
         out.push path[..]
         forEvery i in [start...nums.length]
@@ -53,11 +86,22 @@ describe 'course: algorithms/backtracking', ->
     expect(subsetsWithDup [1, 2, 2]).toEqual [[], [1], [1, 2], [1, 2, 2], [2], [2, 2]]
     expect(subsetsWithDup [0]).toEqual [[], [0]]
 
+  # Test · 3. Permutations: used[] flags; goal when path.length is n; O(n! * n)
+  # Setup    out = []
+  # Example    expect(permute []).toEqual [[]]
   it '3. Permutations: used[] flags; goal when path.length is n; O(n! * n)', ->
+    # Function · permute
+    # Build each ordering by selecting one unused element for the next position.
+    # First step    out = []
+    # Example    permute [1, 2, 3]
     permute = (nums) ->
       out = []
       path = []
       used = (new Array nums.length).fill no
+      # Function · bt
+      # Explore one decision in permute and return to the previous choice after completing the branch.
+      # Condition    if path.length is nums.length
+      # Example    bt i + 1
       bt = ->
         if path.length is nums.length
           out.push path[..]
@@ -75,12 +119,27 @@ describe 'course: algorithms/backtracking', ->
     expect(permute [1, 2, 3]).toEqual [[1, 2, 3], [1, 3, 2], [2, 1, 3], [2, 3, 1], [3, 1, 2], [3, 2, 1]]
     expect(permute []).toEqual [[]]
 
+  # Test · 4. Permutations II (with duplicates): sort; skip if a[i] is a[i-1] and not used[i-1]; O(n! * n)
+  # Setup    nums = [nums...].sort (a, b) -> a - b
+  # Example    expect(permuteUnique [1, 1, 2]).toEqual [[1, 1, 2], [1, 2, 1], [2, 1, 1]]
   it '4. Permutations II (with duplicates): sort; skip if a[i] is a[i-1] and not used[i-1]; O(n! * n)', ->
+    # Function · permuteUnique
+    # Avoid revisiting equivalent placements of repeated elements when generating permutations.
+    # First step    nums = [nums...].sort (a, b) -> a - b
+    # Example    permuteUnique [1, 1, 2]
     permuteUnique = (nums) ->
+      # Callback · [nums...].sort
+      # Evaluate the arithmetic expression a - b with the operands supplied by permuteUnique.
+      # Example    a - b
       nums = [nums...].sort (a, b) -> a - b
       out = []
       path = []
       used = (new Array nums.length).fill no
+      # Function · bt
+      # Explore one decision in permuteUnique and return to the previous choice after completing the
+      # branch.
+      # Condition    if path.length is nums.length
+      # Example    bt i + 1
       bt = ->
         if path.length is nums.length
           out.push path[..]
@@ -99,10 +158,21 @@ describe 'course: algorithms/backtracking', ->
     expect(permuteUnique [1, 1, 2]).toEqual [[1, 1, 2], [1, 2, 1], [2, 1, 1]]
     expect(permuteUnique [2, 2]).toEqual [[2, 2]]
 
+  # Test · 5. Combinations C(n, k): start index; prune when remaining < needed; O(C(n,k) * k)
+  # Setup    out = []
+  # Example    expect(combine 4, 2).toEqual [[1, 2], [1, 3], [1, 4], [2, 3], [2, 4], [3, 4]]
   it '5. Combinations C(n, k): start index; prune when remaining < needed; O(C(n,k) * k)', ->
+    # Function · combine
+    # Pick the remaining items in increasing order so each combination appears once.
+    # Condition    if path.length is k
+    # Example    combine 4, 2
     combine = (n, k) ->
       out = []
       path = []
+      # Function · bt
+      # Explore one decision in combine and return to the previous choice after completing the branch.
+      # Condition    if path.length is k
+      # Example    bt i + 1
       bt = (start) ->
         if path.length is k
           out.push path[..]
@@ -117,11 +187,26 @@ describe 'course: algorithms/backtracking', ->
     expect(combine 4, 2).toEqual [[1, 2], [1, 3], [1, 4], [2, 3], [2, 4], [3, 4]]
     expect(combine 1, 1).toEqual [[1]]
 
+  # Test · 6. Combination sum I (reuse allowed): recurse with same i; prune when remaining < 0 (sorted => bail); O(k^(T/min))
+  # Setup    cands = [cands...].sort (a, b) -> a - b
+  # Example    expect(combinationSum [2, 3, 6, 7], 7).toEqual [[2, 2, 3], [7]]
   it '6. Combination sum I (reuse allowed): recurse with same i; prune when remaining < 0 (sorted => bail); O(k^(T/min))', ->
+    # Function · combinationSum
+    # Search for a target sum while allowing a candidate to be selected again.
+    # First step    cands = [cands...].sort (a, b) -> a - b
+    # Example    combinationSum [2, 3, 6, 7], 7
     combinationSum = (cands, target) ->
+      # Callback · [cands...].sort
+      # Evaluate the arithmetic expression a - b with the operands supplied by combinationSum.
+      # Example    a - b
       cands = [cands...].sort (a, b) -> a - b
       out = []
       path = []
+      # Function · bt
+      # Explore one decision in combinationSum and return to the previous choice after completing the
+      # branch.
+      # Condition    if remain is 0
+      # Example    bt i + 1
       bt = (start, remain) ->
         if remain is 0
           out.push path[..]
@@ -137,11 +222,26 @@ describe 'course: algorithms/backtracking', ->
     expect(combinationSum [2, 3, 6, 7], 7).toEqual [[2, 2, 3], [7]]
     expect(combinationSum [2], 1).toEqual []
 
+  # Test · 7. Combination sum II (each once, duplicates in input): i+1 and skip equal siblings; O(2^n)
+  # Setup    cands = [cands...].sort (a, b) -> a - b
+  # Example    expect(combinationSum2 [2, 5, 2, 1, 2], 5).toEqual [[1, 2, 2], [5]]
   it '7. Combination sum II (each once, duplicates in input): i+1 and skip equal siblings; O(2^n)', ->
+    # Function · combinationSum2
+    # Advance past each chosen item so it contributes at most once to a target sum.
+    # First step    cands = [cands...].sort (a, b) -> a - b
+    # Example    combinationSum2 [10, 1, 2, 7, 6, 1, 5], 8
     combinationSum2 = (cands, target) ->
+      # Callback · [cands...].sort
+      # Evaluate the arithmetic expression a - b with the operands supplied by combinationSum2.
+      # Example    a - b
       cands = [cands...].sort (a, b) -> a - b
       out = []
       path = []
+      # Function · bt
+      # Explore one decision in combinationSum2 and return to the previous choice after completing the
+      # branch.
+      # Condition    if remain is 0
+      # Example    bt i + 1
       bt = (start, remain) ->
         if remain is 0
           out.push path[..]
@@ -158,9 +258,21 @@ describe 'course: algorithms/backtracking', ->
     expect(combinationSum2 [10, 1, 2, 7, 6, 1, 5], 8).toEqual [[1, 1, 6], [1, 2, 5], [1, 7], [2, 6]]
     expect(combinationSum2 [2, 5, 2, 1, 2], 5).toEqual [[1, 2, 2], [5]]
 
+  # Test · 8. Generate parentheses: add '(' if open < n; add ')' if close < open; O(4^n / sqrt(n)) Catalan
+  # Setup    out = []
+  # Example    expect(generateParenthesis 3).toEqual ['((()))', '(()())', '(())()', '()(())', '()()()']
   it "8. Generate parentheses: add '(' if open < n; add ')' if close < open; O(4^n / sqrt(n)) Catalan", ->
+    # Function · generateParenthesis
+    # Generate parenthesis.
+    # In the body    out
+    # Example    generateParenthesis 3
     generateParenthesis = (n) ->
       out = []
+      # Function · bt
+      # Explore one decision in generateParenthesis and return to the previous choice after completing
+      # the branch.
+      # Condition    if s.length is 2 * n
+      # Example    bt i + 1
       bt = (s, open, close) ->
         if s.length is 2 * n
           out.push s
@@ -173,11 +285,23 @@ describe 'course: algorithms/backtracking', ->
     expect(generateParenthesis 3).toEqual ['((()))', '(()())', '(())()', '()(())', '()()()']
     expect(generateParenthesis 1).toEqual ['()']
 
+  # Test · 9. Letter combinations of a phone number: digit -> letters; one letter per level; O(4^n * n)
+  # Setup    map = {2: 'abc', 3: 'def', 4: 'ghi', 5: 'jkl', 6: 'mno', 7: 'pqrs', 8: 'tuv', 9: 'wxyz'}
+  # Example    expect(letterCombinations '23').toEqual ['ad', 'ae', 'af', 'bd', 'be', 'bf', 'cd', 'ce', 'cf']
   it '9. Letter combinations of a phone number: digit -> letters; one letter per level; O(4^n * n)', ->
+    # Function · letterCombinations
+    # Expand one keypad digit at a time, emitting a string once all positions have a letter.
+    # First step    return [] unless digits
+    # Example    letterCombinations '23'
     letterCombinations = (digits) ->
       return [] unless digits
       map = {2: 'abc', 3: 'def', 4: 'ghi', 5: 'jkl', 6: 'mno', 7: 'pqrs', 8: 'tuv', 9: 'wxyz'}
       out = []
+      # Function · bt
+      # Explore one decision in letterCombinations and return to the previous choice after completing
+      # the branch.
+      # Condition    if i is digits.length
+      # Example    bt i + 1
       bt = (i, s) ->
         if i is digits.length
           out.push s
@@ -189,15 +313,30 @@ describe 'course: algorithms/backtracking', ->
     expect(letterCombinations '23').toEqual ['ad', 'ae', 'af', 'bd', 'be', 'bf', 'cd', 'ce', 'cf']
     expect(letterCombinations '').toEqual []
 
+  # Test · 10. N-Queens: one queen per row; sets for cols, diag (r-c), anti-diag (r+c); O(n!)
+  # Setup    boards = []
+  # Example    expect(solveNQueens(4).length).toBe 2
   it '10. N-Queens: one queen per row; sets for cols, diag (r-c), anti-diag (r+c); O(n!)', ->
+    # Function · solveNQueens
+    # Try one queen per row and backtrack when a column or diagonal is occupied.
+    # First step    boards = []
+    # Example    solveNQueens(4)
     solveNQueens = (n) ->
       boards = []
       cols = new Set
       d1 = new Set
       d2 = new Set
       pos = []
+      # Function · bt
+      # Explore one decision in solveNQueens and return to the previous choice after completing the
+      # branch.
+      # Condition    if r is n
+      # Example    bt i + 1
       bt = (r) ->
         if r is n
+          # Callback · pos.map
+          # In bt, the callback evaluates '.'.repeat(c) + 'Q' + '.'.repeat(n - c - 1).
+          # Example    '.'.repeat(c) + 'Q' + '.'.repeat(n - c - 1)
           boards.push pos.map (c) -> '.'.repeat(c) + 'Q' + '.'.repeat(n - c - 1)
           return
         forEvery c in [0...n]
@@ -219,10 +358,21 @@ describe 'course: algorithms/backtracking', ->
     expect(solveNQueens(8).length).toBe 92
     expect(solveNQueens(3).length).toBe 0
 
+  # Test · 11. Word search (grid DFS with visited): mark cell '#', explore 4 dirs, restore; O(mn * 3^L)
+  # Setup    m = board.length
+  # Example    expect(exist board, 'ABCCED').toBe yes
   it "11. Word search (grid DFS with visited): mark cell '#', explore 4 dirs, restore; O(mn * 3^L)", ->
+    # Function · exist
+    # Look for a path spelling the word without visiting a board cell twice in one path.
+    # In the body    found
+    # Example    exist board, 'ABCCED'
     exist = (board, word) ->
       m = board.length
       n = board[0].length
+      # Function · dfs
+      # Match the next letter along a grid path without reusing a cell.
+      # In the body    found
+      # Example    dfs(r + 1, c, i + 1)
       dfs = (r, c, i) ->
         return yes if i is word.length
         return no if r < 0 or c < 0 or r >= m or c >= n or board[r][c] isnt word[i]
@@ -243,14 +393,30 @@ describe 'course: algorithms/backtracking', ->
     expect(exist board, 'ABCB').toBe no # cannot reuse a cell
     expect(exist [['a']], 'a').toBe yes
 
+  # Test · 12. Palindrome partitioning: cut at every j where s[start..j] is a palindrome; O(n * 2^n)
+  # Setup    out = []
+  # Example    expect(partition 'aab').toEqual [['a', 'a', 'b'], ['aa', 'b']]
   it '12. Palindrome partitioning: cut at every j where s[start..j] is a palindrome; O(n * 2^n)', ->
+    # Function · partition
+    # Enumerate cuts that leave only palindromic segments in the current partition.
+    # First step    out = []
+    # Example    partition 'aab'
     partition = (s) ->
       out = []
       path = []
+      # Function · isPal
+      # Compare characters from both ends to reject nonpalindromic partitions early.
+      # In the body    yes
+      # Example    isPal start, j
       isPal = (i, j) ->
         while i < j
           return no if s[i++] isnt s[j--]
         yes
+      # Function · bt
+      # Explore one decision in partition and return to the previous choice after completing the
+      # branch.
+      # Condition    if start is s.length
+      # Example    bt i + 1
       bt = (start) ->
         if start is s.length
           out.push path[..]
@@ -266,13 +432,30 @@ describe 'course: algorithms/backtracking', ->
     expect(partition 'aab').toEqual [['a', 'a', 'b'], ['aa', 'b']]
     expect(partition 'a').toEqual [['a']]
 
+  # Test · 13. Sudoku solver sketch: find empty cell; try 1-9 that pass row/col/box check; recurse; undo on failure; O(9^(empty))
+  # Setup    forEvery i in [0...9]
+  # Example    expect(solved[0].join '').toBe '534678912'
   it '13. Sudoku solver sketch: find empty cell; try 1-9 that pass row/col/box check; recurse; undo on failure; O(9^(empty))', ->
+    # Function · solveSudoku
+    # Fill an open square with a legal digit and undo choices that prevent the remaining squares from
+    # being solved.
+    # First step    forEvery i in [0...9]
+    # Example    solveSudoku sudoku
     solveSudoku = (b) ->
+      # Function · ok
+      # Check a candidate digit against the Sudoku row, column and box before recursing.
+      # In the body    yes
+      # Example    ok r, c, String d
       ok = (r, c, d) ->
         forEvery i in [0...9]
           return no if b[r][i] is d or b[i][c] is d
           return no if b[3 * ((r / 3) | 0) + ((i / 3) | 0)][3 * ((c / 3) | 0) + (i % 3)] is d
         yes
+      # Function · bt
+      # Explore one decision in solveSudoku and return to the previous choice after completing the
+      # branch.
+      # In the body    yes # no empty cell left
+      # Example    bt i + 1
       bt = ->
         forEvery r in [0...9]
           forEvery c in [0...9]
@@ -286,9 +469,17 @@ describe 'course: algorithms/backtracking', ->
         yes # no empty cell left
       bt()
       b
+    # Callback · sudoku
+    # In 13. Sudoku solver sketch: find empty cell; try 1-9 that pass row/col/box check; recurse; undo
+    # on failure; O(9^(empty)), the callback evaluates r.split ''.
+    # Example    r.split ''
     sudoku = ['53..7....', '6..195...', '.98....6.', '8...6...3', '4..8.3..1', '7...2...6', '.6....28.', '...419..5', '....8..79'].map (r) -> r.split ''
     solved = solveSudoku sudoku
     expect(solved[0].join '').toBe '534678912'
     expect(solved[8].join '').toBe '345286179'
+    # Callback · solved.every
+    # In 13. Sudoku solver sketch: find empty cell; try 1-9 that pass row/col/box check; recurse; undo
+    # on failure; O(9^(empty)), the callback evaluates (new Set row).size is 9.
+    # Example    (new Set row).size is 9
     expect(solved.every (row) -> (new Set row).size is 9).toBeTruthy()
   return

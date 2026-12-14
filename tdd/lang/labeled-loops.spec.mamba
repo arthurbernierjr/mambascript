@@ -1,3 +1,7 @@
+# MambaScript · labeled-loops.spec.mamba
+# Exercise labeled loops through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/labeled-loops.spec.mamba
+
 # Labeled loops: `name: forEvery …` names a loop so `bail name` and `keepGoing name` can leave or
 # advance it from inside a nested loop.
 vm = require 'vm'
@@ -5,17 +9,35 @@ path = require 'path'
 libDir = process.env.MAMBA_LIB ? path.join(__dirname, '..', '..', 'lib')
 MambaScript = require path.resolve(libDir, 'module')
 
+# Function · js
+# Run MambaScript.parse on the js input so labeled loops can check how the compiler handles it.
+# First step    ast = MambaScript.parse src, {parser, typeCheck: 'off', raw: yes, optimise: yes}
+# Example    MambaScript.js MambaScript.compile ast, bare: yes
 js = (src, parser) ->
   ast = MambaScript.parse src, {parser, typeCheck: 'off', raw: yes, optimise: yes}
   MambaScript.js MambaScript.compile ast, bare: yes
 
+# Function · run
+# Collect the values in ctx in encounter order so labeled loops can inspect the full sequence.
+# First step    ctx = {out: [], JSON}
+# Example    run src, parser
 run = (src, parser) ->
   ctx = {out: [], JSON}
+  # Function · log
+  # Append the next entry to ctx.out in encounter order so run can inspect what happened during the
+  # callback.
+  # Example    log x
   ctx.console = {log: (x) -> ctx.out.push x}
   vm.runInNewContext js(src, parser), ctx
   ctx
 
+# Suite · labeled loops (%s)
+# Includes bail label leaves the outer loop, keepGoing label advances the outer loop.
+# Example    npm test -- --runInBand tdd/lang/labeled-loops.spec.mamba
 describe.each([['fast'], ['peg']]) 'labeled loops (%s)', (parser) ->
+  # Test · bail label leaves the outer loop
+  # Setup    found = nothing
+  # Example    expect(out[0]).toEqual [1, 0]
   it 'bail label leaves the outer loop', ->
     src = """
       find = (grid, target) ->
@@ -31,6 +53,9 @@ describe.each([['fast'], ['peg']]) 'labeled loops (%s)', (parser) ->
     {out} = run src, parser
     expect(out[0]).toEqual [1, 0]
 
+  # Test · keepGoing label advances the outer loop
+  # Setup    seen = []
+  # Example    expect(out[0]).toEqual [1, 3, 4]
   it 'keepGoing label advances the outer loop', ->
     src = """
       seen = []
@@ -43,6 +68,9 @@ describe.each([['fast'], ['peg']]) 'labeled loops (%s)', (parser) ->
     {out} = run src, parser
     expect(out[0]).toEqual [1, 3, 4]
 
+  # Test · labels on while, until and loop
+  # Setup    i = 0
+  # Example    expect(out[0]).toEqual [10, 3]
   it 'labels on while, until and loop', ->
     src = """
       i = 0
@@ -64,25 +92,45 @@ describe.each([['fast'], ['peg']]) 'labeled loops (%s)', (parser) ->
     {out} = run src, parser
     expect(out[0]).toEqual [10, 3]
 
+  # Test · a plain bail still leaves the nearest loop
+  # Require 3 as the exact result of out[0].
+  # Example    expect(out[0]).toBe 3
   it 'a plain bail still leaves the nearest loop', ->
     {out} = run "n = 0\nouter: forEvery x in [1, 2, 3]\n  forEvery y in [1, 2, 3]\n    bail if y is 2\n    n += 1\npresent n", parser
     expect(out[0]).toBe 3
 
+  # Test · a key: value line that is not a loop is still an implicit object
+  # Setup    {out} = run "present name: 'x'\no = rows: 2\npresent o.rows", parser
+  # Example    expect(out).toEqual [{name: 'x'}, 2]
   it 'a key: value line that is not a loop is still an implicit object', ->
     {out} = run "present name: 'x'\no = rows: 2\npresent o.rows", parser
     expect(out).toEqual [{name: 'x'}, 2]
 
+  # Test · compiles to a JavaScript label
+  # Setup    code = js "rows: forEvery r in list\n  forEvery c in r\n    bail rows if c\n", parser
+  # Example    expect(code).toMatch /break rows;/
   it 'compiles to a JavaScript label', ->
     code = js "rows: forEvery r in list\n  forEvery c in r\n    bail rows if c\n", parser
     expect(code).toMatch /rows:\s*\n?\s*for \(/
     expect(code).toMatch /break rows;/
 
+  # Test · both parsers agree on the tree
+  # Require js(src, 'peg') as the exact result of js(src, 'fast').
+  # Example    expect(js(src, 'fast')).toBe js(src, 'peg')
   it 'both parsers agree on the tree', ->
     src = "outer: forEvery a in xs\n  inner: while b\n    keepGoing outer if c\n    bail inner\n  a"
     expect(js(src, 'fast')).toBe js(src, 'peg')
   return
 
+# Suite · labeled loops (fast parser diagnostics)
+# Includes an unknown label is reported with the labels in scope, a label outside any labeled loop.
+# Example    npm test -- --runInBand tdd/lang/labeled-loops.spec.mamba
 describe 'labeled loops (fast parser diagnostics)', ->
+  # Function · fail
+  # Run js on the fail input so labeled loops (fast parser diagnostics) can check how the compiler
+  # handles it.
+  # First step    try
+  # Example    fail "outer: forEvery a in xs\n forEvery b in ys\n bail inner"
   fail = (src) ->
     try
       js src, 'fast'
@@ -90,18 +138,30 @@ describe 'labeled loops (fast parser diagnostics)', ->
       return e
     throw new Error 'expected an error'
 
+  # Test · an unknown label is reported with the labels in scope
+  # Setup    e = fail "outer: forEvery a in xs\n  forEvery b in ys\n    bail inner"
+  # Example    expect(e.code).toBe 'MS1131'
   it 'an unknown label is reported with the labels in scope', ->
     e = fail "outer: forEvery a in xs\n  forEvery b in ys\n    bail inner"
     expect(e.code).toBe 'MS1131'
     expect(e.message).toMatch /labels in scope are: outer/
 
+  # Test · a label outside any labeled loop
+  # Setup    e = fail "forEvery a in xs\n  bail outer"
+  # Example    expect(e.code).toBe 'MS1131'
   it 'a label outside any labeled loop', ->
     e = fail "forEvery a in xs\n  bail outer"
     expect(e.code).toBe 'MS1131'
 
+  # Test · a labeled loop that ends a function is an object, and the diagnostic says so
+  # Setup    e = fail "f = ->\n  a: forEvery x in xs\n    forEvery y in ys\n      bail a if y\n"
+  # Example    expect(e.code).toBe 'MS1131'
   it 'a labeled loop that ends a function is an object, and the diagnostic says so', ->
     e = fail "f = ->\n  a: forEvery x in xs\n    forEvery y in ys\n      bail a if y\n"
     expect(e.code).toBe 'MS1131'
     expect(e.message).toMatch /last line of its block/
+    # Callback · expect
+    # Handle expect inside labeled-loops.spec.
+    # Example    expect()
     expect(-> js "f = ->\n  a: forEvery x in xs\n    forEvery y in ys\n      bail a if y\n  return\n", 'fast').not.toThrow()
   return

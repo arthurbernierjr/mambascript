@@ -1,7 +1,17 @@
+# MambaScript · try-catch-finally.spec.mamba
+# Exercise try catch finally through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/try-catch-finally.spec.mamba
+
 require './_harness'
 
+# Suite · Try/Catch/Finally
+# Includes simple try-catch-finally, try without catch just suppresses thrown errors.
+# Example    npm test -- --runInBand tdd/legacy/try-catch-finally.spec.mamba
 suite 'Try/Catch/Finally', ->
 
+  # Test · simple try-catch-finally
+  # Setup    t = c = f = 0
+  # Example    eq 1, t
   test 'simple try-catch-finally', ->
     t = c = f = 0
     try
@@ -28,9 +38,15 @@ suite 'Try/Catch/Finally', ->
     eq 0, c
     eq 1, f
 
+  # Test · try without catch just suppresses thrown errors
+  # Throw inside a legacy try without a catch and verify that no exception escapes.
+  # Example    try throw {}
   test 'try without catch just suppresses thrown errors', ->
     try throw {}
 
+  # Test · a try with a finally does not supress thrown errors
+  # Setup    success = no
+  # Example    ok success
   test 'a try with a finally does not supress thrown errors', ->
     success = no
     try
@@ -39,22 +55,34 @@ suite 'Try/Catch/Finally', ->
       success = yes
     ok success
 
+  # Test · catch variable is not let-scoped as in JS
+  # Setup    nonce = {}
+  # Example    eq nonce, e
   test 'catch variable is not let-scoped as in JS', ->
     nonce = {}
     try throw nonce
     catch e then
     eq nonce, e
 
+  # Test · destructuring in catch
+  # Setup    nonce = {}
+  # Example    eq nonce, a
   test 'destructuring in catch', ->
     nonce = {}
     try throw {nonce}
     catch {nonce: a}
       eq nonce, a
 
+  # Test · parameterless catch
+  # Require the predicate in “parameterless catch” to hold when the legacy fixture executes.
+  # Example    try throw {}
   test 'parameterless catch', ->
     try throw {}
     catch then ok yes
 
+  # Test · catch with empty body
+  # Require the predicate in “catch with empty body” to hold when the legacy fixture executes.
+  # Example    try throw {} catch finally ok yes
   test 'catch with empty body', ->
     try throw {} catch finally ok yes
     return

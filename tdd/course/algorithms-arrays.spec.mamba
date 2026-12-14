@@ -1,3 +1,7 @@
+# MambaScript · algorithms-arrays.spec.mamba
+# Exercise algorithms arrays through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/algorithms-arrays.spec.mamba
+
 # Course corpus: algorithms/arrays.js from the Super Coder prep library, in MambaScript 2.0.
 # (Named algorithms-arrays because javascript/arrays.js shares the plain name in tdd/course.)
 # WHAT   : single-pass and in-place array techniques that avoid O(n^2).
@@ -7,20 +11,40 @@
 #          cyclic sort, Floyd's tortoise-and-hare, Boyer-Moore voting, two pointers.
 # BIG-O  : almost everything here is O(n) time, O(1) or O(n) space.
 
+# Suite · course: algorithms/arrays
+# Run related cases under the same fixture and compiler options.
+# Example    npm test -- --runInBand tdd/course/algorithms-arrays.spec.mamba
 describe 'course: algorithms/arrays', ->
+  # Test · 1. Prefix sums (range sum query): pre[i] = sum(nums[0..i)); sum(l..r) = pre[r+1]-pre[l]; O(n) build / O(1) query
+  # Setup    pre = (new Array nums.length + 1).fill 0
+  # Example    expect(rangeSum pre1, 1, 3).toBe 9
   it '1. Prefix sums (range sum query): pre[i] = sum(nums[0..i)); sum(l..r) = pre[r+1]-pre[l]; O(n) build / O(1) query', ->
+    # Function · buildPrefix
+    # Build prefix.
+    # First step    pre = (new Array nums.length + 1).fill 0
+    # Example    buildPrefix [1, 2, 3, 4, 5]
     buildPrefix = (nums) ->
       pre = (new Array nums.length + 1).fill 0
       forEvery i in [0...nums.length]
         pre[i + 1] = pre[i] + nums[i]
       pre
+    # Function · rangeSum
+    # Subtract the prefix before the interval from the prefix through its end to answer a range query.
+    # Example    rangeSum pre1, 1, 3
     rangeSum = (pre, l, r) -> pre[r + 1] - pre[l] # inclusive l..r
     pre1 = buildPrefix [1, 2, 3, 4, 5]
     expect(rangeSum pre1, 1, 3).toBe 9
     expect(rangeSum pre1, 0, 4).toBe 15
     expect(buildPrefix []).toEqual [0]
 
+  # Test · 2. Kadane's algorithm (max subarray): cur = max(x, cur + x); best = max(best, cur); O(n) / O(1)
+  # Setup    cur = nums[0]
+  # Example    expect(maxSubarray [-2, 1, -3, 4, -1, 2, 1, -5, 4]).toBe 6
   it "2. Kadane's algorithm (max subarray): cur = max(x, cur + x); best = max(best, cur); O(n) / O(1)", ->
+    # Function · maxSubarray
+    # Track the best running segment and restart when extending it would make the sum smaller.
+    # In the body    best
+    # Example    maxSubarray [-2, 1, -3, 4, -1, 2, 1, -5, 4]
     maxSubarray = (nums) ->
       cur = nums[0]
       best = nums[0]
@@ -32,7 +56,14 @@ describe 'course: algorithms/arrays', ->
     expect(maxSubarray [-3, -1, -2]).toBe -1 # all negatives: pick the max single
     expect(maxSubarray [5]).toBe 5
 
+  # Test · 3. Two-sum (hash map): store complement -> index while scanning; O(n) / O(n)
+  # Setup    seen = new Map # value -> index
+  # Example    expect(twoSum [2, 7, 11, 15], 9).toEqual [0, 1]
   it '3. Two-sum (hash map): store complement -> index while scanning; O(n) / O(n)', ->
+    # Function · twoSum
+    # Match a value with its complement and return the positions of the pair.
+    # In the body    []
+    # Example    twoSum [2, 7, 11, 15], 9
     twoSum = (nums, target) ->
       seen = new Map # value -> index
       forEvery x, i in nums
@@ -44,13 +75,23 @@ describe 'course: algorithms/arrays', ->
     expect(twoSum [3, 3], 6).toEqual [0, 1]
     expect(twoSum [1, 2], 10).toEqual []
 
+  # Test · 4. Rotate array right by k in place (triple reverse): reverse all, reverse [0,k), reverse [k,n); O(n) / O(1)
+  # Setup    while i < j
+  # Example    expect(rotate [1, 2, 3, 4, 5, 6, 7], 3).toEqual [5, 6, 7, 1, 2, 3, 4]
   it '4. Rotate array right by k in place (triple reverse): reverse all, reverse [0,k), reverse [k,n); O(n) / O(1)', ->
+    # Function · reverseRange
+    # Swap the outermost values inward to reverse an inclusive segment in place.
+    # Example    reverseRange nums, 0, n - 1
     reverseRange = (a, i, j) ->
       while i < j
         [a[i], a[j]] = [a[j], a[i]]
         i++
         j--
       return
+    # Function · rotate
+    # Move array entries by the requested offset while preserving their circular order.
+    # First step    n = nums.length
+    # Example    rotate [1, 2, 3, 4, 5, 6, 7], 3
     rotate = (nums, k) ->
       n = nums.length
       return nums if n is 0
@@ -63,7 +104,14 @@ describe 'course: algorithms/arrays', ->
     expect(rotate [1, 2], 3).toEqual [2, 1] # k > n
     expect(rotate [], 2).toEqual []
 
+  # Test · 5. Dutch national flag (sort colors / 3-way partition): lo, mid, hi pointers; swap into zones; O(n) / O(1)
+  # Setup    lo = 0
+  # Example    expect(sortColors [2, 0, 2, 1, 1, 0]).toEqual [0, 0, 1, 1, 2, 2]
   it '5. Dutch national flag (sort colors / 3-way partition): lo, mid, hi pointers; swap into zones; O(n) / O(1)', ->
+    # Function · sortColors
+    # Sort colors.
+    # In the body    nums
+    # Example    sortColors [2, 0, 2, 1, 1, 0]
     sortColors = (nums) ->
       lo = 0
       mid = 0
@@ -83,7 +131,15 @@ describe 'course: algorithms/arrays', ->
     expect(sortColors [2, 2, 2]).toEqual [2, 2, 2]
     expect(sortColors []).toEqual []
 
+  # Test · 6. Product of array except self: left-running product, then right-running product multiplied in; O(n) / O(1) extra
+  # Setup    n = nums.length
+  # Example    expect(productExceptSelf [1, 2, 3, 4]).toEqual [24, 12, 8, 6]
   it '6. Product of array except self: left-running product, then right-running product multiplied in; O(n) / O(1) extra', ->
+    # Function · productExceptSelf
+    # Combine products to the left and right of each position without dividing by a potentially zero
+    # item.
+    # First step    n = nums.length
+    # Example    productExceptSelf [1, 2, 3, 4]
     productExceptSelf = (nums) ->
       n = nums.length
       out = (new Array n).fill 1
@@ -93,12 +149,22 @@ describe 'course: algorithms/arrays', ->
       forEvery i in [n - 1..0] by -1
         out[i] *= right
         right *= nums[i]
+      # Callback · out.map
+      # Evaluate the arithmetic expression x + 0 with the operands supplied by productExceptSelf.
+      # Example    x + 0
       out.map (x) -> x + 0 # +0 normalizes -0 (strict equality distinguishes -0 from 0)
     expect(productExceptSelf [1, 2, 3, 4]).toEqual [24, 12, 8, 6]
     expect(productExceptSelf [-1, 1, 0, -3, 3]).toEqual [0, 0, 9, 0, 0]
     expect(productExceptSelf [5]).toEqual [1]
 
+  # Test · 7. Merge two sorted arrays: two pointers, take smaller; drain remainder; O(n+m) / O(n+m)
+  # Setup    out = []
+  # Example    expect(mergeSorted [1, 3, 5], [2, 4, 6]).toEqual [1, 2, 3, 4, 5, 6]
   it '7. Merge two sorted arrays: two pointers, take smaller; drain remainder; O(n+m) / O(n+m)', ->
+    # Function · mergeSorted
+    # Merge sorted.
+    # In the body    out
+    # Example    mergeSorted [1, 3, 5], [2, 4, 6]
     mergeSorted = (a, b) ->
       out = []
       i = 0
@@ -112,7 +178,14 @@ describe 'course: algorithms/arrays', ->
     expect(mergeSorted [], [1, 2]).toEqual [1, 2]
     expect(mergeSorted [1, 1], [1]).toEqual [1, 1, 1]
 
+  # Test · 8. Cyclic sort: values 1..n: put x at index x-1 by swapping until fixed point; O(n) / O(1)
+  # Setup    i = 0
+  # Example    expect(cyclicSort [3, 1, 5, 4, 2]).toEqual [1, 2, 3, 4, 5]
   it '8. Cyclic sort: values 1..n: put x at index x-1 by swapping until fixed point; O(n) / O(1)', ->
+    # Function · cyclicSort
+    # Check nums[i] isnt nums[j] before continuing in algorithms-arrays.spec.
+    # Condition    if nums[i] isnt nums[j]
+    # Example    cyclicSort [3, 1, 5, 4, 2]
     cyclicSort = (nums) ->
       i = 0
       while i < nums.length
@@ -125,13 +198,26 @@ describe 'course: algorithms/arrays', ->
     expect(cyclicSort [3, 1, 5, 4, 2]).toEqual [1, 2, 3, 4, 5]
     expect(cyclicSort [1]).toEqual [1]
 
+  # Test · 9. Find missing number (0..n, one missing): expected sum minus actual (or XOR); O(n) / O(1)
+  # Require 2 as the exact result of missingNumber [3, 0, 1].
+  # Example    expect(missingNumber [3, 0, 1]).toBe 2
   it '9. Find missing number (0..n, one missing): expected sum minus actual (or XOR); O(n) / O(1)', ->
+    # Function · missingNumber
+    # Subtract the observed sum from the sum of the full range to recover the missing integer.
+    # Example    missingNumber [3, 0, 1]
     missingNumber = (nums) -> (nums.length * (nums.length + 1)) / 2 - nums.reduce ((s, x) -> s + x), 0
     expect(missingNumber [3, 0, 1]).toBe 2
     expect(missingNumber [0]).toBe 1
     expect(missingNumber []).toBe 0
 
+  # Test · 10. Find the duplicate (1..n, one repeated, read-only, O(1) space): Floyd's cycle detection on i -> nums[i]; O(n) / O(1)
+  # Setup    slow = nums[0]
+  # Example    expect(findDuplicate [1, 3, 4, 2, 2]).toBe 2
   it "10. Find the duplicate (1..n, one repeated, read-only, O(1) space): Floyd's cycle detection on i -> nums[i]; O(n) / O(1)", ->
+    # Function · findDuplicate
+    # Find duplicate.
+    # In the body    slow
+    # Example    findDuplicate [1, 3, 4, 2, 2]
     findDuplicate = (nums) ->
       slow = nums[0]
       fast = nums[0]
@@ -148,7 +234,14 @@ describe 'course: algorithms/arrays', ->
     expect(findDuplicate [3, 1, 3, 4, 2]).toBe 3
     expect(findDuplicate [1, 1]).toBe 1
 
+  # Test · 11. Majority element (> n/2): Boyer-Moore voting: candidate + count; cancel out; O(n) / O(1)
+  # Setup    cand = nothing
+  # Example    expect(majorityElement [3, 2, 3]).toBe 3
   it '11. Majority element (> n/2): Boyer-Moore voting: candidate + count; cancel out; O(n) / O(1)', ->
+    # Function · majorityElement
+    # Cancel unlike votes in pairs so the majority candidate survives.
+    # In the body    cand # if majority not guaranteed, do a second pass to verify count > n/2
+    # Example    majorityElement [3, 2, 3]
     majorityElement = (nums) ->
       cand = nothing
       count = 0
@@ -160,7 +253,14 @@ describe 'course: algorithms/arrays', ->
     expect(majorityElement [2, 2, 1, 1, 1, 2, 2]).toBe 2
     expect(majorityElement [7]).toBe 7
 
+  # Test · 12. Best time to buy and sell stock (one transaction): track min so far, best = max(price - min); O(n) / O(1)
+  # Setup    min = Infinity
+  # Example    expect(maxProfit [7, 1, 5, 3, 6, 4]).toBe 5
   it '12. Best time to buy and sell stock (one transaction): track min so far, best = max(price - min); O(n) / O(1)', ->
+    # Function · maxProfit
+    # Compare each sale with the lowest earlier price to find the best single trade.
+    # In the body    best
+    # Example    maxProfit [7, 1, 5, 3, 6, 4]
     maxProfit = (prices) ->
       min = Infinity
       best = 0
@@ -172,7 +272,14 @@ describe 'course: algorithms/arrays', ->
     expect(maxProfit [7, 6, 4, 3, 1]).toBe 0 # decreasing: no profit
     expect(maxProfit []).toBe 0
 
+  # Test · 13. Move zeroes (keep order, in place): write pointer for non-zeros, then fill zeros; O(n) / O(1)
+  # Setup    w = 0
+  # Example    expect(moveZeroes [0, 1, 0, 3, 12]).toEqual [1, 3, 12, 0, 0]
   it '13. Move zeroes (keep order, in place): write pointer for non-zeros, then fill zeros; O(n) / O(1)', ->
+    # Function · moveZeroes
+    # Compact nonzero values in order before filling the remaining positions with zeros.
+    # In the body    nums
+    # Example    moveZeroes [0, 1, 0, 3, 12]
     moveZeroes = (nums) ->
       w = 0
       forEvery x in nums

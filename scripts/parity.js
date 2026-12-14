@@ -10,7 +10,7 @@
 //   node scripts/parity.js --fuzz N --seed S   mutate each file N times; both parsers must agree
 //   node scripts/parity.js --json out.json     machine-readable results
 //
-// Checks per file: (1) node class + line + column + leaf data for every positioned node,
+// Checks per file: (1) node class + line + column + offset + leaf data for every positioned node,
 // (2) raw text for the classes the compiler reads it from (trailing whitespace ignored on
 // the PEG side: a packrat artefact), (3) generated JavaScript, (4) source map,
 // (5) type-checker warnings, (6) for rejected files, the reported line:column.
@@ -22,18 +22,12 @@ const B = require('./lib');
 const excludedSisterDirs = new Set(B.excludedDirs());
 
 const KNOWN = {
-  // node.offset / toBasicObject().range: PEG measured offsets in the preprocessed text
-  // (marker characters included); the fast parser uses original-source offsets.
-  offsetsDiffer: true,
   // PEG's cached Identifier nodes keep trailing whitespace in raw (`a -b` -> callee raw "a ").
   trimPegRaw: true,
   // Classes whose raw the compiler or reporter reads (compiler.mamba:1065-1072, 1269; reporter.mamba:24-38).
   rawClasses: new Set(['Identifier', 'MemberAccessOp', 'ProtoMemberAccessOp', 'SoakedMemberAccessOp', 'SoakedProtoMemberAccessOp',
     'DynamicMemberAccessOp', 'DynamicProtoMemberAccessOp', 'SoakedDynamicMemberAccessOp', 'SoakedDynamicProtoMemberAccessOp',
     'String', 'Int', 'Float', 'Bool', 'Null', 'Undefined', 'RegExp', 'Function', 'BoundFunction', 'AssignOp', 'FunctionApplication']),
-  // A PEG failure that is not a syntax error (ReferenceError from grammar bugs, e.g. `f (a)` or `(T) -> U` types)
-  // counts as "PEG bug": the fast parser may accept the file.
-  pegCrashIsBug: true
 };
 
 const argv = process.argv.slice(2);
@@ -70,12 +64,12 @@ function defaultDirs() {
 function isNode(x) { return x && typeof x === 'object' && typeof x.className === 'string'; }
 
 // Walk both ASTs in parallel; return the first difference as a string, or null.
-function compareShape(a, b, pathStr, inHeregex) {
+function compareShape(a, b, pathStr) {
   if (isNode(a) !== isNode(b)) return `${pathStr}: ${isNode(a) ? a.className : typeof a} vs ${isNode(b) ? b.className : typeof b}`;
   if (!isNode(a)) {
     if (Array.isArray(a) && Array.isArray(b)) {
       if (a.length !== b.length) return `${pathStr}: list length ${a.length} vs ${b.length}`;
-      for (let i = 0; i < a.length; i++) { const d = compareShape(a[i], b[i], `${pathStr}[${i}]`, inHeregex); if (d) return d; }
+      for (let i = 0; i < a.length; i++) { const d = compareShape(a[i], b[i], `${pathStr}[${i}]`); if (d) return d; }
       return null;
     }
     if (a == null && b == null) return null;
@@ -84,10 +78,8 @@ function compareShape(a, b, pathStr, inHeregex) {
   }
   if (a.className !== b.className) return `${pathStr}: ${a.className} vs ${b.className}`;
   const tag = `${pathStr}<${a.className}>`;
-  // KNOWN: inside a heregex, PEG positions the String pieces of a character class that contains an
-  // interpolation inconsistently (grammar.pegjs:1173-1177 + packrat caching); only source maps of that literal see it.
-  const skipPos = inHeregex && a.className === 'String';
-  if (!skipPos && (a.line !== b.line || a.column !== b.column)) return `${tag}: position ${a.line}:${a.column} vs ${b.line}:${b.column}`;
+  if (a.line !== b.line || a.column !== b.column) return `${tag}: position ${a.line}:${a.column} vs ${b.line}:${b.column}`;
+  if (a.offset !== b.offset) return `${tag}: offset ${a.offset} vs ${b.offset}`;
   if (!!a.generated !== !!b.generated) return `${tag}: generated ${!!a.generated} vs ${!!b.generated}`;
   if (a.data !== b.data && !(Number.isNaN(a.data) && Number.isNaN(b.data))) return `${tag}: data ${JSON.stringify(a.data)} vs ${JSON.stringify(b.data)}`;
   if (a.memberName !== b.memberName) return `${tag}: memberName ${a.memberName} vs ${b.memberName}`;
@@ -98,7 +90,7 @@ function compareShape(a, b, pathStr, inHeregex) {
   if (a.flags && b.flags && JSON.stringify(a.flags) !== JSON.stringify(b.flags)) return `${tag}: flags differ`;
   const children = a.childNodes || [];
   for (const child of children) {
-    const d = compareShape(a[child], b[child], `${tag}.${child}`, inHeregex || a.className === 'HeregExp');
+    const d = compareShape(a[child], b[child], `${tag}.${child}`);
     if (d) return d;
   }
   return null;
@@ -159,20 +151,20 @@ function checkFile(MS, file, src, options) {
   let pegAst = null, fastAst = null, pegErr = null, fastErr = null;
   try { pegAst = run(src, file, 'peg'); } catch (e) { pegErr = e; }
   try { fastAst = run(src, file, 'fast'); } catch (e) { fastErr = e; }
+  for (const [name, error] of [['peg', pegErr], ['fast', fastErr]]) {
+    if (error && error.name !== 'SyntaxError') {
+      result.status = 'fail'; result.kind = 'crash';
+      result.detail = `${name} parser: ${firstLine(error)}`; return result;
+    }
+  }
   if (pegErr && fastErr) {
     const pp = errorPosition(pegErr), fp = errorPosition(fastErr);
-    const pegIsSyntax = /^Syntax error|SyntaxError|Unclosed|indentation|Unexpected/.test(pegErr.message) || pegErr.name === 'SyntaxError';
-    if (!pegIsSyntax && KNOWN.pegCrashIsBug) { result.status = 'both-reject'; result.detail = 'peg crashed (grammar bug), fast rejected'; return result; }
     // Both parsers reject: that is agreement. The fast parser points at the construct that is
     // wrong (the operator, the opener, the keyword); the PEG oracle only knows where it stopped,
     // so positions are not compared here. tdd/parser/errors/ pins the fast parser's positions.
     result.status = 'both-reject'; result.detail = `fast ${fp} ${firstLine(fastErr)}${samePosition(pp, fp) ? '' : ` (peg stopped at ${pp})`}`; return result;
   }
   if (pegErr && !fastErr) {
-    const pegIsSyntax = pegErr.name === 'SyntaxError' || /^Syntax error|Unclosed|indentation|Unexpected/.test(pegErr.message);
-    if (!pegIsSyntax && KNOWN.pegCrashIsBug) { result.status = 'peg-bug'; result.detail = `peg crashed (${firstLine(pegErr)}), fast accepted`; return result; }
-    // KNOWN: the PEG parser rejects a file whose last line is whitespace without a final newline
-    if (/unexpected end of input/.test(pegErr.message) && /\n[ \t]+$/.test(src)) { result.status = 'peg-bug'; result.detail = 'peg rejects a whitespace-only last line without a newline; fast accepts'; return result; }
     result.status = 'fail'; result.kind = 'accept'; result.detail = `peg rejected (${errorPosition(pegErr)} ${firstLine(pegErr)}), fast accepted`; return result;
   }
   if (!pegErr && fastErr) {
@@ -188,7 +180,9 @@ function checkFile(MS, file, src, options) {
   try { pegJs = MS.js(MS.compile(run(src, file, 'peg', { optimise: true }), { bare: true })); } catch (e) { pegCrash = firstLine(e); }
   try { fastJs = MS.js(MS.compile(run(src, file, 'fast', { optimise: true }), { bare: true })); } catch (e) { fastCrash = firstLine(e); }
   if (pegCrash || fastCrash) {
-    if (pegCrash === fastCrash) { result.status = 'ok'; result.detail = `compiler crashed identically from both ASTs: ${pegCrash}`; return result; }
+    if (pegCrash === fastCrash && /\bSyntaxError\b/.test(pegCrash)) {
+      result.status = 'both-reject'; result.detail = `compile: ${pegCrash}`; return result;
+    }
     result.status = 'fail'; result.kind = 'crash'; result.detail = `compile: peg ${pegCrash || 'ok'} | fast ${fastCrash || 'ok'}`; return result;
   }
   if (pegJs !== fastJs) {

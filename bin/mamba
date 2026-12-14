@@ -1,2 +1,3 @@
 #!/usr/bin/env node
+// Start the packaged MambaScript command. Example    mamba hello.mamba
 require('../lib/mamba');

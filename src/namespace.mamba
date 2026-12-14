@@ -1,0 +1,25 @@
+# MambaScript · Namespace initialization for CLI and Node loader output.
+# The low-level compiler leaves the host in control of its namespace runtime.
+Nodes = require './nodes'
+
+# Runtime support for `module X.Y` namespaces (only injected when used).
+moduleCode = 'var _include_,_module_;_module_=function(e){return function(t,n,r){var i,s,o,u,a,f,l;r==null&&(r=o),o=(f=typeof window!=="undefined"&&window!==null?window:global)!=null?f:e,r==null&&(r=o),i=[],l=t.split(".");for(u=0,a=l.length;u<a;u++)s=l[u],r[s]==null&&(r[s]={}),r=r[s],i.push(r);return n.apply(r,i)}}(this),_include_=function(e,t){var n,r;for(n in t)r=t[n],e[n]=r;return t};'
+
+# Function · usesModules
+# Detect namespace declarations in this program even when checking is disabled.
+# Reading a previous compilation's global scope can leak the helper into another file.
+# Example    module Shop.Stock requires the namespace initializer.
+usesModules = (node) ->
+  return yes if node instanceof Nodes.Module
+  forEvery key in node.childNodes when node[key]?
+    if key in node.listMembers
+      return yes if node[key].some usesModules
+    otherwise
+      return yes if usesModules node[key]
+  no
+
+# Function · namespacePrefix
+# Emit one helper line only for programs with an actual namespace declaration.
+# Example    namespacePrefix tree, js returns an empty string for ordinary code.
+exports.namespacePrefix = (tree, code) ->
+  if code.includes('_module_(') and usesModules tree then moduleCode + '\n' otherwise ''

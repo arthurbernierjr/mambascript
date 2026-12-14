@@ -1,0 +1,178 @@
+# MambaScript · host-contracts.spec.mamba
+# Check optional host capabilities, extension points, and standard library
+# behavior that a normal source-language fixture cannot exercise by itself.
+grab fs from 'node:fs'
+grab os from 'node:os'
+grab path from 'node:path'
+grab {EventEmitter} from 'node:events'
+grab N from '../../lib/nodes'
+grab JS from '../../lib/js-nodes'
+grab {Scope} from '../../lib/type-scope'
+grab {Decision} from '../../lib/decision'
+lib = require '../../lib/underscore'
+
+# Suite · Embedded runtimes
+# Use private temporary files and recording streams in place of a real shell.
+# Example    A minimal terminal may lack Node's getPrompt helper.
+describe 'embedded runtime contracts', ->
+  # Test · REPL options and keyboard control
+  # Preserve injected bindings, avoid consuming an unfinished line and load
+  # only complete recent history entries. Never touch the actual user history.
+  # Example    A truncated leading entry is discarded before displaying old input.
+  it 'honors custom REPL options and leaves partially typed commands alone', ->
+    home = fs.mkdtempSync path.join(os.tmpdir(),'ms-repl-')
+    previous = process.env.HOME
+    file = path.join home,'.mamba_history'
+    fs.writeFileSync file,'earlier\nrecent\n'
+    shell = make EventEmitter
+    shell.inputStream = make EventEmitter
+    shell.outputStream = {write:jest.fn()}
+    shell.output = {cursorTo:jest.fn(),clearLine:jest.fn()}
+    shell.context = {present:jest.fn(),complain:jest.fn(),stdlib:lib}
+    shell.commands = {clear:{action:jest.fn()}}
+    shell.defineCommand = jest.fn()
+    shell.setPrompt = jest.fn()
+    shell.prompt = jest.fn()
+    receive = jest.fn()
+    shell.on 'line',receive
+    start = jest.spyOn(require('node:repl'),'start').mockReturnValue shell
+    attempt
+      process.env.HOME = home
+      repl = require '../../lib/repl'
+      expect(repl.start()).toBe shell
+      expect(start.mock.calls[0][0].historyFile).toBe file
+      shell.emit 'exit'
+      shell.removeAllListeners()
+      shell.inputStream.removeAllListeners()
+      shell.on 'line',receive
+      shell._prompt = 'test> '
+      repl.start {historyFile:file,historyMaxInputSize:10,ignoreUndefined:no}
+      expect(shell.history).toEqual ['recent']
+      expect(start.mock.calls[1][0].ignoreUndefined).toBe no
+      expect(shell.context.stdlib).toBe lib
+      shell.inputStream.emit 'keypress','a',{ctrl:no}
+      expect(shell.prompt).not.toHaveBeenCalled()
+      key = {name:'v',ctrl:yes}
+      shell.inputStream.emit 'keypress',nothing,key
+      shell.emit 'line','value = 3'
+      shell.line = 'pending'
+      shell.inputStream.emit 'keypress',nothing,key
+      expect(receive).not.toHaveBeenCalled()
+      shell.line = ''
+      shell.inputStream.emit 'keypress',nothing,key
+      expect(receive).toHaveBeenCalledWith 'value = 3\uFF00'
+    regardless
+      shell.emit 'exit'
+      if previous? then process.env.HOME = previous otherwise thanos process.env.HOME
+      start.mockRestore()
+      fs.rmSync home,{recursive:yes,force:yes}
+    return
+
+  # Test · Browser rendering
+  # Do not install server adapters in a window. Hosts without stderr must
+  # still be able to format text without terminal color codes.
+  # Example    A renderer embedded in a browser has no TTY.
+  it 'loads the renderer and plain diagnostics without a terminal', ->
+    previous = Object.getOwnPropertyDescriptor global,'window'
+    stream = Object.getOwnPropertyDescriptor process,'stderr'
+    attempt
+      global.window = {}
+      Object.defineProperty process,'stderr',{value:nothing,configurable:yes}
+      jest.isolateModules ->
+        view = require '../../lib/black'
+        expect(view.adapters).toBeUndefined()
+        helpers = require '../../lib/helpers'
+        expect(helpers.colourise('red','text')).toBe 'text'
+    regardless
+      Object.defineProperty process,'stderr',stream
+      if previous then Object.defineProperty global,'window',previous otherwise thanos global.window
+    return
+
+  # Test · Inherited rendering options
+  # Ignore inherited options and attributes. A doctype without an argument
+  # should select the documented default.
+  # Example    The inherited title must never appear on the paragraph.
+  it 'uses only own template properties and emits the default doctype', ->
+    view = require '../../lib/black'
+    options = Object.create {format:yes}
+    attrs = Object.create {title:'ignored'}
+    attrs.id = 'visible'
+    html = view.render 'doctype()\np @attrs, "text"',{attrs},options
+    expect(html).toBe view.doctypes.default + '<p id="visible">text</p>'
+    return
+
+  # Test · Decision selectors
+  # An id after a class is a separate attribute and never part of a class name.
+  # Example    .card#main.dark uses two classes and the id main.
+  it 'splits ids from shorthand class names', ->
+    builder = make Decision {}
+    expect(builder.parseSelector('.card#main.dark')).toEqual {id:'main',classes:['card','dark']}
+    return
+
+  # Test · Embedded compiler metadata
+  # A partial node registry must reject an invalid entry before constructing
+  # a tree. An absent statement can still form an empty block.
+  # Example    An editor removing a statement can call Block.wrap nothing.
+  it 'validates extension node constructors and wraps missing statements', ->
+    expect(N.Block.wrap(nothing).statements).toEqual []
+    attempt
+      forEvery invalid in [nothing,{},Object]
+        N.InvalidFixture = invalid
+        expect(-> N.Nodes.fromBasicObject {type:'InvalidFixture'}).toThrow /syntax node constructor/
+    regardless
+      thanos N.InvalidFixture
+    Pair = JS.Nodes.createNode 'Pair',['left','right']
+    pair = make Pair (make JS.Identifier 'x'),(make JS.Literal 4)
+    expect(pair.toBasicObject()).toEqual {type:'Pair',left:{type:'Identifier',name:'x'},right:{type:'Literal',value:4}}
+    assignment = make N.AssignOp (make N.Identifier 'item'),(make N.Int 1)
+    expect(require('../../lib/helpers').envEnrichments(assignment)).toEqual ['item']
+    return
+
+  # Test · Scope lookups
+  # Missing namespace segments and stale references should leave unrelated
+  # declarations intact. Only real primitive or struct declarations can register.
+  # Example    A legacy struct record exposes its members under Model.Row.
+  it 'resolves qualified legacy types and rejects invalid registrations', ->
+    scope = make Scope
+    expect(-> scope.addPrimitiveType {}).toThrow /primitiveIdentifier/
+    expect(-> scope.addStructType {}).toThrow /structNode/
+    child = scope.addModule 'Model'
+    expect(scope.resolveNamespace({left:'Model',right:nothing})).toBe child
+    fields = {nodeType:'members',properties:[]}
+    child.addType {nodeType:'struct',identifier:{typeRef:'Row'},members:fields}
+    expect(scope.getTypeByMemberAccess({left:'Model',right:'Row'})).toBe fields
+    expect(scope.getTypeByMemberAccess({left:'Model',right:'Other'})).toBeNull()
+    expect(scope.getType(nothing)).toBeUndefined()
+    expect(scope.getTypeByVarNode({identifier:{typeRef:'unbound'}})).toBeUndefined()
+    empty = {identifier:{typeRef:'Null'}}
+    expect(scope.compareAsParent(empty,nothing)).toBeNull()
+    expect(scope.compareAsParent(nothing,empty)).toBeNull()
+    return
+
+  # Test · Collection callbacks
+  # The sentinel used by breakLoop must not swallow user exceptions. Ignore
+  # inherited properties and avoid descending into negative iteration counts.
+  # Example    A negative count schedules no callbacks.
+  it 'distinguishes thrown strings from early exit and uses only own entries', ->
+    observed = nothing
+    attempt
+      signal = '__break__'
+      lib.each [1], -> panic signal
+    onFail e
+      observed = e
+    expect(observed).toBe '__break__'
+    visit = jest.fn()
+    expect(lib.times(-2,visit)).toEqual []
+    lib.each {length:-1},visit
+    expect(visit).not.toHaveBeenCalled()
+    inherited = Object.create {x:1}
+    expect(lib.include(inherited,1)).toBe no
+    expect(lib.isEmpty(inherited)).toBe yes
+    expect(lib.initial([1,2,3],2)).toEqual [1]
+    target = {read: (-> @value),value:7}
+    lib.bindAll target,'read'
+    detached = target.read
+    expect(detached()).toBe 7
+    wrapped = lib.wrap (-> 3),(fn) -> fn() * 2
+    expect(wrapped()).toBe 6
+    return

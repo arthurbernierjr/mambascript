@@ -1,81 +1,165 @@
+# MambaScript · assignment.spec.mamba
+# Exercise assignment through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/assignment.spec.mamba
+
 # Assignment: declarations, destructuring (arrays, objects, nested, splats, swaps, @ targets, defaults, rest),
 # compound forms, what assignment evaluates to, and what cannot be assigned.
 {parsers, run, first, evaluate, code, agree, rejects} = require './_support'
 
+# Suite · assignment (%s)
+# Includes variables, assignment is an expression that evaluates to the value.
+# Example    npm test -- --runInBand tdd/lang/assignment.spec.mamba
 describe.each(parsers) 'assignment (%s)', (parser) ->
+  # Suite · variables
+  # Includes assignment is an expression that evaluates to the value.
+  # Example    npm test -- --runInBand tdd/lang/assignment.spec.mamba
   describe 'variables', ->
+    # Test · a variable is declared once, at the top of its scope, however often it is assigned
+    # Inspect the generated JavaScript to catch changes in how the operator or expression is emitted.
+    # Example    expect(code "x = 1\nf = -> y = 2\nx = 3", parser).toMatch /^var f, x;/
     it 'a variable is declared once, at the top of its scope, however often it is assigned', ->
       expect(code "x = 1\nf = -> y = 2\nx = 3", parser).toMatch /^var f, x;/
       expect(code "f = ->\n  a = 1\n  a = 2", parser).toMatch /var a;\n/
 
+    # Test · assignment is an expression that evaluates to the value
+    # Require 6 as the exact result of first "present (a = 5) + 1", parser.
+    # Example    expect(first "present (a = 5) + 1", parser).toBe 6
     it 'assignment is an expression that evaluates to the value', ->
       expect(first "present (a = 5) + 1", parser).toBe 6
       expect(first "a = b = c = 2\npresent [a, b, c]", parser).toEqual [2, 2, 2]
 
+    # Test · an inner function assigning an outer name reuses it; a new name is local to the function
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first src, parser).toEqual [2, 'undefined']
     it 'an inner function assigning an outer name reuses it; a new name is local to the function', ->
       src = "count = 0\nbump = ->\n  count += 1\n  local = count\nbump()\nbump()\npresent [count, typeof local]"
       expect(first src, parser).toEqual [2, 'undefined']
 
+  # Suite · array destructuring
+  # Includes positional, nested, with holes and splats, a splat in the middle.
+  # Example    npm test -- --runInBand tdd/lang/assignment.spec.mamba
   describe 'array destructuring', ->
+    # Test · positional, nested, with holes and splats
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first src, parser).toEqual [1, 2, 3, 4, 6, 7, [8, 9], [1, 2], 3]
     it 'positional, nested, with holes and splats', ->
       src = "[a, [b, c]] = [1, [2, 3]]\n[d, _, e] = [4, 5, 6]\n[f, rest...] = [7, 8, 9]\n[init..., last] = [1, 2, 3]\npresent [a, b, c, d, e, f, rest, init, last]"
       expect(first src, parser).toEqual [1, 2, 3, 4, 6, 7, [8, 9], [1, 2], 3]
 
+    # Test · a splat in the middle
+    # Leave enough values at the end for trailing bindings before assigning the middle slice.
+    # Example    npm test -- --runInBand tdd/lang/assignment.spec.mamba
     it 'a splat in the middle', ->
       expect(first "[a, mid..., z] = [1, 2, 3, 4]\npresent [a, mid, z]", parser).toEqual [1, [2, 3], 4]
 
+    # Test · swapping two variables
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first "a = 1\nb = 2\n[a, b] = [b, a]\npresent [a, b]", parser).toEqual [2, 1]
     it 'swapping two variables', ->
       expect(first "a = 1\nb = 2\n[a, b] = [b, a]\npresent [a, b]", parser).toEqual [2, 1]
 
+    # Test · destructuring a string or a function result
+    # Check that positional unpacking works on the value itself regardless of how that value was produced.
+    # Example    npm test -- --runInBand tdd/lang/assignment.spec.mamba
     it 'destructuring a string or a function result', ->
       expect(first "[h, t...] = 'hey'\n[x, y] = (-> [1, 2])()\npresent [h, t, x, y]", parser).toEqual ['h', ['e', 'y'], 1, 2]
 
+    # Test · the whole right side is the value of the expression
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first "r = ([a, b] = [1, 2])\npresent r", parser).toEqual [1, 2]
     it 'the whole right side is the value of the expression', ->
       expect(first "r = ([a, b] = [1, 2])\npresent r", parser).toEqual [1, 2]
 
+  # Suite · object destructuring
+  # Includes shorthand, renamed, nested, string keys, into @ properties.
+  # Example    npm test -- --runInBand tdd/lang/assignment.spec.mamba
   describe 'object destructuring', ->
+    # Test · shorthand, renamed, nested, string keys
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first src, parser).toEqual [1, 2, 3, 4]
     it 'shorthand, renamed, nested, string keys', ->
       src = "{a, b: c, d: {e}, 'f-g': fg} = {a: 1, b: 2, d: {e: 3}, 'f-g': 4}\npresent [a, c, e, fg]"
       expect(first src, parser).toEqual [1, 2, 3, 4]
 
+    # Test · into @ properties
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first src, parser).toEqual [1, 2]
     it 'into @ properties', ->
       src = "blueprint P\n  constructor: (o) -> {@x, y: @y} = o\np = make P {x: 1, y: 2}\npresent [p.x, p.y]"
       expect(first src, parser).toEqual [1, 2]
 
+    # Test · mixed arrays inside objects inside arrays
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first "[{a: [b, {c}]}] = [{a: [1, {c: 2}]}]\npresent [b, c]", parser).toEqual [1, 2]
     it 'mixed arrays inside objects inside arrays', ->
       expect(first "[{a: [b, {c}]}] = [{a: [1, {c: 2}]}]\npresent [b, c]", parser).toEqual [1, 2]
 
+    # Test · with defaults and rest together
+    # Verify that choosing a fallback value does not shift which items the rest binding collects.
+    # Example    npm test -- --runInBand tdd/lang/assignment.spec.mamba
     it 'with defaults and rest together', ->
       expect(first "{a = 1, b, others...} = {b: 2, c: 3, d: 4}\npresent [a, b, others]", parser).toEqual [1, 2, {c: 3, d: 4}]
 
+    # Test · the source is evaluated once
+    # A side effect on the right reveals whether the compiler evaluated it again for another binding.
+    # Example    npm test -- --runInBand tdd/lang/assignment.spec.mamba
     it 'the source is evaluated once', ->
       expect(first "n = 0\nsrc = -> n += 1; {a: 1, b: 2}\n{a, b} = src()\npresent [a, b, n]", parser).toEqual [1, 2, 1]
 
+    # Test · in function parameters, loop variables and onFail
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first src, parser).toEqual [[1, 2], [1, 2], 'boom']
     it 'in function parameters, loop variables and onFail', ->
       src = "f = ({a}, [b]) -> [a, b]\nout = (k for {k} in [{k: 1}, {k: 2}])\nmsg = attempt\n  panic make Error 'boom'\nonFail {message}\n  message\npresent [f({a: 1}, [2]), out, msg]"
       expect(first src, parser).toEqual [[1, 2], [1, 2], 'boom']
 
+  # Suite · compound assignment
+  # Includes every arithmetic and bitwise operator, or=, and=, ?= with properties, evaluating the target
+  # once.
+  # Example    npm test -- --runInBand tdd/lang/assignment.spec.mamba
   describe 'compound assignment', ->
+    # Test · every arithmetic and bitwise operator
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first src, parser).toEqual [1, 5, 15, 8]
     it 'every arithmetic and bitwise operator', ->
       src = "a = 10\na += 1\na -= 2\na *= 3\na /= 9\na %= 2\nb = 6\nb &= 3\nb |= 8\nb ^= 1\nb <<= 1\nb >>= 2\nc = -8\nc >>>= 28\nd = 2\nd **= 3\npresent [a, b, c, d]"
       expect(first src, parser).toEqual [1, 5, 15, 8]
 
+    # Test · or=, and=, ?= with properties, evaluating the target once
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first src, parser).toEqual [{k: 2}, 3]
     it 'or=, and=, ?= with properties, evaluating the target once', ->
       src = "n = 0\no = {}\nkey = -> n += 1; 'k'\no[key()] or= 1\no[key()] and= 2\no[key()] ?= 3\npresent [o, n]"
       expect(first src, parser).toEqual [{k: 2}, 3]
 
+  # Suite · rejected
+  # Includes keywords, literals and the value words cannot be assigned to, a call or an operator result
+  # cannot be assigned to.
+  # Example    npm test -- --runInBand tdd/lang/assignment.spec.mamba
   describe 'rejected', ->
+    # Test · keywords, literals and the value words cannot be assigned to
+    # Check both rejection and the diagnostic pattern so a different syntax error cannot pass.
+    # Example    rejects "yes = 1", parser, /cannot be assigned to|left side of =/
     it 'keywords, literals and the value words cannot be assigned to', ->
       rejects "yes = 1", parser, /cannot be assigned to|left side of =/
       rejects "3 = x", parser, /cannot be assigned to|left side of =/
       rejects "nothing = 1", parser, /cannot be assigned to|left side of =/
       rejects "'s' = 1", parser, /cannot be assigned to|left side of =/
 
+    # Test · a call or an operator result cannot be assigned to
+    # Check both rejection and the diagnostic pattern so a different syntax error cannot pass.
+    # Example    rejects "f() = 1", parser, /left side of =/
     it 'a call or an operator result cannot be assigned to', ->
       rejects "f() = 1", parser, /left side of =/
       rejects "a + b = 1", parser, /left side of =|cannot be assigned/
 
+  # Suite · parity
+  # Includes both parsers agree.
+  # Example    npm test -- --runInBand tdd/lang/assignment.spec.mamba
   describe 'parity', ->
+    # Test · both parsers agree
+    # Compare the two parsers on the same input to catch a change that only one parser accepts.
+    # Example    npm test -- --runInBand tdd/lang/assignment.spec.mamba
     it 'both parsers agree', ->
       agree "[a, b..., c] = l\n{d, e: f, g: {h = 1}, i...} = o\n@j = k\nm = 1\nm or= n\np = 2\np ?= q\n[r, s] = [s, r]\n{@t, u: @u} = v\no[key()] or= w"
   return

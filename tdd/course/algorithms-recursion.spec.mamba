@@ -1,3 +1,7 @@
+# MambaScript · algorithms-recursion.spec.mamba
+# Exercise algorithms recursion through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/algorithms-recursion.spec.mamba
+
 # Course corpus: algorithms/recursion.js from the Super Coder prep library, in MambaScript 2.0.
 # WHAT   : a function defined in terms of smaller instances of itself; base case stops it.
 # TELL   : "nested", "tree / list shaped", "defined in terms of itself", "divide and conquer",
@@ -7,15 +11,32 @@
 #          mutual recursion, explicit stack (iterative conversion).
 # BIG-O  : time = number of calls x work per call; space = max depth of the call stack.
 
+# Suite · course: algorithms/recursion
+# Includes 3. Sum of digits: last digit + sum of the rest; O(digits).
+# Example    npm test -- --runInBand tdd/course/algorithms-recursion.spec.mamba
 describe 'course: algorithms/recursion', ->
+  # Test · 1. Anatomy: (a) base case returns directly; (b) recursive case makes the input smaller and TRUSTS the sub-result
+  # Setup    n * factorial n - 1 # recursive case: assume factorial(n-1) is right
+  # Example    expect(factorial 5).toBe 120
   it '1. Anatomy: (a) base case returns directly; (b) recursive case makes the input smaller and TRUSTS the sub-result', ->
+    # Function · factorial
+    # Reduce the product to the factorial of the preceding integer until reaching the base case.
+    # In the body    n * factorial n - 1 # recursive case: assume factorial(n-1) is right
+    # Example    factorial n - 1
     factorial = (n) ->
       return 1 if n <= 1 # base case
       n * factorial n - 1 # recursive case: assume factorial(n-1) is right
     expect(factorial 5).toBe 120
     expect(factorial 0).toBe 1
 
+  # Test · 2. Fast exponentiation (exponentiation by squaring): x^n = (x^(n/2))^2 * (x if n odd); O(log n) / O(log n) stack
+  # Setup    half = power x, Math.floor n / 2
+  # Example    expect(power 2, 10).toBe 1024
   it '2. Fast exponentiation (exponentiation by squaring): x^n = (x^(n/2))^2 * (x if n odd); O(log n) / O(log n) stack', ->
+    # Function · power
+    # Reduce the exponent recursively until the base case supplies the identity value.
+    # Condition    if n % 2 is 0 then half * half else half * half * x
+    # Example    power x, -n
     power = (x, n) ->
       return 1 if n is 0
       return 1 / power x, -n if n < 0
@@ -25,19 +46,42 @@ describe 'course: algorithms/recursion', ->
     expect(power 2, -2).toBe 0.25
     expect(power 7, 0).toBe 1
 
+  # Test · 3. Sum of digits: last digit + sum of the rest; O(digits)
+  # Setup    sumDigits = (n) -> if n < 10 then n else (n % 10) + sumDigits Math.floor n / 10
+  # Example    expect(sumDigits 1234).toBe 10
   it '3. Sum of digits: last digit + sum of the rest; O(digits)', ->
+    # Function · sumDigits
+    # Check n < 10 then n else (n % 10) + sumDigits Math.floor n / 10 before continuing in
+    # algorithms-recursion.spec.
+    # Condition    if n < 10 then n else (n % 10) + sumDigits Math.floor n / 10
+    # Example    sumDigits Math.floor n / 10
     sumDigits = (n) -> if n < 10 then n else (n % 10) + sumDigits Math.floor n / 10
     expect(sumDigits 1234).toBe 10
     expect(sumDigits 0).toBe 0
     expect(sumDigits 9).toBe 9
 
+  # Test · 4. Reverse string recursively: reverse(rest) + first; O(n) / O(n) stack (O(n^2) with string concat; fine as a demo)
+  # Setup    reverseStr = (s) -> if s.length <= 1 then s else reverseStr(s[1..]) + s[0]
+  # Example    expect(reverseStr 'hello').toBe 'olleh'
   it '4. Reverse string recursively: reverse(rest) + first; O(n) / O(n) stack (O(n^2) with string concat; fine as a demo)', ->
+    # Function · reverseStr
+    # Check s.length <= 1 then s else reverseStr(s[1..]) + s[0] before continuing in
+    # algorithms-recursion.spec.
+    # Condition    if s.length <= 1 then s else reverseStr(s[1..]) + s[0]
+    # Example    reverseStr(s[1..])
     reverseStr = (s) -> if s.length <= 1 then s else reverseStr(s[1..]) + s[0]
     expect(reverseStr 'hello').toBe 'olleh'
     expect(reverseStr '').toBe ''
     expect(reverseStr 'a').toBe 'a'
 
+  # Test · 5. Flatten nested arrays: for each item: array ? recurse : push; O(total items) / O(depth)
+  # Setup    forEvery x in arr
+  # Example    expect(flatten [1, [2, [3, [4]], 5]]).toEqual [1, 2, 3, 4, 5]
   it '5. Flatten nested arrays: for each item: array ? recurse : push; O(total items) / O(depth)', ->
+    # Function · flatten
+    # Walk nested arrays recursively and retain leaf values in their original order.
+    # Condition    if Array.isArray x then flatten x, out else out.push x
+    # Example    flatten x, out
     flatten = (arr, out = []) ->
       forEvery x in arr
         if Array.isArray x then flatten x, out else out.push x
@@ -47,10 +91,20 @@ describe 'course: algorithms/recursion', ->
     expect(flatten [[[]]]).toEqual []
     expect([1, [2, [3]]].flat Infinity).toEqual [1, 2, 3] # built-in equivalent
 
+  # Test · 6. Deep clone (plain data): arrays map recursively; objects rebuild from entries; primitives returned as is; O(n)
+  # Setup    if v isnt nothing and typeof v is 'object'
+  # Example    expect(copy).toEqual orig
   it '6. Deep clone (plain data): arrays map recursively; objects rebuild from entries; primitives returned as is; O(n)', ->
+    # Function · deepClone
+    # Copy nested values instead of sharing the original collection's mutable members.
+    # Condition    if v isnt nothing and typeof v is 'object'
+    # Example    deepClone x
     deepClone = (v) ->
       return v.map deepClone if Array.isArray v
       if v isnt nothing and typeof v is 'object'
+        # Callback · Object.entries(v).map
+        # In deepClone, the callback evaluates [k, deepClone x].
+        # Example    [k, deepClone x]
         return Object.fromEntries Object.entries(v).map ([k, x]) -> [k, deepClone x]
       v
     orig = {a: [1, {b: 2}], c: nothing}
@@ -61,7 +115,14 @@ describe 'course: algorithms/recursion', ->
     expect(deepClone 5).toBe 5
     # NOTE: structuredClone(v) exists in Node 17+; handles Map/Set/Date/cycles but not functions.
 
+  # Test · 7. Tower of Hanoi: move n-1 to aux, move 1 to target, move n-1 from aux to target; O(2^n) moves
+  # Setup    hanoi n - 1, from, via, to, moves
+  # Example    expect(hanoi(3).length).toBe 7 # 2^n - 1
   it '7. Tower of Hanoi: move n-1 to aux, move 1 to target, move n-1 from aux to target; O(2^n) moves', ->
+    # Function · hanoi
+    # Move a smaller stack to the spare peg before transferring the largest disk.
+    # First step    return moves if n is 0
+    # Example    hanoi n - 1, from, via, to, moves
     hanoi = (n, from = 'A', to = 'C', via = 'B', moves = []) ->
       return moves if n is 0
       hanoi n - 1, from, via, to, moves
@@ -72,8 +133,20 @@ describe 'course: algorithms/recursion', ->
     expect(hanoi 1).toEqual [['A', 'C']]
     expect(hanoi 0).toEqual []
 
+  # Test · 8. Fibonacci: naive vs memoized: naive O(phi^n) recomputes; memo Map makes each n computed once; O(n) / O(n)
+  # Setup    fibNaive = (n) -> if n < 2 then n else fibNaive(n - 1) + fibNaive(n - 2)
+  # Example    expect(fibNaive 10).toBe 55
   it '8. Fibonacci: naive vs memoized: naive O(phi^n) recomputes; memo Map makes each n computed once; O(n) / O(n)', ->
+    # Function · fibNaive
+    # Check n < 2 then n else fibNaive(n - 1) + fibNaive(n - 2) before continuing in
+    # algorithms-recursion.spec.
+    # Condition    if n < 2 then n else fibNaive(n - 1) + fibNaive(n - 2)
+    # Example    fibNaive(n - 1)
     fibNaive = (n) -> if n < 2 then n else fibNaive(n - 1) + fibNaive(n - 2)
+    # Function · fibMemo
+    # Reuse previously computed Fibonacci values to avoid expanding identical subproblems.
+    # In the body    v
+    # Example    fibMemo(n - 1, memo)
     fibMemo = (n, memo = new Map) ->
       return n if n < 2
       return memo.get n if memo.has n
@@ -85,9 +158,20 @@ describe 'course: algorithms/recursion', ->
     expect(fibMemo 90).toBe 2880067194370816000 # naive would take forever; exact up to fib(78) in doubles, close enough here
     expect(fibMemo 0).toBe 0
 
+  # Test · 9. Recursion -> iteration with an explicit stack: push the initial frame; loop: pop, do work, push sub-frames; same O()
+  # Setup    stack = [arr] # frames = things still to process
+  # Example    expect(sumNestedRec nested).toBe 21
   it '9. Recursion -> iteration with an explicit stack: push the initial frame; loop: pop, do work, push sub-frames; same O()', ->
     # Worked example: sum of a nested array. Recursive version first, then the stack version.
+    # Function · sumNestedRec
+    # Worked example: sum of a nested array. Recursive version first, then the stack version.
+    # First step    arr.reduce ((s, x) -> s + (if Array.isArray x then sumNestedRec x else x)), 0
+    # Example    sumNestedRec x
     sumNestedRec = (arr) -> arr.reduce ((s, x) -> s + (if Array.isArray x then sumNestedRec x else x)), 0
+    # Function · sumNestedIter
+    # Accumulate nested values with an explicit work list rather than recursive calls.
+    # In the body    sum
+    # Example    sumNestedIter nested
     sumNestedIter = (arr) ->
       stack = [arr] # frames = things still to process
       sum = 0
@@ -102,13 +186,28 @@ describe 'course: algorithms/recursion', ->
     # For in-order tree traversal the iterative form needs a "visited" marker or the classic
     # `while cur or stack.length` / `while cur` push-left / pop / visit / `cur = cur.right` loop.
 
+  # Test · 10. Tail-call note: the ES2015 spec has proper tail calls but V8/Node do NOT implement TCO; a tail-recursive loop still…
+  # Require 500500 as the exact result of sumToTail 1000.
+  # Example    expect(sumToTail 1000).toBe 500500
   it '10. Tail-call note: the ES2015 spec has proper tail calls but V8/Node do NOT implement TCO; a tail-recursive loop still grows the stack', ->
     # If depth may exceed ~10^4, convert to a loop or explicit stack.
+    # Function · sumToTail
+    # If depth may exceed ~10^4, convert to a loop or explicit stack.
+    # Condition    if n is 0 then acc else sumToTail n - 1, acc + n
+    # Example    sumToTail n - 1, acc + n
     sumToTail = (n, acc = 0) -> if n is 0 then acc else sumToTail n - 1, acc + n # tail position, still O(n) stack in V8
     expect(sumToTail 1000).toBe 500500
 
+  # Test · 11. Max recursion depth in Node: roughly 10k-12k frames by default (depends on frame size). Deeper => RangeError
+  # Setup    attempt
+  # Example    expect(maxDepth > 5000 and maxDepth < 100000).toBeTruthy()
   it '11. Max recursion depth in Node: roughly 10k-12k frames by default (depends on frame size). Deeper => RangeError', ->
     # Avoid: iterate, use an explicit stack, memoize bottom-up (DP tabulation), or increase --stack-size (not available in assessments).
+    # Function · depthProbe
+    # Avoid: iterate, use an explicit stack, memoize bottom-up (DP tabulation), or increase --stack-size
+    # (not available in assessments).
+    # First step    attempt
+    # Example    depthProbe n + 1
     depthProbe = (n) ->
       attempt
         depthProbe n + 1
@@ -116,14 +215,32 @@ describe 'course: algorithms/recursion', ->
         n
     maxDepth = depthProbe 0
     expect(maxDepth > 5000 and maxDepth < 100000).toBeTruthy()
+    # Callback · expect
+    # Recurse without a stopping condition to demonstrate the call stack limit.
+    # In the body    f 0
+    # Example    expect(->
     expect(->
+      # Function · f
+      # In depthProbe, f evaluates f(n + 1) + 1.
+      # Example    f(n + 1)
       f = (n) -> f(n + 1) + 1
       f 0
     ).toThrow RangeError # "Maximum call stack size exceeded"
     # A linked-list of 10^5 nodes reversed recursively WILL blow the stack; iterate instead.
 
+  # Test · 12. Mutual recursion: two functions call each other; base case in each; O(n)
+  # Setup    isEven = (n) -> if n is 0 then yes else isOdd n - 1
+  # Example    expect(isEven 10).toBe yes
   it '12. Mutual recursion: two functions call each other; base case in each; O(n)', ->
+    # Function · isEven
+    # Check n is 0 then yes else isOdd n - 1 before continuing in algorithms-recursion.spec.
+    # Condition    if n is 0 then yes else isOdd n - 1
+    # Example    isEven n - 1
     isEven = (n) -> if n is 0 then yes else isOdd n - 1
+    # Function · isOdd
+    # Check n is 0 then no else isEven n - 1 before continuing in algorithms-recursion.spec.
+    # Condition    if n is 0 then no else isEven n - 1
+    # Example    isOdd n - 1
     isOdd = (n) -> if n is 0 then no else isEven n - 1
     expect(isEven 10).toBe yes
     expect(isOdd 7).toBe yes

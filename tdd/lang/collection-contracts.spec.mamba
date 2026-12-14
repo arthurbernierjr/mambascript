@@ -1,0 +1,77 @@
+# Check collection helpers with method receivers, object maps and sparse input.
+# Run    npm test -- --runInBand tdd/lang/collection-contracts.spec.mamba
+
+# Suite · Standard library collection contracts
+# Use the built-in namespace exactly as a compiled application would.
+# Example    _.max can consume either a list or an object of numeric values.
+describe 'standard library collection contracts', ->
+  # Test · Own entries
+  # Inherited properties do not contribute to statistics. Exceptions thrown by a
+  # visitor must reach the caller instead of being treated as a normal early exit.
+  # Example    A prototype score of 100 must not beat the two actual entries.
+  it 'limits object statistics to own entries and propagates visitor errors', ->
+    scores = Object.create {extra:100}
+    scores.a = 3
+    scores.b = 7
+    expect(_.max(scores)).toBe 7
+    expect(_.min(scores)).toBe 3
+    # Function · reject
+    # Signal a domain error through a visitor so traversal cannot silently swallow it.
+    # Example    reject 3
+    reject = (value) -> panic make Error "invalid score #{value}"
+    expect(-> _.each scores,reject).toThrow 'invalid score 3'
+    return
+
+  # Test · Reducer context
+  # A reducer bound to an explicit receiver reads settings from that object.
+  # Example    Two entries worth three points each give nine points in total.
+  it 'passes an explicit receiver to native reductions', ->
+    # Function · weighted
+    # Scale the current value before adding it to the running total.
+    # Example    weighted.call {weight:3},3,2
+    weighted = (sum,value) -> sum + @weight * value
+    expect(_.reduce([1,2],weighted,0,{weight:3})).toBe 9
+    return
+
+  # Test · Invocation and binding
+  # Detached methods keep their owner and memoised zero values remain cached.
+  # Example    Invoke a list of functions directly when no method name is supplied.
+  it 'invokes callable entries and keeps zero results in the cache', ->
+    lookup = jest.fn().mockReturnValue 0
+    cached = _.memoize lookup
+    expect(_.invoke([cached,cached],nothing,'key')).toEqual [0,0]
+    expect(lookup).toHaveBeenCalledTimes 1
+    row = {value:7}
+    # Function · read
+    # Return the owning row's value even after the method is detached.
+    # Example    _.bindAll row
+    row.read = -> @value
+    _.bindAll row
+    {read} = row
+    expect(read()).toBe 7
+    return
+
+  # Test · Array bounds
+  # Check default counts, reverse strides, duplicates and missing matches.
+  # Example    A descending range excludes its lower endpoint.
+  it 'keeps endpoints exclusive and searches duplicate items from the right', ->
+    values = [1,2,1]
+    expect(_.initial(values)).toEqual [1,2]
+    expect(_.lastIndexOf(values,1)).toBe 2
+    expect(_.lastIndexOf(values,8)).toBe -1
+    expect(_.range(0)).toEqual []
+    expect(_.range(5,0,-2)).toEqual [5,3,1]
+    return
+
+  # Test · Structural comparison
+  # Date values, expressions and custom equality have their own comparison semantics.
+  # Example    Two expressions sharing a source still differ when the flags change.
+  it 'distinguishes comparison policies for scalars, patterns and objects', ->
+    forEvery pair in [[0,1],[1,0],[1,2],[NaN,NaN],[/x/,/y/],[/x/,/x/g],[/x/,/x/i],[/x/,/x/m],[[1],[1,2]],[{x:2},{y:2}]]
+      expect(_.isEqual(pair[0],pair[1])).toBe no
+    expect(_.isEqual(/x/gim,/x/gim)).toBe yes
+    expect(_.isEqual(make Date(10),make Date(10))).toBe yes
+    receiver = {isEqual:jest.fn().mockReturnValue(yes)}
+    expect(_.isEqual(receiver,{})).toBe yes
+    expect(receiver.isEqual).toHaveBeenCalledWith {}
+    return

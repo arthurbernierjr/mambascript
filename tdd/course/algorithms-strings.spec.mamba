@@ -1,3 +1,7 @@
+# MambaScript · algorithms-strings.spec.mamba
+# Exercise algorithms strings through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/algorithms-strings.spec.mamba
+
 # Course corpus: algorithms/strings.js from the Super Coder prep library, in MambaScript 2.0.
 # (Named algorithms-strings because javascript/strings.js shares the plain name in tdd/course.)
 # WHAT   : character-level scanning, frequency tables, and parsing.
@@ -8,16 +12,35 @@
 # BIG-O  : O(n) scans; O(n^2) for expand-around-center; O(n k log k) for sorted keys.
 
 A = 'a'.charCodeAt 0
+# Function · idx
+# In algorithms strings, idx evaluates ch.charCodeAt(0) - A.
+# Example    idx 'c'
 idx = (ch) -> ch.charCodeAt(0) - A
+# Function · chr
+# In algorithms strings, chr evaluates String.fromCharCode A + i.
+# Example    chr 25
 chr = (i) -> String.fromCharCode A + i
 
+# Suite · course: algorithms/strings
+# Run related cases under the same fixture and compiler options.
+# Example    npm test -- --runInBand tdd/course/algorithms-strings.spec.mamba
 describe 'course: algorithms/strings', ->
+  # Test · 0. Char-code arithmetic: 'a'.charCodeAt(0) is 97; index = code - 97; back: String.fromCharCode(97 + i)
+  # Require 2 as the exact result of idx 'c'.
+  # Example    expect(idx 'c').toBe 2
   it "0. Char-code arithmetic: 'a'.charCodeAt(0) is 97; index = code - 97; back: String.fromCharCode(97 + i)", ->
     expect(idx 'c').toBe 2
     expect(chr 25).toBe 'z'
     expect(String.fromCharCode [104, 105]...).toBe 'hi'
 
+  # Test · 1. Palindrome check (two pointers): compare from both ends inward; O(n) / O(1)
+  # Setup    i = 0
+  # Example    expect(isPalindrome 'racecar').toBe yes
   it '1. Palindrome check (two pointers): compare from both ends inward; O(n) / O(1)', ->
+    # Function · isPalindrome
+    # Compare opposing characters and stop at the first mismatched pair.
+    # In the body    yes
+    # Example    isPalindrome 'racecar'
     isPalindrome = (s) ->
       i = 0
       j = s.length - 1
@@ -28,27 +51,53 @@ describe 'course: algorithms/strings', ->
     expect(isPalindrome 'ab').toBe no
     expect(isPalindrome '').toBe yes
 
+  # Test · 2. Valid anagram (frequency array of 26): +1 for s, -1 for t, all zero; O(n) / O(1)
+  # Setup    freq = (new Array 26).fill 0
+  # Example    expect(isAnagram 'anagram', 'nagaram').toBe yes
   it '2. Valid anagram (frequency array of 26): +1 for s, -1 for t, all zero; O(n) / O(1)', ->
+    # Function · isAnagram
+    # Check that two strings contain matching counts of each character.
+    # First step    return no if s.length isnt t.length
+    # Example    isAnagram 'anagram', 'nagaram'
     isAnagram = (s, t) ->
       return no if s.length isnt t.length
       freq = (new Array 26).fill 0
       forEvery i in [0...s.length]
         freq[idx s[i]]++
         freq[idx t[i]]--
+      # Callback · freq.every
+      # Evaluate c is 0 as the selection condition used by isAnagram.
+      # Example    c is 0
       freq.every (c) -> c is 0
     expect(isAnagram 'anagram', 'nagaram').toBe yes
     expect(isAnagram 'rat', 'car').toBe no
     expect(isAnagram '', '').toBe yes
 
+  # Test · 3. Reverse words: split on whitespace, filter empties, reverse, join; O(n) / O(n)
+  # Setup    reverseWords = (s) -> s.split(/\s+/).filter(Boolean).reverse().join ' '
+  # Example    expect(reverseWords 'the sky is blue').toBe 'blue is sky the'
   it '3. Reverse words: split on whitespace, filter empties, reverse, join; O(n) / O(n)', ->
+    # Function · reverseWords
+    # Reorder whole words while keeping the letters within each word in order.
+    # Example    reverseWords 'the sky is blue'
     reverseWords = (s) -> s.split(/\s+/).filter(Boolean).reverse().join ' '
     expect(reverseWords 'the sky is blue').toBe 'blue is sky the'
     expect(reverseWords '  hello   world  ').toBe 'world hello'
     expect(reverseWords '').toBe ''
 
+  # Test · 4. Longest palindromic substring (expand around center): 2n-1 centers (odd + even); O(n^2) / O(1)
+  # Setup    best = ''
+  # Example    expect(longestPalindrome 'babad').toBe 'bab'
   it '4. Longest palindromic substring (expand around center): 2n-1 centers (odd + even); O(n^2) / O(1)', ->
+    # Function · longestPalindrome
+    # Find the longest contiguous string that reads identically in both directions.
+    # In the body    best
+    # Example    longestPalindrome 'babad'
     longestPalindrome = (s) ->
       best = ''
+      # Function · expand
+      # Extend a potential palindrome outward while both boundaries still match.
+      # Example    expand i, i
       expand = (l, r) ->
         while l >= 0 and r < s.length and s[l] is s[r]
           l--
@@ -63,7 +112,14 @@ describe 'course: algorithms/strings', ->
     expect(longestPalindrome 'cbbd').toBe 'bb'
     expect(longestPalindrome '').toBe ''
 
+  # Test · 5. Longest common prefix: shrink prefix until every word startsWith it; O(S) total chars / O(1)
+  # Setup    p = strs[0]
+  # Example    expect(longestCommonPrefix ['flower', 'flow', 'flight']).toBe 'fl'
   it '5. Longest common prefix: shrink prefix until every word startsWith it; O(S) total chars / O(1)', ->
+    # Function · longestCommonPrefix
+    # Keep only the leading characters shared by every input word.
+    # First step    return '' if strs.length is 0
+    # Example    longestCommonPrefix ['flower', 'flow', 'flight']
     longestCommonPrefix = (strs) ->
       return '' if strs.length is 0
       p = strs[0]
@@ -74,7 +130,13 @@ describe 'course: algorithms/strings', ->
     expect(longestCommonPrefix ['dog', 'racecar']).toBe ''
     expect(longestCommonPrefix []).toBe ''
 
+  # Test · 6. String compression (run-length): count runs; emit char + count if > 1; O(n) / O(n)
+  # Setup    out = ''
+  # Example    expect(compress 'aabcccc').toBe 'a2bc4'
   it '6. String compression (run-length): count runs; emit char + count if > 1; O(n) / O(n)', ->
+    # Function · compress
+    # Group consecutive equal characters into runs for compact output.
+    # Example    compress 'aabcccc'
     compress = (s) ->
       out = ''
       i = 0
@@ -88,7 +150,14 @@ describe 'course: algorithms/strings', ->
     expect(compress 'abc').toBe 'abc'
     expect(compress '').toBe ''
 
+  # Test · 7. First unique character: count pass, then first index with count 1; O(n) / O(1)
+  # Setup    freq = new Map
+  # Example    expect(firstUniqChar 'leetcode').toBe 0
   it '7. First unique character: count pass, then first index with count 1; O(n) / O(1)', ->
+    # Function · firstUniqChar
+    # Find the first character position whose total frequency is one.
+    # In the body    -1
+    # Example    firstUniqChar 'leetcode'
     firstUniqChar = (s) ->
       freq = new Map
       freq.set c, (freq.get(c) ? 0) + 1 forEvery c in s
@@ -99,7 +168,14 @@ describe 'course: algorithms/strings', ->
     expect(firstUniqChar 'loveleetcode').toBe 2
     expect(firstUniqChar 'aabb').toBe -1
 
+  # Test · 8. Isomorphic strings: bijection: two maps s->t and t->s must agree; O(n) / O(1)
+  # Setup    st = new Map
+  # Example    expect(isIsomorphic 'egg', 'add').toBe yes
   it '8. Isomorphic strings: bijection: two maps s->t and t->s must agree; O(n) / O(1)', ->
+    # Function · isIsomorphic
+    # Check that the character mapping is consistent and one-to-one in both directions.
+    # In the body    yes
+    # Example    isIsomorphic 'egg', 'add'
     isIsomorphic = (s, t) ->
       return no if s.length isnt t.length
       st = new Map
@@ -114,7 +190,14 @@ describe 'course: algorithms/strings', ->
     expect(isIsomorphic 'foo', 'bar').toBe no
     expect(isIsomorphic 'badc', 'baba').toBe no
 
+  # Test · 9. Group anagrams (sorted key): key = chars sorted; Map key -> list; O(n k log k) / O(nk)
+  # Setup    groups = new Map
+  # Example    expect(groupAnagrams ['']).toEqual [['']]
   it '9. Group anagrams (sorted key): key = chars sorted; Map key -> list; O(n k log k) / O(nk)', ->
+    # Function · groupAnagrams
+    # Group words by a shared letter signature so reordered spellings land in the same bucket.
+    # In the body    Array.from groups.values()
+    # Example    groupAnagrams ['eat', 'tea', 'tan', 'ate', 'nat', 'bat']
     groupAnagrams = (strs) ->
       groups = new Map
       forEvery w in strs
@@ -126,7 +209,14 @@ describe 'course: algorithms/strings', ->
     expect(groupAnagrams ['eat', 'tea', 'tan', 'ate', 'nat', 'bat']).toEqual [['eat', 'tea', 'ate'], ['tan', 'nat'], ['bat']]
     expect(groupAnagrams ['']).toEqual [['']]
 
+  # Test · 10. atoi-style parse with overflow clamp: skip ws, sign, digits, clamp to int32; O(n) / O(1)
+  # Setup    INT_MAX = 2 ** 31 - 1
+  # Example    expect(myAtoi '   -42abc').toBe -42
   it '10. atoi-style parse with overflow clamp: skip ws, sign, digits, clamp to int32; O(n) / O(1)', ->
+    # Function · myAtoi
+    # Parse an initial signed decimal integer and keep the result within the allowed range.
+    # In the body    sign * num
+    # Example    myAtoi ' -42abc'
     myAtoi = (s) ->
       INT_MAX = 2 ** 31 - 1
       INT_MIN = -(2 ** 31)
@@ -145,7 +235,14 @@ describe 'course: algorithms/strings', ->
     expect(myAtoi '91283472332').toBe 2147483647
     expect(myAtoi 'words 987').toBe 0
 
+  # Test · 11. Roman to integer: if value < next value, subtract; else add; O(n) / O(1)
+  # Setup    v = {I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000}
+  # Example    expect(romanToInt 'MCMXCIV').toBe 1994
   it '11. Roman to integer: if value < next value, subtract; else add; O(n) / O(1)', ->
+    # Function · romanToInt
+    # Use the next Roman numeral's value to decide whether the current one subtracts or adds.
+    # In the body    total
+    # Example    romanToInt 'MCMXCIV'
     romanToInt = (s) ->
       v = {I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000}
       total = 0
@@ -156,7 +253,14 @@ describe 'course: algorithms/strings', ->
     expect(romanToInt 'LVIII').toBe 58
     expect(romanToInt 'I').toBe 1
 
+  # Test · 12. KMP failure table (LPS: longest proper prefix that is also a suffix): lps[i] for pattern[0..i]; O(m) / O(m)
+  # Setup    lps = (new Array p.length).fill 0
+  # Example    expect(buildLPS 'aabaaab').toEqual [0, 1, 0, 1, 2, 2, 3]
   it '12. KMP failure table (LPS: longest proper prefix that is also a suffix): lps[i] for pattern[0..i]; O(m) / O(m)', ->
+    # Function · buildLPS
+    # Build lps.
+    # First step    lps = (new Array p.length).fill 0
+    # Example    buildLPS p
     buildLPS = (p) ->
       lps = (new Array p.length).fill 0
       i = 1
@@ -170,6 +274,10 @@ describe 'course: algorithms/strings', ->
           lps[i++] = 0
       lps
     # KMP search: on mismatch jump j = lps[j-1] instead of restarting; O(n + m)
+    # Function · kmpSearch
+    # Reuse matched pattern prefixes to continue a search after a mismatch without rescanning text.
+    # In the body    -1
+    # Example    kmpSearch 'abxabcabcaby', 'abcaby'
     kmpSearch = (text, p) ->
       return 0 if p.length is 0
       lps = buildLPS p

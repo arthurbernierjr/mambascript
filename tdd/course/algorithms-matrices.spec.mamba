@@ -1,3 +1,7 @@
+# MambaScript · algorithms-matrices.spec.mamba
+# Exercise algorithms matrices through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/algorithms-matrices.spec.mamba
+
 # Course corpus: algorithms/matrices.js from the Super Coder prep library, in MambaScript 2.0.
 # WHAT   : grid[r][c] indexing, traversal orders, in-place transforms, grid-as-graph search.
 # TELL   : "m x n grid", "rotate image", "spiral", "islands", "flood fill", "neighbors", "cells",
@@ -9,19 +13,46 @@
 # 1. Directions idiom + in-bounds helper: iterate neighbors with one loop
 DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
+# Function · inBounds
+# Guard both coordinates before using them as matrix indices.
+# Example    inBounds g, nr, nc
 inBounds = (g, r, c) -> r >= 0 and c >= 0 and r < g.length and c < g[0].length
+# Function · neighbors
+# Select valid adjacent coordinates so a traversal never steps outside the grid.
+# First step    dirs.map(([dr, dc]) -> [r + dr, c + dc]).filter(([nr, nc]) -> inBounds g, nr, nc)
+# Example    neighbors g3, 0, 0
 neighbors = (g, r, c, dirs = DIRS4) ->
+  # Callback · dirs.map
+  # In neighbors, the callback evaluates [r + dr, c + dc].
+  # Example    [r + dr, c + dc]
   dirs.map(([dr, dc]) -> [r + dr, c + dc]).filter(([nr, nc]) -> inBounds g, nr, nc)
 g3 = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
 
+# Suite · course: algorithms/matrices
+# Includes 3. Transpose: out[c][r] = g[r][c]; works for non-square; O(mn), 9. Number of islands (DFS):
+# sink visited land; O(mn).
+# Example    npm test -- --runInBand tdd/course/algorithms-matrices.spec.mamba
 describe 'course: algorithms/matrices', ->
+  # Test · 1. Directions idiom + in-bounds helper: iterate neighbors with one loop
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(neighbors g3, 0, 0).toEqual [[1, 0], [0, 1]]
   it '1. Directions idiom + in-bounds helper: iterate neighbors with one loop', ->
     expect(neighbors g3, 0, 0).toEqual [[1, 0], [0, 1]]
     expect(neighbors(g3, 1, 1, DIRS8).length).toBe 8
     expect(inBounds g3, 3, 0).toBe no
 
+  # Test · 2. Traverse row-major / col-major: row-major is cache-friendly and matches memory layout
+  # Setup    rowMajor = (g) -> g.flat()
+  # Example    expect(rowMajor g3).toEqual [1, 2, 3, 4, 5, 6, 7, 8, 9]
   it '2. Traverse row-major / col-major: row-major is cache-friendly and matches memory layout', ->
+    # Function · rowMajor
+    # Visit every column in the current row before moving to the next row.
+    # Example    rowMajor g3
     rowMajor = (g) -> g.flat()
+    # Function · colMajor
+    # Visit each row of a column before advancing to the next column.
+    # First step    out = []
+    # Example    colMajor g3
     colMajor = (g) ->
       out = []
       forEvery c in [0...g[0].length]
@@ -32,12 +63,25 @@ describe 'course: algorithms/matrices', ->
     expect(colMajor g3).toEqual [1, 4, 7, 2, 5, 8, 3, 6, 9]
     # create m x n: Array.from {length: m}, -> (new Array n).fill 0   -- NEVER (new Array m).fill [] (shared row!)
 
+  # Test · 3. Transpose: out[c][r] = g[r][c]; works for non-square; O(mn)
+  # Setup    transpose = (g) -> g[0].map (_, c) -> g.map (row) -> row[c]
+  # Example    expect(transpose [[1, 2, 3], [4, 5, 6]]).toEqual [[1, 4], [2, 5], [3, 6]]
   it '3. Transpose: out[c][r] = g[r][c]; works for non-square; O(mn)', ->
+    # Function · transpose
+    # Read corresponding cells across rows to turn each original column into a row.
+    # Example    transpose [[1, 2, 3], [4, 5, 6]]
     transpose = (g) -> g[0].map (_, c) -> g.map (row) -> row[c]
     expect(transpose [[1, 2, 3], [4, 5, 6]]).toEqual [[1, 4], [2, 5], [3, 6]]
     expect(transpose [[1]]).toEqual [[1]]
 
+  # Test · 4. Rotate 90 clockwise in place: transpose then reverse each row. CCW: transpose then reverse each COLUMN (or reverse rows…
+  # Setup    n = m.length
+  # Example    expect(rotateCW [[1, 2, 3], [4, 5, 6], [7, 8, 9]]).toEqual [[7, 4, 1], [8, 5, 2], [9, 6, 3]]
   it '4. Rotate 90 clockwise in place: transpose then reverse each row. CCW: transpose then reverse each COLUMN (or reverse rows first); O(n^2) / O(1)', ->
+    # Function · rotateCW
+    # Map matrix positions to their locations after a quarter turn clockwise.
+    # First step    n = m.length
+    # Example    rotateCW [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
     rotateCW = (m) ->
       n = m.length
       forEvery r in [0...n] # transpose
@@ -45,6 +89,10 @@ describe 'course: algorithms/matrices', ->
           [m[r][c], m[c][r]] = [m[c][r], m[r][c]]
       row.reverse() forEvery row in m
       m
+    # Function · rotateCCW
+    # Move matrix entries through a quarter turn counterclockwise.
+    # First step    row.reverse() forEvery row in m # reverse rows first ...
+    # Example    rotateCCW [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
     rotateCCW = (m) ->
       row.reverse() forEvery row in m # reverse rows first ...
       n = m.length
@@ -56,7 +104,14 @@ describe 'course: algorithms/matrices', ->
     expect(rotateCCW [[1, 2, 3], [4, 5, 6], [7, 8, 9]]).toEqual [[3, 6, 9], [2, 5, 8], [1, 4, 7]]
     expect(rotateCW [[1]]).toEqual [[1]]
 
+  # Test · 5. Spiral order: four shrinking boundaries top/bottom/left/right; check bounds before bottom row and left col; O(mn)
+  # Setup    out = []
+  # Example    expect(spiralOrder [[1, 2, 3], [4, 5, 6], [7, 8, 9]]).toEqual [1, 2, 3, 6, 9, 8, 7, 4, 5]
   it '5. Spiral order: four shrinking boundaries top/bottom/left/right; check bounds before bottom row and left col; O(mn)', ->
+    # Function · spiralOrder
+    # Traverse the current perimeter before shrinking the boundaries to the next layer.
+    # First step    out = []
+    # Example    spiralOrder [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
     spiralOrder = (m) ->
       out = []
       return out if m.length is 0
@@ -82,7 +137,14 @@ describe 'course: algorithms/matrices', ->
     expect(spiralOrder [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]]).toEqual [1, 2, 3, 4, 8, 12, 11, 10, 9, 5, 6, 7]
     expect(spiralOrder [[1], [2], [3]]).toEqual [1, 2, 3]
 
+  # Test · 6. Set matrix zeroes, O(1) space: use row 0 / col 0 as the marker arrays; separate flag for col 0; O(mn) / O(1)
+  # Setup    R = m.length
+  # Example    expect(setZeroes [[1, 1, 1], [1, 0, 1], [1, 1, 1]]).toEqual [[1, 0, 1], [0, 0, 0], [1, 0, 1]]
   it '6. Set matrix zeroes, O(1) space: use row 0 / col 0 as the marker arrays; separate flag for col 0; O(mn) / O(1)', ->
+    # Function · setZeroes
+    # Set zeroes.
+    # In the body    m
+    # Example    setZeroes [[1, 1, 1], [1, 0, 1], [1, 1, 1]]
     setZeroes = (m) ->
       R = m.length
       C = m[0].length
@@ -102,7 +164,14 @@ describe 'course: algorithms/matrices', ->
     expect(setZeroes [[0, 1, 2, 0], [3, 4, 5, 2], [1, 3, 1, 5]]).toEqual [[0, 0, 0, 0], [0, 4, 5, 0], [0, 3, 1, 0]]
     expect(setZeroes [[1]]).toEqual [[1]]
 
+  # Test · 7-8. Search 2D matrix I (fully sorted as flat): binary search on index 0..mn-1; O(log mn). II (rows and cols sorted),…
+  # Setup    R = m.length
+  # Example    expect(searchMatrixI [[1, 3, 5], [7, 9, 11]], 9).toBe yes
   it '7-8. Search 2D matrix I (fully sorted as flat): binary search on index 0..mn-1; O(log mn). II (rows and cols sorted), staircase: start top-right; too big -> left, too small -> down; O(m + n)', ->
+    # Function · searchMatrixI
+    # Search the rectangular matrix as one ordered sequence using row and column offsets.
+    # In the body    no
+    # Example    searchMatrixI [[1, 3, 5], [7, 9, 11]], 9
     searchMatrixI = (m, t) ->
       R = m.length
       C = m[0].length
@@ -114,6 +183,10 @@ describe 'course: algorithms/matrices', ->
         return yes if v is t
         if v < t then lo = mid + 1 else hi = mid - 1
       no
+    # Function · searchMatrixII
+    # Start in the upper right and eliminate one row or column after each comparison.
+    # In the body    no
+    # Example    searchMatrixII [[1, 4, 7], [2, 5, 8], [3, 6, 9]], 5
     searchMatrixII = (m, t) ->
       r = 0
       c = m[0].length - 1
@@ -126,9 +199,20 @@ describe 'course: algorithms/matrices', ->
     expect(searchMatrixII [[1, 4, 7], [2, 5, 8], [3, 6, 9]], 5).toBe yes
     expect(searchMatrixII [[1, 4, 7], [2, 5, 8], [3, 6, 9]], 10).toBe no
 
+  # Test · 9. Number of islands (DFS): sink visited land; O(mn)
+  # Setup    count = 0
+  # Example    expect(numIslands [['1', '1', '0', '0'], ['0', '1', '0', '1'], ['0', '0', '0', '1']]).toBe 2
   it '9. Number of islands (DFS): sink visited land; O(mn)', ->
+    # Function · numIslands
+    # Visit each connected land region once so adjacent land cells count as one island.
+    # In the body    count
+    # Example    numIslands [['1', '1', '0', '0'], ['0', '1', '0', '1'], ['0', '0', '0', '1']]
     numIslands = (grid) ->
       count = 0
+      # Function · sink
+      # Mark the entire connected land region as visited to prevent a second count.
+      # First step    return unless inBounds(grid, r, c) and grid[r][c] is '1'
+      # Example    sink r + dr, c + dc
       sink = (r, c) ->
         return unless inBounds(grid, r, c) and grid[r][c] is '1'
         grid[r][c] = '0'
@@ -143,10 +227,21 @@ describe 'course: algorithms/matrices', ->
     expect(numIslands [['1', '1', '0', '0'], ['0', '1', '0', '1'], ['0', '0', '0', '1']]).toBe 2
     expect(numIslands [['0']]).toBe 0
 
+  # Test · 10. Flood fill: DFS from (sr, sc) over cells equal to the original color; guard same-color no-op; O(mn)
+  # Check that a fill stops at the original region boundary even when the replacement color matches.
+  # Example    orig = img[sr][sc]
   it '10. Flood fill: DFS from (sr, sc) over cells equal to the original color; guard same-color no-op; O(mn)', ->
+    # Function · floodFill
+    # Change the connected region containing the starting pixel while preserving surrounding colors.
+    # First step    orig = img[sr][sc]
+    # Example    floodFill [[1, 1, 1], [1, 1, 0], [1, 0, 1]], 1, 1, 2
     floodFill = (img, sr, sc, color) ->
       orig = img[sr][sc]
       return img if orig is color
+      # Function · fill
+      # Check the grid boundaries before visiting neighboring cells in floodFill.
+      # First step    return unless inBounds(img, r, c) and img[r][c] is orig
+      # Example    fill r + dr, c + dc
       fill = (r, c) ->
         return unless inBounds(img, r, c) and img[r][c] is orig
         img[r][c] = color
@@ -157,11 +252,25 @@ describe 'course: algorithms/matrices', ->
     expect(floodFill [[1, 1, 1], [1, 1, 0], [1, 0, 1]], 1, 1, 2).toEqual [[2, 2, 2], [2, 2, 0], [2, 0, 1]]
     expect(floodFill [[0, 0], [0, 0]], 0, 0, 0).toEqual [[0, 0], [0, 0]] # same color: no infinite loop
 
+  # Test · 11. Max area of island: DFS returns 1 + sum of neighbors; O(mn)
+  # Setup    grid[r][c] = 0
+  # Example    expect(maxAreaOfIsland [[0, 1, 1, 0], [0, 1, 0, 0], [1, 0, 0, 1]]).toBe 3
   it '11. Max area of island: DFS returns 1 + sum of neighbors; O(mn)', ->
+    # Function · maxAreaOfIsland
+    # Count each connected region and retain the largest area.
+    # In the body    best
+    # Example    maxAreaOfIsland [[0, 1, 1, 0], [0, 1, 0, 0], [1, 0, 0, 1]]
     maxAreaOfIsland = (grid) ->
+      # Function · area
+      # Check the grid boundaries before visiting neighboring cells in maxAreaOfIsland.
+      # First step    return 0 unless inBounds(grid, r, c) and grid[r][c] is 1
+      # Example    area r + dr, c + dc
       area = (r, c) ->
         return 0 unless inBounds(grid, r, c) and grid[r][c] is 1
         grid[r][c] = 0
+        # Callback · DIRS4.reduce
+        # Handle DIRS4.reduce inside area with s, [dr, dc].
+        # Example    1 + DIRS4.reduce ((s, [dr, dc]) -> s + area r + dr, c + dc), 0
         1 + DIRS4.reduce ((s, [dr, dc]) -> s + area r + dr, c + dc), 0
       best = 0
       forEvery r in [0...grid.length]
@@ -171,7 +280,14 @@ describe 'course: algorithms/matrices', ->
     expect(maxAreaOfIsland [[0, 1, 1, 0], [0, 1, 0, 0], [1, 0, 0, 1]]).toBe 3
     expect(maxAreaOfIsland [[0, 0]]).toBe 0
 
+  # Test · 12. Rotting oranges (multi-source BFS): enqueue ALL rotten first; BFS by levels; answer = levels; fail if fresh remains; O(mn)
+  # Setup    q = []
+  # Example    expect(orangesRotting [[2, 1, 1], [1, 1, 0], [0, 1, 1]]).toBe 4
   it '12. Rotting oranges (multi-source BFS): enqueue ALL rotten first; BFS by levels; answer = levels; fail if fresh remains; O(mn)', ->
+    # Function · orangesRotting
+    # Spread the change one frontier per minute and detect fresh cells that remain unreachable.
+    # First step    q = []
+    # Example    orangesRotting [[2, 1, 1], [1, 1, 0], [0, 1, 1]]
     orangesRotting = (grid) ->
       q = []
       fresh = 0
@@ -200,7 +316,14 @@ describe 'course: algorithms/matrices', ->
     expect(orangesRotting [[2, 1, 1], [0, 1, 1], [1, 0, 1]]).toBe -1
     expect(orangesRotting [[0, 2]]).toBe 0
 
+  # Test · 13. Diagonal traversal (zigzag): cells on the same anti-diagonal share r + c; alternate direction by parity; O(mn)
+  # Setup    R = m.length
+  # Example    expect(findDiagonalOrder [[1, 2], [3, 4]]).toEqual [1, 2, 3, 4]
   it '13. Diagonal traversal (zigzag): cells on the same anti-diagonal share r + c; alternate direction by parity; O(mn)', ->
+    # Function · findDiagonalOrder
+    # Find diagonal order.
+    # In the body    out
+    # Example    findDiagonalOrder [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
     findDiagonalOrder = (m) ->
       R = m.length
       C = m[0].length
@@ -212,7 +335,14 @@ describe 'course: algorithms/matrices', ->
     expect(findDiagonalOrder [[1, 2, 3], [4, 5, 6], [7, 8, 9]]).toEqual [1, 2, 4, 7, 5, 3, 6, 8, 9]
     expect(findDiagonalOrder [[1, 2], [3, 4]]).toEqual [1, 2, 3, 4]
 
+  # Test · 14. Game of life neighbor counting: 8-dir count; encode next state in extra bits (bit 1) to stay in place; O(mn) / O(1)
+  # Setup    R = b.length
+  # Example    expect(gameOfLife [[1, 1], [1, 0]]).toEqual [[1, 1], [1, 1]]
   it '14. Game of life neighbor counting: 8-dir count; encode next state in extra bits (bit 1) to stay in place; O(mn) / O(1)', ->
+    # Function · gameOfLife
+    # Apply the neighbor rules using the previous generation's values throughout the update.
+    # First step    R = b.length
+    # Example    gameOfLife [[0, 1, 0], [0, 0, 1], [1, 1, 1], [0, 0, 0]]
     gameOfLife = (b) ->
       R = b.length
       C = b[0].length
@@ -230,7 +360,14 @@ describe 'course: algorithms/matrices', ->
     expect(gameOfLife [[0, 1, 0], [0, 0, 1], [1, 1, 1], [0, 0, 0]]).toEqual [[0, 0, 0], [1, 0, 1], [0, 1, 1], [0, 1, 0]]
     expect(gameOfLife [[1, 1], [1, 0]]).toEqual [[1, 1], [1, 1]]
 
+  # Test · 15. Pascal's triangle: row[i][j] = row[i-1][j-1] + row[i-1][j]; edges are 1; O(n^2)
+  # Setup    out = []
+  # Example    expect(pascal 5).toEqual [[1], [1, 1], [1, 2, 1], [1, 3, 3, 1], [1, 4, 6, 4, 1]]
   it "15. Pascal's triangle: row[i][j] = row[i-1][j-1] + row[i-1][j]; edges are 1; O(n^2)", ->
+    # Function · pascal
+    # Build each row from adjacent values of the previous row with ones at the edges.
+    # First step    out = []
+    # Example    pascal 5
     pascal = (numRows) ->
       out = []
       forEvery i in [0...numRows]
@@ -242,13 +379,28 @@ describe 'course: algorithms/matrices', ->
     expect(pascal 5).toEqual [[1], [1, 1], [1, 2, 1], [1, 3, 3, 1], [1, 4, 6, 4, 1]]
     expect(pascal 0).toEqual []
 
+  # Test · 16. Word search (grid DFS + backtrack): mark '#', try 4 dirs, restore; O(mn * 3^L)
+  # Setup    ch = board[r][c]
+  # Example    ok = DIRS4.some ([dr, dc]) -> dfs r + dr, c + dc, i + 1
   it "16. Word search (grid DFS + backtrack): mark '#', try 4 dirs, restore; O(mn * 3^L)", ->
+    # Function · exist
+    # Look for a path spelling the word without visiting a board cell twice in one path.
+    # In the body    found
+    # Example    exist wb, 'SEE'
     exist = (board, word) ->
+      # Function · dfs
+      # Visit one branch of exist before returning to its siblings so the traversal retains the current
+      # path.
+      # In the body    ok
+      # Example    dfs r + dr, c + dc, i + 1
       dfs = (r, c, i) ->
         return yes if i is word.length
         return no unless inBounds(board, r, c) and board[r][c] is word[i]
         ch = board[r][c]
         board[r][c] = '#'
+        # Callback · DIRS4.some
+        # In dfs, the callback evaluates dfs r + dr, c + dc, i + 1.
+        # Example    dfs r + dr, c + dc, i + 1
         ok = DIRS4.some ([dr, dc]) -> dfs r + dr, c + dc, i + 1
         board[r][c] = ch
         ok

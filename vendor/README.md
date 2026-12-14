@@ -22,7 +22,8 @@ and the 5-argument `SyntaxError` constructor (changed in 0.8.0).
 ## In-house patches (`patches/<name>.diff`, pristine → vendored)
 
 - **escodegen**: `require('estraverse')` / `require('source-map')` made relative to this
-  directory; `AwaitExpression` added to `Syntax`/`Precedence` and printed as `await x`;
+  directory. Native exponentiation groups unary bases and nested powers correctly.
+  `AwaitExpression` added to `Syntax`/`Precedence` and printed as `await x`;
   `FunctionExpression`, `FunctionDeclaration` and method properties print `async ` when
   `node.async` is true; the esprima-based `options.parse` re-parsing path is removed;
   `exports.version` is a literal instead of reading `package.json`; an expression
@@ -34,7 +35,9 @@ and the 5-argument `SyntaxError` constructor (changed in 0.8.0).
   (its only dependency); API unchanged, `SourceMapConsumer` stays synchronous.
 - **mambacodegen**: unchanged. It cannot print the 2.0 `AwaitOp` node.
 - **pegjs** (`bin/pegjs`): `util.puts`/`util.error` replaced with `console.log`/`console.error`
-  (removed from modern Node). `lib/` unchanged.
+  (removed from modern Node). The code generator has one optional template hook.
+  `scripts/peg-parser.mamba` uses it to omit impossible failure paths in sequences,
+  retain the grammar's position lookup and keep diagnostic escaping in scope.
 
 Only the files MambaScript needs were copied (no tests, build files or package manifests
 except pegjs's `package.json`, kept for its version string).

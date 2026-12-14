@@ -1,0 +1,254 @@
+# Build the fallback parser for scripts/lib.js from the grammar on stdin.
+# Only specialize PEG's pinned templates here. The default fast parser is independent.
+grab fs from 'node:fs'
+grab PEG from '../tools/pegjs'
+
+# markMatches annotates sequence operands whose result cannot be PEG's failure sentinel.
+# An optional match returns "" when absent, repetition returns an array. A label
+# preserves its child's result. Actions can return null and must keep their checks.
+# Example    in "head _ tail", _ = __? cannot trigger a rewind, but tail still can.
+markMatches = (node, totalRules) ->
+  forEvery child in node.elements or node.alternatives or []
+    markMatches child, totalRules
+  if node.expression
+    markMatches node.expression, totalRules
+  node.alwaysMatches = consider node.type
+    when 'optional', 'zero_or_more' then yes
+    when 'rule_ref' then totalRules.has node.name
+    when 'labeled' then node.expression.alwaysMatches
+    otherwise no
+
+# locate catches template drift when upgrading PEG. Silently splicing the wrong
+# section could change the parser even if the generated file still parses.
+# Example    locate lines, 'function text() {'
+locate = (lines, start) ->
+  index = lines.findIndex (line) -> line.trim() is start
+  if index < 0
+    panic make Error "Unknown PEG template. Expected #{start}"
+  index
+
+# Function · dependencies
+# Collect references in the PEG expression tree without following them. Labels,
+# choices and predicates all matter because they can invoke a rule recursively.
+# Example    dependencies rule.expression, names records nested rule references.
+dependencies = (expression, names) ->
+  if expression.type is 'rule_ref'
+    names.add expression.name
+  if expression.expression
+    dependencies expression.expression, names
+  forEvery child in expression.elements or expression.alternatives or []
+    dependencies child, names
+  return
+
+# Function · classifyRules
+# A wrapper on a recursive path adds a stack frame on every descent. Inline the
+# cache lookup on cycles and share one implementation on all other paths.
+# Example    value → group → value marks both productions as recursive.
+classifyRules = (rules) ->
+  edges = make Map
+  forEvery rule in rules
+    names = make Set
+    dependencies rule.expression, names
+    edges.set rule.name, names
+  forEvery rule in rules
+    pending = Array.from edges.get(rule.name)
+    visited = make Set
+    while pending.length
+      name = pending.pop()
+      if name is rule.name
+        rule.recursive = yes
+        break
+      continue if visited.has name
+      visited.add name
+      pending.push Array.from(edges.get(name))...
+  return
+
+# Function · shareCache
+# Each rule indexes results by numeric offset. An entry stores the end position
+# even for a null result, which is a cached failure rather than a cache miss.
+# Example    the second read of an identifier at offset 7 restores the earlier
+# end position without rescanning the input. Each parse owns its own maps.
+shareCache = (sources, ast) ->
+  classifyRules ast.rules
+  lines = sources.grammar
+  index = locate lines, 'var cache = {};'
+  lines.splice index, 1
+  # Bind nonrecursive rule functions before the entry point is looked up.
+  start = locate lines, '#for rule in node.rules'
+  rules = lines.splice start, locate(lines,'function cleanupExpected(expected) {') - start
+  at = locate lines, 'var parseFunctions = {'
+  helpers = [
+    '      // replay restores the cursor even when a cached result is null.'
+    '      function replay(entry) {'
+    '        pos = entry.nextPos;'
+    '        return entry.result;'
+    '      }'
+    '      // remember stores the parsed value and returns it to the caller.'
+    '      function remember(entries, start, result) {'
+    '        entries.set(start, {nextPos: pos, result: result});'
+    '        return result;'
+    '      }'
+    '      // memoize shares the lookup code outside recursive call paths.'
+    '      function memoize(match) {'
+    '        var entries = new Map();'
+    '        return function readRule() {'
+    '          var prior = entries.get(pos);'
+    '          if (prior) return replay(prior);'
+    '          return remember(entries, pos, match());'
+    '        };'
+    '      }'
+  ]
+  lines.splice at, 0, helpers..., rules...
+  sources.rule = [
+    '#if node.recursive'
+    '  var cache_#{node.name} = new Map();'
+    '  function parse_#{node.name}() {'
+    '    var start = pos, prior = cache_#{node.name}.get(start);'
+    '    if (prior) return replay(prior);'
+    '#else'
+    '  var parse_#{node.name} = memoize(function match_#{node.name}() {'
+    '#end'
+    '  #if node.registerCount > 0'
+    '    var #{map(range(node.registerCount), r).join(", ")};'
+    '  #end'
+    '  #block emit(node.expression)'
+    '#if node.recursive'
+    '    return remember(cache_#{node.name}, start, #{r(node.expression.resultIndex)});'
+    '  }'
+    '#else'
+    '    return #{r(node.expression.resultIndex)};'
+    '  });'
+    '#end'
+  ]
+
+# Function · shareLookahead
+# Both forms inspect a pattern without consuming it. Restore the cursor and
+# error-reporting depth together, including when a nested predicate fails.
+# Example    !identifierPart after a keyword must reject a longer identifier.
+shareLookahead = (sources) ->
+  forEvery kind in ['simple_and','simple_not']
+    success = if kind is 'simple_and' then 'true' otherwise 'false'
+    sources[kind] = [
+      '#{r(node.posIndex)} = pos;'
+      'reportFailures++;'
+      '#block emit(node.expression)'
+      '#{r(node.resultIndex)} = lookahead(#{r(node.posIndex)}, #{r(node.resultIndex)}, ' + success + ');'
+    ]
+  start = locate sources.grammar, 'function matchFailed(failure) {'
+  sources.grammar.splice start, 0, [
+    '      // lookahead restores the caller position for both predicate polarities.'
+    '      function lookahead(start, value, positive) {'
+    '        reportFailures--;'
+    '        pos = start;'
+    '        return (value !== null) === positive ? "" : null;'
+    '      }'
+  ]...
+
+# Function · shareRewind
+# A failed child has already restored the cursor. Only the action itself can
+# reject a successful child, for example when a constructor key must be
+# reinterpreted as a method. Preserve PEG's action arguments and reportedPos.
+# Example    a failed sequence and a rejected action both rewind to their own entry.
+shareRewind = (sources) ->
+  action = sources.action
+  rollback = locate action, 'if (#{r(node.resultIndex)} === null) {'
+  action.splice rollback - 1, 4, [
+    '  rewindIfFailed(#{r(node.posIndex)}, #{r(node.resultIndex)});'
+    '}'
+  ]...
+
+  start = locate sources.grammar, 'function matchFailed(failure) {'
+  sources.grammar.splice start, 0, [
+    '      // A null result rejects the match. An empty string is a success.'
+    '      function rewindIfFailed(start, value) {'
+    '        if (value === null) pos = start;'
+    '      }'
+  ]...
+
+# configure runs after PEG assigns registers. Keep each operand's evaluation
+# (and its captured value), omitting only the redundant null check and rewind.
+# Move escape beside quote so error messages use PEG's escapes in every runtime.
+# Example    PEG.buildParser grammar, {cache: yes, configureTemplates: configure}
+configure = (sources, ast) ->
+  shareCache sources, ast
+  shareLookahead sources
+  shareRewind sources
+  totalRules = make Set
+  forEvery rule in ast.rules when rule.expression.type in ['optional', 'zero_or_more']
+    totalRules.add rule.name
+  forEvery rule in ast.rules
+    markMatches rule.expression, totalRules
+  # Each sequence has its own result and saved-position registers. Reserve a
+  # single failure exit instead of copying a rollback after every operand.
+  # A successful match writes the result array in sequence.inner. A failed
+  # operand leaves null in the result and breaks directly to the rewind.
+  sources.sequence = [
+    '#{r(node.posIndex)} = pos;'
+    '#{r(node.resultIndex)} = null;'
+    'sequence#{node.posIndex}: {'
+    '  #block code'
+    '}'
+    'rewindIfFailed(#{r(node.posIndex)}, #{r(node.resultIndex)});'
+  ]
+  sources['sequence.iteration'] = [
+    '#block emit(element)'
+    '#if !element.alwaysMatches'
+    '  if (#{r(element.resultIndex)} === null) {'
+    '    break sequence#{node.posIndex};'
+    '  }'
+    '#end'
+    '#block code'
+  ]
+
+  # Keep literal matching and failure reporting in one place. The helpers
+  # operate on PEG's local cursor, so they never copy the input or cross parses.
+  # Preserve PEG's original case-insensitive path if a future grammar uses it.
+  originalLiteral = sources.literal
+  sources.literal = [
+    '#if node.ignoreCase'
+  ].concat originalLiteral.map((line) -> '  ' + line), [
+    '#else'
+    '  #{r(node.resultIndex)} = readLiteral(#{string(node.value)}, #{string(string(node.value))});'
+    '#end'
+  ]
+  sources['class'] = [
+    '#{r(node.resultIndex)} = readClass(#{regexp}, #{string(node.rawText)});'
+  ]
+  lines = sources.grammar
+  tokens = [
+    '      // rejectToken records the expected token unless this is a lookahead.'
+    '      function rejectToken(expected) {'
+    '        if (reportFailures === 0) matchFailed(expected);'
+    '        return null;'
+    '      }'
+    '      // readLiteral advances only after the entire spelling matches.'
+    '      function readLiteral(value, expected) {'
+    '        if (!input.startsWith(value, pos)) return rejectToken(expected);'
+    '        pos += value.length;'
+    '        return value;'
+    '      }'
+    '      // readClass consumes one UTF-16 unit. Grammar rules compose surrogate pairs.'
+    '      function readClass(pattern, expected) {'
+    '        var unit = input.charAt(pos);'
+    '        if (!pattern.test(unit)) return rejectToken(expected);'
+    '        pos++;'
+    '        return unit;'
+    '      }'
+  ]
+  beforeRules = locate lines, 'function matchFailed(failure) {'
+  lines.splice beforeRules, 0, tokens...
+  check = locate lines, 'if (parseFunctions[startRule] === undefined) {'
+  lines[check] = '        if (!Object.prototype.hasOwnProperty.call(parseFunctions, startRule)) {'
+  pad = locate lines, 'function padLeft(input, padding, length) {'
+  position = locate lines, 'function computeReportedPosDetails() {'
+  # grammar.pegjs supplies its own indexed position lookup. Keep PEG's default
+  # when generating any grammar without that definition.
+  if ast.initializer?.code.includes 'function computeReportedPosDetails() {'
+    lines.splice position, locate(lines, 'function text() {') - position
+  helpers = lines.splice(pad, position - pad).map (line) -> line.slice 4
+  quoteIndex = locate lines, 'function quote(s) {'
+  sources.grammar = lines.slice(0, quoteIndex).concat helpers, lines.slice(quoteIndex)
+
+grammar = fs.readFileSync 0, 'utf8'
+source = PEG.buildParser grammar, {cache: yes, output: 'source', configureTemplates: configure}
+present "module.exports = #{source};"

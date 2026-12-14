@@ -1,21 +1,41 @@
+# MambaScript · test.spec.mamba
+# Exercise decision through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/decision/test.spec.mamba
+
 # Decision: the React / pragma element builder. Tested with a tiny fake pragma.
 Decision = require '../../decision'
 {Decision: DecisionClass} = require '../../lib/decision'
 
 ELEMENT = {}
 Pragma =
+  # Function · createElement
+  # Create element.
+  # In the body    {$$: ELEMENT, type, props: (props ? {}), children}
+  # Example    createElement type, props, children...
   createElement: (type, props, children...) ->
     {$$: ELEMENT, type, props: (props ? {}), children}
+  # Function · isValidElement
+  # In test, isValidElement evaluates x?.$$ is ELEMENT.
+  # Example    isValidElement x
   isValidElement: (x) -> x?.$$ is ELEMENT
 
+# Suite · Decision
+# Includes builds elements through the pragma, parses #id.class selectors and merges className.
+# Example    npm test -- --runInBand tdd/decision/test.spec.mamba
 describe 'Decision', ->
   $ = null
   tags = null
+  # Fixture · beforeEach
+  # Prepare shared state between cases so results stay independent.
+  # Example    tags = Decision Pragma
   beforeEach ->
     tags = Decision Pragma
     $ = tags.$
     return
 
+  # Test · is reachable as require("mambascript/decision") and MambaScript.Decision
+  # Require 'function' as the exact result of typeof Decision.
+  # Example    expect(typeof Decision).toBe 'function'
   it 'is reachable as require("mambascript/decision") and MambaScript.Decision', ->
     expect(typeof Decision).toBe 'function'
     expect(require('../../lib/module').Decision).toBe Decision
@@ -26,18 +46,27 @@ describe 'Decision', ->
       expect(typeof tags[name]).toBe 'function'
     return
 
+  # Test · builds elements through the pragma
+  # Setup    el = $ 'div', 'hello'
+  # Example    expect(el.type).toBe 'div'
   it 'builds elements through the pragma', ->
     el = $ 'div', 'hello'
     expect(el.type).toBe 'div'
     expect(el.children).toEqual ['hello']
     return
 
+  # Test · parses #id.class selectors and merges className
+  # Setup    el = tags.div '#app.dark.wide', className: 'extra'
+  # Example    expect(el.props.id).toBe 'app'
   it 'parses #id.class selectors and merges className', ->
     el = tags.div '#app.dark.wide', className: 'extra'
     expect(el.props.id).toBe 'app'
     expect(el.props.className.split(' ').sort()).toEqual ['dark', 'extra', 'wide']
     return
 
+  # Test · expands data attributes
+  # Setup    el = tags.span data: {icon: 'x', size: 2}
+  # Example    expect(el.props['data-icon']).toBe 'x'
   it 'expands data attributes', ->
     el = tags.span data: {icon: 'x', size: 2}
     expect(el.props['data-icon']).toBe 'x'
@@ -45,45 +74,86 @@ describe 'Decision', ->
     expect(el.props.data).toBeUndefined()
     return
 
+  # Test · collects nested children from a function body
+  # Setup    tags.li 'one'
+  # Example    expect(el.children.map (c) -> c.type).toEqual ['li', 'li']
   it 'collects nested children from a function body', ->
+    # Callback · tags.ul
+    # Build two sibling list items to check that the parent receives them in order.
+    # In the body    tags.li 'two'
+    # Example    el = tags.ul -> …
     el = tags.ul ->
       tags.li 'one'
       tags.li 'two'
+    # Callback · el.children.map
+    # In collects nested children from a function body, the callback evaluates c.type.
+    # Example    c.type
     expect(el.children.map (c) -> c.type).toEqual ['li', 'li']
     expect(el.children[1].children).toEqual ['two']
     return
 
+  # Test · accepts components (functions) as element types
+  # Setup    el = $ Comp, {x: 1}
+  # Example    expect(el.type).toBe Comp
   it 'accepts components (functions) as element types', ->
+    # Function · Comp
+    # Work with local state in decision.
+    # Example    Comp()
     Comp = ->
     el = $ Comp, {x: 1}
     expect(el.type).toBe Comp
     expect(el.props.x).toBe 1
     return
 
+  # Test · passes element children straight through
+  # Setup    inner = tags.b 'x'
+  # Example    expect(el.children[0]).toBe inner
   it 'passes element children straight through', ->
     inner = tags.b 'x'
     el = tags.p inner
     expect(el.children[0]).toBe inner
     return
 
+  # Test · self-closing tags refuse content
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(-> tags.br 'content').toThrow /br.*cannot contain children/
   it 'self-closing tags refuse content', ->
-    expect(-> tags.br 'content').toThrow /self closing/
+    # Callback · expect
+    # Supply a text child to a void tag and check that the diagnostic identifies that tag.
+    # Example    tags.br 'content'
+    expect(-> tags.br 'content').toThrow /br.*cannot contain children/
     return
 
+  # Test · pureComponent isolates the child stack
+  # Setup    Card = tags.pureComponent (props) -> tags.div props.title
+  # Example    expect(el.type).toBe 'div'
   it 'pureComponent isolates the child stack', ->
+    # Callback · tags.pureComponent
+    # In pureComponent isolates the child stack, the callback evaluates tags.div props.title.
+    # Example    tags.div props.title
     Card = tags.pureComponent (props) -> tags.div props.title
     el = Card {title: 'hi'}
     expect(el.type).toBe 'div'
     expect(el.children).toEqual ['hi']
     return
 
+  # Test · text pushes strings onto the current stack
+  # Setup    tags.text 'a'
+  # Example    expect(el.children).toEqual ['a', '1']
   it 'text pushes strings onto the current stack', ->
+    # Callback · tags.p
+    # Append text and a number as adjacent children of the same paragraph.
+    # In the body    tags.text 1
+    # Example    el = tags.p -> …
     el = tags.p ->
       tags.text 'a'
       tags.text 1
     expect(el.children).toEqual ['a', '1']
     return
 
+  # Test · exposes the class for advanced use
+  # Setup    d = new DecisionClass Pragma
+  # Example    expect(d.parseSelector('#x.a.b')).toEqual {id: 'x', classes: ['a', 'b']}
   it 'exposes the class for advanced use', ->
     d = new DecisionClass Pragma
     expect(d.parseSelector('#x.a.b')).toEqual {id: 'x', classes: ['a', 'b']}

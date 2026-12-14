@@ -1,3 +1,8 @@
+# MambaScript · underscore.mamba
+# Implement the built-in _ library. Keep collection, object and function helpers independent of
+# external runtime packages.
+# Entry points and helpers    escapeRegExp, _, _.each, _.map, _.reduce, _.reduceRight
+
 # **Underscore.mamba
 # (c) 2011 Jeremy Ashkenas, DocumentCloud Inc.**
 # Underscore is freely distributable under the terms of the
@@ -21,12 +26,14 @@
 # (see `builtinGlobals` in compiler.mamba) and it is also reachable as
 # `require('mambascript/stdlib')` or `grab _ from 'mambascript/stdlib'`.
 
-# Establish the object that gets thrown to break out of a loop iteration.
-# `StopIteration` is SOP on Mozilla.
-breaker = if typeof(StopIteration) is 'undefined' then '__break__' else StopIteration
+# Only breakLoop should interrupt iteration. A callback that throws an
+# ordinary string such as '__break__' must still reach its caller.
+breaker = Symbol 'MambaScript.breakLoop'
 
 
+# Function · escapeRegExp
 # Helper function to escape **RegExp** contents, because JS doesn't have one.
+# Example    escapeRegExp(c.end)
 escapeRegExp = (string) -> string.replace(/([.*+?^${}()|[\]\/\\])/g, '\\$1')
 
 
@@ -53,11 +60,11 @@ nativeEvery          = ArrayProto.every
 nativeSome           = ArrayProto.some
 nativeIndexOf        = ArrayProto.indexOf
 nativeLastIndexOf    = ArrayProto.lastIndexOf
-nativeIsArray        = Array.isArray
-nativeKeys           = Object.keys
 
 
+# Function · _
 # Create a safe reference to the Underscore object for use below.
+# Example    _(obj).chain()
 _ = (obj) -> new wrapper(obj)
 
 
@@ -84,13 +91,17 @@ _.VERSION = '1.1.0.FIX'
 
 # The cornerstone, an **each** implementation.
 # Handles objects implementing **forEach**, arrays, and raw objects.
+# Function · _.each
+# Visit each entry for a side effect. The iterator receives its value, position or key and the
+# original collection.
+# Example    _.each ['tea', 'coffee'], (drink) -> present drink
 _.each = (obj, iterator, context) ->
   return obj unless obj?
   try
     if nativeForEach and obj.forEach is nativeForEach
       obj.forEach iterator, context
     else if _.isNumber obj.length
-      iterator.call context, obj[i], i, obj for i in [0...obj.length]
+      iterator.call context, value, index, obj forEvery value, index in obj
     else
       iterator.call context, val, key, obj  for own key, val of obj
   catch e
@@ -100,9 +111,18 @@ _.each = (obj, iterator, context) ->
 
 # Return the results of applying the iterator to each element. Use JavaScript
 # 1.6's version of **map**, if possible.
+# Function · _.map
+# @reference map
+# Map applies a transformation to each item and collects the returned values in a new array. Use
+# it when every input should have a corresponding output. A callback that edits a shared object
+# can still affect the original data. Use filter first when some items should disappear.
+# Example    squares = _.map [2, 3], (n) -> n * n
 _.map = (obj, iterator, context) ->
   return obj.map(iterator, context) if nativeMap and obj.map is nativeMap
   results = []
+  # Callback · _.each
+  # Append the mapper's return value for each item, passing its index and source collection.
+  # Example    _.each obj, (value, index, list) -> …
   _.each obj, (value, index, list) ->
     results.push iterator.call context, value, index, list
   results
@@ -110,10 +130,17 @@ _.map = (obj, iterator, context) ->
 
 # **Reduce** builds up a single result from a list of values. Also known as
 # **inject**, or **foldl**. Uses JavaScript 1.8's version of **reduce**, if possible.
+# Function · _.reduce
+# Fold values into one result from left to right. Supply an initial value when the collection can
+# be empty.
+# Example    _.reduce [2, 3], ((total, n) -> total + n), 0
 _.reduce = (obj, iterator, memo, context) ->
   if nativeReduce and obj.reduce is nativeReduce
     iterator = _.bind iterator, context if context
     return obj.reduce iterator, memo
+  # Callback · _.each
+  # Replace the accumulator with the reducer's next result at each position.
+  # Example    _.each obj, (value, index, list) -> …
   _.each obj, (value, index, list) ->
     memo = iterator.call context, memo, value, index, list
   memo
@@ -121,6 +148,10 @@ _.reduce = (obj, iterator, memo, context) ->
 
 # The right-associative version of **reduce**, also known as **foldr**. Uses
 # JavaScript 1.8's version of **reduceRight**, if available.
+# Function · _.reduceRight
+# Accumulate from the final item back to the first. Use this when later entries must be applied
+# before earlier ones.
+# Example    _.reduceRight ['a', 'b'], ((out, s) -> out + s), ''
 _.reduceRight = (obj, iterator, memo, context) ->
   if nativeReduceRight and obj.reduceRight is nativeReduceRight
     iterator = _.bind iterator, context if context
@@ -130,8 +161,14 @@ _.reduceRight = (obj, iterator, memo, context) ->
 
 
 # Return the first value which passes a truth test.
+# Function · _.detect
+# Return the first value that passes the test. Stop searching once a match is available.
+# Example    _.detect [3, 8, 9], (n) -> n > 5
 _.detect = (obj, iterator, context) ->
   result = null
+  # Callback · _.each
+  # Stop at the first passing predicate and keep the original item as the result.
+  # Example    _.each obj, (value, index, list) -> …
   _.each obj, (value, index, list) ->
     if iterator.call context, value, index, list
       result = value
@@ -141,17 +178,31 @@ _.detect = (obj, iterator, context) ->
 
 # Return all the elements that pass a truth test. Use JavaScript 1.6's
 # **filter**, if it exists.
+# Function · _.filter
+# Keep values whose predicate succeeds, preserving their order. Useful when only part of a
+# collection belongs in the view.
+# Example    _.filter [2, 5, 9], (n) -> n > 4
 _.filter = (obj, iterator, context) ->
   return obj.filter iterator, context if nativeFilter and obj.filter is nativeFilter
   results = []
+  # Callback · _.each
+  # Retain items that satisfy the predicate in encounter order.
+  # Example    _.each obj, (value, index, list) -> …
   _.each obj, (value, index, list) ->
     results.push value if iterator.call context, value, index, list
   results
 
 
 # Return all the elements for which a truth test fails.
+# Function · _.reject
+# Discard entries that satisfy the predicate. Describe the unwanted items directly instead of
+# negating the condition at every call.
+# Example    _.reject [1, 2, 3], (n) -> n is 2
 _.reject = (obj, iterator, context) ->
   results = []
+  # Callback · _.each
+  # Retain items for which the predicate fails.
+  # Example    _.each obj, (value, index, list) -> …
   _.each obj, (value, index, list) ->
     results.push value if not iterator.call context, value, index, list
   results
@@ -159,10 +210,18 @@ _.reject = (obj, iterator, context) ->
 
 # Determine whether all of the elements match a truth test. Delegate to
 # JavaScript 1.6's **every**, if it is present.
+# Function · _.every
+# Stop at the first failing predicate. Use this to require a condition across the entire
+# collection.
+# Example    _.every [4, 8], (n) -> n > 0
 _.every = (obj, iterator, context) ->
   iterator ||= _.identity
   return obj.every iterator, context if nativeEvery and obj.every is nativeEvery
   result = true
+  # Callback · _.each
+  # Use _.breakLoop() unless (result = result and iterator.call(context, value, index, list)) to compute
+  # the value needed by _.every.
+  # Example    _.each obj, (value, index, list) -> …
   _.each obj, (value, index, list) ->
     _.breakLoop() unless (result = result and iterator.call(context, value, index, list))
   result
@@ -170,48 +229,74 @@ _.every = (obj, iterator, context) ->
 
 # Determine if at least one element in the object matches a truth test. Use
 # JavaScript 1.6's **some**, if it exists.
+# Function · _.some
+# Stop as soon as one value satisfies the predicate. This avoids visiting the rest when only
+# existence matters.
+# Example    _.some [0, 1], (n) -> n is 1
 _.some = (obj, iterator, context) ->
   iterator ||= _.identity
   return obj.some iterator, context if nativeSome and obj.some is nativeSome
   result = false
+  # Callback · _.each
+  # Stop searching after the first successful predicate.
+  # Example    _.each obj, (value, index, list) -> …
   _.each obj, (value, index, list) ->
     _.breakLoop() if (result = iterator.call(context, value, index, list))
   result
 
 
-# Determine if a given value is included in the array or object,
-# based on `===`.
+# Function · _.include
+# Determine if a given value is included in the array or object, based on `===`.
+# Example    _.include obj, target
 _.include = (obj, target) ->
   return _.indexOf(obj, target) isnt -1 if nativeIndexOf and obj.indexOf is nativeIndexOf
   return true for own key, val of obj when val is target
   false
 
 
+# Function · _.invoke
 # Invoke a method with arguments on every item in a collection.
+# Example    _.invoke obj, method
 _.invoke = (obj, method) ->
   args = _.rest arguments, 2
   (if method then val[method] else val).apply(val, args) for val in obj
 
 
 # Convenience version of a common use case of **map**: fetching a property.
+# Function · _.pluck
+# Extract the same field from each record to prepare a list of values in input order.
+# Example    _.pluck [{title: 'One'}, {title: 'Two'}], 'title'
 _.pluck = (obj, key) ->
+  # Callback · _.map
+  # Extract the requested property from each record in the collection.
+  # Example    val[key]
   _.map(obj, (val) -> val[key])
 
 
+# Function · _.max
 # Return the maximum item or (item-based computation).
+# Example    _.max obj, iterator, context
 _.max = (obj, iterator, context) ->
   return Math.max.apply(Math, obj) if not iterator and _.isArray(obj)
   result = computed: -Infinity
+  # Callback · _.each
+  # Compare the projected value with the best score and retain the corresponding maximum item.
+  # Example    _.each obj, (value, index, list) -> …
   _.each obj, (value, index, list) ->
     computed = if iterator then iterator.call(context, value, index, list) else value
     computed >= result.computed and (result = {value: value, computed: computed})
   result.value
 
 
+# Function · _.min
 # Return the minimum element (or element-based computation).
+# Example    _.min obj, iterator, context
 _.min = (obj, iterator, context) ->
   return Math.min.apply(Math, obj) if not iterator and _.isArray(obj)
   result = computed: Infinity
+  # Callback · _.each
+  # Keep the item with the smallest projection while preserving the first winner on ties.
+  # Example    _.each obj, (value, index, list) -> …
   _.each obj, (value, index, list) ->
     computed = if iterator then iterator.call(context, value, index, list) else value
     computed < result.computed and (result = {value: value, computed: computed})
@@ -219,71 +304,132 @@ _.min = (obj, iterator, context) ->
 
 
 # Sort the object's values by a criterion produced by an iterator.
+# Function · _.sortBy
+# Return the records in order of a computed key. Keep sorting rules local to the caller.
+# Example    _.sortBy ['apple', 'fig'], (fruit) -> fruit.length
 _.sortBy = (obj, iterator, context) ->
+  # Callback · _.map
+  # Pair each item with its sort criterion so the projection is evaluated before sorting.
+  # Example    _.sortBy [3, 1, 2], (n) -> n    yields [1, 2, 3].
   _.pluck(((_.map obj, (value, index, list) ->
     {value: value, criteria: iterator.call(context, value, index, list)}
+  # Callback · .sort
+  # Compare the precomputed criteria. Returning zero preserves input order for ties on a stable sort.
+  # Example    ).sort((left, right) -> …
   ).sort((left, right) ->
     a = left.criteria; b = right.criteria
     if a < b then -1 else if a > b then 1 else 0
   )), 'value')
 
 
+# Function · lookupIterator
 # A criterion may be a function or a property name.
+# Example    lookupIterator iterator
 lookupIterator = (value) ->
+  # Callback · if
+  # Read a named field when the caller supplies a property key instead of a function.
+  # Example    obj[value]
   if _.isFunction value then value else (obj) -> obj[value]
 
+# Function · putGroup
+# User-supplied keys can coincide with names inherited from Object.prototype.
+# Example    putGroup result, key, []
+putGroup = (target, key, value) ->
+  Object.defineProperty target, key, {value, enumerable: yes, writable: yes, configurable: yes}
+
 # Group values by the result of the iterator (or by a property name).
+# Function · _.groupBy
+# Collect values into arrays under their computed keys. Use this when several input records share a
+# category.
+# Example    _.groupBy [1, 2, 3], (n) -> n % 2
 _.groupBy = (obj, iterator, context) ->
   result = {}
   iterator = lookupIterator iterator
+  # Callback · _.each
+  # Create a bucket for each new key and append matching items in input order.
+  # Example    _.each obj, (value, index) -> …
   _.each obj, (value, index) ->
     key = iterator.call context, value, index, obj
-    (result[key] ?= []).push value
+    putGroup result, key, [] unless Object.hasOwn result, key
+    result[key].push value
   result
 
 # Index values by a unique key.
+# Function · _.indexBy
+# Keep one value per computed key for direct lookups. A later record with the same key replaces the
+# earlier value.
+# Example    _.indexBy [{id: 7}, {id: 9}], 'id'
 _.indexBy = (obj, iterator, context) ->
   result = {}
   iterator = lookupIterator iterator
+  # Callback · _.each
+  # Associate each derived key with its item, replacing an earlier value for the same key.
+  # Example    _.each obj, (value, index) -> …
   _.each obj, (value, index) ->
-    result[iterator.call context, value, index, obj] = value
+    key = iterator.call context, value, index, obj
+    putGroup result, key, value
   result
 
 # Count values per group.
+# Function · _.countBy
+# Count occurrences per key without retaining all the grouped records.
+# Example    _.countBy ['fig', 'pear', 'fig'], (word) -> word
 _.countBy = (obj, iterator, context) ->
   result = {}
   iterator = lookupIterator iterator
+  # Callback · _.each
+  # Increment the count belonging to this item's key, starting at zero for unseen keys.
+  # Example    _.each obj, (value, index) -> …
   _.each obj, (value, index) ->
     key = iterator.call context, value, index, obj
-    result[key] = (result[key] or 0) + 1
+    count = if Object.hasOwn(result, key) then result[key] otherwise 0
+    putGroup result, key, count + 1
   result
 
+# Function · _.initial
 # Everything but the last n entries of an array.
+# Example    _.initial array, n
 _.initial = (array, n) ->
   array[0...(array.length - (n ? 1))]
 
+# Function · _.union
 # The union of all passed-in arrays: unique items, in order.
+# Example    _.union()
 _.union = -> _.uniq _.flatten Array::slice.call(arguments)
 
+# Function · _.difference
 # Items of the first array that are not in any of the others.
+# Example    _.difference array
 _.difference = (array) ->
   rest = _.flatten Array::slice.call(arguments, 1)
+  # Callback · _.filter
+  # Exclude values found in the caller's removal list.
+  # Example    not _.include rest, value
   _.filter array, (value) -> not _.include rest, value
 
+# Function · _.defaults
 # Fill in undefined properties of obj with values from the defaults objects.
+# Example    _.defaults obj
 _.defaults = (obj) ->
   for source in Array::slice.call(arguments, 1)
     obj[key] = val for key, val of source when obj[key] is undefined
   obj
 
+# Function · _.after
 # Returns a function that runs only after being called n times.
+# Example    _.after times, func
 _.after = (times, func) ->
   return func() if times <= 0
+  # Callback · inline
+  # Delay execution until the required number of calls has been reached.
+  # Example    func.apply(this, arguments) if --times < 1
   -> func.apply(this, arguments) if --times < 1
 
 
-# Use a comparator function to figure out at what index an object should
-# be inserted so as to maintain order. Uses binary search.
+# Function · _.sortedIndex
+# Use a comparator function to figure out at what index an object should be inserted so as to maintain
+# order. Uses binary search.
+# Example    _.sortedIndex array, obj, iterator
 _.sortedIndex = (array, obj, iterator) ->
   iterator ||= _.identity
   low =  0
@@ -294,7 +440,9 @@ _.sortedIndex = (array, obj, iterator) ->
   low
 
 
+# Function · _.toArray
 # Convert anything iterable into a real, live array.
+# Example    _.toArray iterable
 _.toArray = (iterable) ->
   return []                   if (!iterable)
   return iterable.toArray()   if (iterable.toArray)
@@ -303,45 +451,65 @@ _.toArray = (iterable) ->
   _.values(iterable)
 
 
+# Function · _.size
 # Return the number of elements in an object.
+# Example    _.size obj
 _.size = (obj) -> _.toArray(obj).length
 
 
 # Array Functions
 # ---------------
 
-# Get the first element of an array. Passing `n` will return the first N
-# values in the array. Aliased as **head**. The `guard` check allows it to work
-# with **map**.
+# Function · _.first
+# Get the first element of an array. Passing `n` will return the first N values in the array. Aliased
+# as **head**. The `guard` check allows it to work with **map**.
+# Example    _.first array, n, guard
 _.first = (array, n, guard) ->
-  if n and not guard then slice.call(array, 0, n) else array[0]
+  if n? and not guard then slice.call(array, 0, n) else array[0]
 
 
 # Returns everything but the first entry of the array. Aliased as **tail**.
 # Especially useful on the arguments object. Passing an `index` will return
 # the rest of the values in the array from that index onward. The `guard`
 # check allows it to work with **map**.
+# Function · _.rest
+# Return a slice starting at the requested index, defaulting to the tail after the first item.
+# Example    _.rest array, index, guard
 _.rest = (array, index, guard) ->
   slice.call(array, if _.isUndefined(index) or guard then 1 else index)
 
 
-# Get the last element of an array.
+# Function · _.last
+# Read the final element while allowing the input collection to be absent.
+# Example    _.last array
 _.last = (array) -> array?[array.length - 1]
 
 
-# Trim out all falsy values from an array.
+# Function · _.compact
+# Return truthy values in their original order, dropping zero and the empty string along with other
+# falsey values.
+# Example    _.compact array
 _.compact = (array) -> item for item in array when item
 
 
 # Return a completely flattened version of an array.
+# Function · _.flatten
+# Recursively visit nested arrays and return their elements in order. Use this before operating on
+# one combined list.
+# Example    _.flatten [[1, 2], [3]]
 _.flatten = (array) ->
+  # Callback · _.reduce
+  # Append scalar values directly and recursively flatten nested arrays into the result.
+  # Example    _.flatten [1, [2, [3]]]    yields [1, 2, 3].
   _.reduce array, ((memo, value) ->
     return memo.concat(_.flatten(value)) if _.isArray value
     memo.push value
     memo), []
 
 
+# Function · _.without
 # Return a version of the array that does not contain the specified value(s).
+# Example    _.without array
 _.without = (array) ->
   values = _.rest arguments
   val for val in _.toArray(array) when not _.include values, val
@@ -349,6 +517,10 @@ _.without = (array) ->
 
 # Produce a duplicate-free version of the array. If the array has already
 # been sorted, you have the option of using a faster algorithm.
+# Function · _.uniq
+# Keep the first occurrence of each value, preserving input order. Use the sorted option only for
+# already sorted data.
+# Example    _.uniq [2, 1, 2]
 _.uniq = (array, isSorted) ->
   memo = []
   for el, i in _.toArray array
@@ -356,28 +528,42 @@ _.uniq = (array, isSorted) ->
   memo
 
 
-# Produce an array that contains every item shared between all the
-# passed-in arrays.
+# Function · _.intersect
+# Produce an array that contains every item shared between all the passed-in arrays.
+# Example    _.intersect array
 _.intersect = (array) ->
   rest = _.rest arguments
+  # Callback · _.select
+  # Consider each distinct input once before testing membership across the other arrays.
+  # Example    _.select _.uniq(array), (item) -> …
   _.select _.uniq(array), (item) ->
+    # Callback · _.all
+    # Require the candidate to appear in every remaining array.
+    # Example    _.all rest, (other) -> …
     _.all rest, (other) ->
       _.indexOf(other, item) >= 0
 
 
-# Zip together multiple lists into a single array -- elements that share
-# an index go together.
+# Function · _.zip
+# Zip together multiple lists into a single array -- elements that share an index go together.
+# Example    _.zip()
 _.zip = ->
+  return [] unless arguments.length
   length =  _.max _.pluck arguments, 'length'
   results = new Array length
-  for i in [0...length]
+  i = 0
+  while i < length
     results[i] = _.pluck arguments, String i
+    i++
   results
 
 
 # If the browser doesn't supply us with **indexOf** (I'm looking at you, MSIE),
 # we need this function. Return the position of the first occurrence of an
 # item in an array, or -1 if the item is not included in the array.
+# Function · _.indexOf
+# Find the first occurrence of a value and return a negative index when it is absent.
+# Example    _.indexOf array, item
 _.indexOf = (array, item) ->
   return array.indexOf item if nativeIndexOf and array.indexOf is nativeIndexOf
   i = 0; l = array.length
@@ -386,18 +572,24 @@ _.indexOf = (array, item) ->
   -1
 
 
-# Provide JavaScript 1.6's **lastIndexOf**, delegating to the native function,
-# if possible.
+# Function · _.lastIndexOf
+# Provide JavaScript 1.6's **lastIndexOf**, delegating to the native function, if possible.
+# Example    _.lastIndexOf array, item
 _.lastIndexOf = (array, item) ->
   return array.lastIndexOf(item) if nativeLastIndexOf and array.lastIndexOf is nativeLastIndexOf
   i = array.length
-  while i
-    if array[i] is item then return i else i--
+  while i > 0
+    i -= 1
+    return i if array[i] is item
   -1
 
 
 # Generate an integer Array containing an arithmetic progression. A port of
 # [the native Python **range** function](http://docs.python.org/library/functions.html#range).
+# Function · _.range
+# Build a sequence up to the exclusive stop value, optionally changing the step. Useful for
+# generating indices.
+# Example    _.range 0, 6, 2
 _.range = (start, stop, step) ->
   if arguments.length <= 1
     stop = start or 0
@@ -415,65 +607,104 @@ _.range = (start, stop, step) ->
 # Function Functions
 # ------------------
 
-# Create a function bound to a given object (assigning `this`, and arguments,
-# optionally). Binding with arguments is also known as **curry**.
+# Function · _.bind
+# Create a function bound to a given object (assigning `this`, and arguments, optionally). Binding with
+# arguments is also known as **curry**.
+# Example    _.bind func, obj
 _.bind = (func, obj) ->
   args = _.rest arguments, 2
+  # Callback · inline
+  # Prepend bound arguments to those supplied at call time and invoke the original receiver.
+  # Example    func.apply obj ? null, args.concat Array::slice.call(arguments)
   -> func.apply obj ? null, args.concat Array::slice.call(arguments)
 
 
-# Bind all of an object's methods to that object. Useful for ensuring that
-# all callbacks defined on an object belong to it.
+# Function · _.bindAll
+# Bind all of an object's methods to that object. Useful for ensuring that all callbacks defined on an
+# object belong to it.
+# Example    _.bindAll obj
 _.bindAll = (obj) ->
   funcs = if arguments.length > 1 then _.rest(arguments) else _.functions(obj)
+  # Callback · _.each
+  # Bind each selected method to its object so passing it as a callback preserves its receiver.
+  # Example    obj[f] = _.bind obj[f], obj
   _.each funcs, (f) -> obj[f] = _.bind obj[f], obj
   obj
 
 
-# Delays a function for the given number of milliseconds, and then calls
-# it with the arguments supplied.
+# Function · _.delay
+# Delays a function for the given number of milliseconds, and then calls it with the arguments
+# supplied.
+# Example    _.delay func, wait
 _.delay = (func, wait) ->
   args = _.rest arguments, 2
+  # Callback · setTimeout
+  # Invoke the delayed callback with the argument list captured when the timer was scheduled.
+  # Example    setTimeout((-> func.apply(func, args)), wait)
   setTimeout((-> func.apply(func, args)), wait)
 
 
 # Memoize an expensive function by storing its results.
 # Returns a function that will be executed at most one time, no matter how
 # often you call it. Useful for lazy initialization.
+# Function · _.once
+# Wrap an initializer so subsequent calls reuse the first result. This prevents repeating setup
+# work.
+# Example    startOnce = _.once initialize
 _.once = (func) ->
   ran = false
   memo = null
+  # Callback · inline
+  # Save the first invocation's result and reuse it on subsequent calls.
+  # Example    start = _.once initialize    Two calls to start() share one result.
   ->
     return memo if ran
     ran = true
     memo = func.apply this, arguments
 
+# Function · _.memoize
+# Cache results under a computed key. Choose a hasher when different inputs could otherwise share
+# the same cache entry.
+# Example    square = _.memoize (n) -> n * n
 _.memoize = (func, hasher) ->
-  memo = {}
+  memo = Object.create nothing
   hasher or= _.identity
+  # Callback · inline
+  # Derive a cache key from the current arguments and compute the result only on a cache miss.
+  # Example    key = hasher.apply this, arguments
   ->
     key = hasher.apply this, arguments
     return memo[key] if key of memo
     memo[key] = func.apply this, arguments
 
 
-# Defers a function, scheduling it to run after the current call stack has
-# cleared.
+# Function · _.defer
+# Defers a function, scheduling it to run after the current call stack has cleared.
+# Example    _.defer func
 _.defer = (func) ->
   _.delay.apply _, [func, 1].concat _.rest arguments
 
 
-# Returns the first function passed as an argument to the second,
-# allowing you to adjust arguments, run code before and after, and
-# conditionally execute the original function.
+# Function · _.wrap
+# Returns the first function passed as an argument to the second, allowing you to adjust arguments, run
+# code before and after, and conditionally execute the original function.
+# Example    _.wrap func, wrapper
 _.wrap = (func, wrapper) ->
-  -> wrapper.apply wrapper, [func].concat arguments
+  # Callback · args...
+  # Supply the wrapped function as the first argument while preserving the original receiver.
+  # Example    wrapper.call @, func, args...
+  (args...) -> wrapper.call @, func, args...
 
 
-# Returns a function that is the composition of a list of functions, each
-# consuming the return value of the function that follows.
+# Function · _.compose
+# Returns a function that is the composition of a list of functions, each consuming the return value of
+# the function that follows.
+# Example    _.compose()
 _.compose = ->
   funcs = arguments
+  # Callback · inline
+  # Pass the last function's result to its predecessor until the composition returns one value.
+  # Example    args = arguments
   ->
     args = arguments
     for i in [funcs.length - 1..0] by -1
@@ -484,45 +715,58 @@ _.compose = ->
 # Object Functions
 # ----------------
 
-# Retrieve the names of an object's properties.
-_.keys = nativeKeys or (obj) ->
-  return _.range 0, obj.length if _.isArray(obj)
-  key for key, val of obj
+# Function · _.keys
+# Return own enumerable string keys in the same order as Object.keys.
+# Example    _.keys {name: 'Ada', score: 7} gives ['name', 'score'].
+_.keys = Object.keys
 
-
+# Function · _.values
 # Retrieve the values of an object's properties.
+# Example    _.values obj
 _.values = (obj) ->
   _.map obj, _.identity
 
 
+# Function · _.functions
 # Return a sorted list of the function names available in Underscore.
+# Example    _.functions obj
 _.functions = (obj) ->
+  # Callback · _.filter
+  # Keep only property names whose values are callable.
+  # Example    _.isFunction(obj[key])
   _.filter(_.keys(obj), (key) -> _.isFunction(obj[key])).sort()
 
 
+# Function · _.extend
 # Extend a given object with all of the properties in a source object.
+# Example    _.extend obj
 _.extend = (obj) ->
   for source in _.rest(arguments)
     obj[key] = val for key, val of source
   obj
 
 
+# Function · _.clone
 # Create a (shallow-cloned) duplicate of an object.
+# Example    _.clone obj
 _.clone = (obj) ->
   return obj.slice 0 if _.isArray obj
   _.extend {}, obj
 
 
-# Create a deep copy of plain objects and arrays (Dates and RegExps are
-# copied, functions and other objects are shared). Cycles are preserved.
+# Function · _.cloneDeep
+# Create a deep copy of plain objects and arrays (Dates and RegExps are copied, functions and other
+# objects are shared). Cycles are preserved.
+# Example    _.cloneDeep {items: [1, 2]}
 _.cloneDeep = (obj, seen) ->
   return obj if not obj? or typeof obj isnt 'object'
-  seen ?= []
-  for pair in seen when pair[0] is obj
-    return pair[1]
+  # Index source objects by identity. A shared annotation can appear in many
+  # signatures, and scanning every prior pair for each edge becomes quadratic.
+  seen ?= make WeakMap()
+  return seen.get(obj) if seen.has obj
   if _.isArray obj
     copy = []
-    seen.push [obj, copy]
+    seen.set obj, copy
     copy.push _.cloneDeep(item, seen) for item in obj
     return copy
   return new Date(obj.getTime()) if obj instanceof Date
@@ -531,28 +775,30 @@ _.cloneDeep = (obj, seen) ->
   # the type checker relies on this for annotation nodes
   proto = Object.getPrototypeOf obj
   copy = if proto is Object.prototype or proto is null then {} else Object.create proto
-  seen.push [obj, copy]
+  seen.set obj, copy
   for own key, val of obj
     copy[key] = _.cloneDeep val, seen
   copy
 
 
-# Invokes interceptor with the obj, and then returns obj.
-# The primary purpose of this method is to "tap into" a method chain, in order to perform operations on intermediate results within the chain.
+# Function · _.tap
+# Invokes interceptor with the obj, and then returns obj. The primary purpose of this method is to "tap
+# into" a method chain, in order to perform operations on intermediate results within the chain.
+# Example    _.tap obj, interceptor
 _.tap = (obj, interceptor) ->
   interceptor obj
   obj
 
 
+# Function · _.isEqual
 # Perform a deep comparison to check if two objects are equal.
+# Example    _.isEqual a, b
 _.isEqual = (a, b) ->
   # Check object identity.
   return true if a is b
   # Different types?
   atype = typeof(a); btype = typeof(b)
   return false if atype isnt btype
-  # Basic equality test (watch out for coercions).
-  return true if `a == b`
   # One is falsy and the other truthy.
   return false if (!a and b) or (a and !b)
   # One of them implements an `isEqual()`?
@@ -580,46 +826,65 @@ _.isEqual = (a, b) ->
   true
 
 
+# Function · _.isEmpty
 # Is a given array or object empty?
+# Example    _.isEmpty obj
 _.isEmpty = (obj) ->
   return obj.length is 0 if _.isArray(obj) or _.isString(obj)
   return false for own key of obj
   true
 
 
+# Function · _.isElement
 # Is a given value a DOM element?
+# Example    _.isElement obj
 _.isElement   = (obj) -> obj and obj.nodeType is 1
 
 
-# Is a given value an array?
-_.isArray     = nativeIsArray or (obj) -> !!(obj and obj.concat and obj.unshift and not obj.callee)
+# Function · _.isArray
+# Recognize arrays across realms without trusting a caller's array-like methods.
+# Example    _.isArray [1,2] returns yes.
+_.isArray = Array.isArray
 
-
+# Function · _.isArguments
 # Is a given variable an arguments object?
-_.isArguments = (obj) -> obj and obj.callee
+# Example    _.isArguments obj
+_.isArguments = (obj) -> toString.call(obj) is '[object Arguments]'
 
 
+# Function · _.isFunction
 # Is the given value a function?
+# Example    _.isFunction obj
 _.isFunction  = (obj) -> !!(obj and obj.constructor and obj.call and obj.apply)
 
 
+# Function · _.isString
 # Is the given value a string?
+# Example    _.isString obj
 _.isString    = (obj) -> !!(obj is '' or (obj and obj.charCodeAt and obj.substr))
 
 
+# Function · _.isNumber
 # Is a given value a number?
+# Example    _.isNumber obj
 _.isNumber    = (obj) -> (obj is +obj) or toString.call(obj) is '[object Number]'
 
 
+# Function · _.isBoolean
 # Is a given value a boolean?
+# Example    _.isBoolean obj
 _.isBoolean   = (obj) -> obj is true or obj is false
 
 
+# Function · _.isDate
 # Is a given value a Date?
+# Example    _.isDate obj
 _.isDate      = (obj) -> !!(obj and obj.getTimezoneOffset and obj.setUTCFullYear)
 
 
+# Function · _.isRegExp
 # Is the given value a regular expression?
+# Example    _.isRegExp obj
 _.isRegExp    = (obj) -> !!(obj and obj.exec and (obj.ignoreCase or obj.ignoreCase is false))
 
 
@@ -630,41 +895,62 @@ _.isRegExp    = (obj) -> !!(obj and obj.exec and (obj.ignoreCase or obj.ignoreCa
 # FIX `isNaN(undefined) == true`, so we make sure it's a number first.
 # FIX _.isNaN       = (obj) -> _.isNumber(obj) and window.isNaN(obj)
 
-# Is the given value `NaN`? `NaN` happens to be the only value
-# in JavaScript that does not equal itself.
+# Function · _.isNaN
+# Is the given value `NaN`? `NaN` happens to be the only value in JavaScript that does not equal
+# itself.
+# Example    _.isNaN obj
 _.isNaN       = (obj) -> obj isnt obj
 
 
+# Function · _.isNull
 # Is a given value equal to null?
+# Example    _.isNull obj
 _.isNull      = (obj) -> obj is null
 
 
+# Function · _.isUndefined
 # Is a given variable undefined?
+# Example    _.isUndefined obj
 _.isUndefined = (obj) -> typeof obj is 'undefined'
 
 
 # Utility Functions
 # -----------------
 
+# Function · _.noConflict
 # `noConflict` is kept for API compatibility; there is no global `_` to restore.
+# Example    _.noConflict()
 _.noConflict = -> this
 
 
+# Function · _.identity
 # Keep the identity function around for default iterators.
+# Example    _.identity value
 _.identity = (value) -> value
 
 
-# Run a function `n` times.
+# Function · _.times
+# Call the iterator once for each zero-based index with the optional receiver and collect its results.
+# Example    _.times 3, (i) -> i * 2
 _.times = (n, iterator, context) ->
-  iterator.call context, i for i in [0...n]
+  results = []
+  i = 0
+  while i < n
+    results.push iterator.call context, i
+    i++
+  results
 
 
-# Break out of the middle of an iteration.
+# Function · _.breakLoop
+# Throw the library's private sentinel so a cooperating iterator can stop early.
+# Example    _.breakLoop()
 _.breakLoop = -> throw breaker
 
 
-# Add your own custom functions to the Underscore object, ensuring that
-# they're correctly added to the OOP wrapper as well.
+# Function · _.mixin
+# Add your own custom functions to the Underscore object, ensuring that they're correctly added to the
+# OOP wrapper as well.
+# Example    _.mixin obj
 _.mixin = (obj) ->
   for name in _.functions(obj)
     addToWrapper name, _[name] = obj[name]
@@ -673,6 +959,9 @@ _.mixin = (obj) ->
 # Generate a unique integer id (unique within the entire client session).
 # Useful for temporary DOM ids.
 idCounter = 0
+# Function · _.uniqueId
+# Combine the optional prefix with a counter that advances on each call.
+# Example    _.uniqueId prefix
 _.uniqueId = (prefix) ->
   (prefix or '') + idCounter++
 
@@ -686,10 +975,11 @@ _.templateSettings = {
 }
 
 
-# JavaScript templating a-la **ERB**, pilfered from John Resig's
-# *Secrets of the JavaScript Ninja*, page 83.
-# Single-quote fix from Rick Strahl.
-# With alterations for arbitrary delimiters, and to preserve whitespace.
+# Function · _.template
+# JavaScript templating a-la **ERB**, pilfered from John Resig's *Secrets of the JavaScript Ninja*,
+# page 83. Single-quote fix from Rick Strahl. With alterations for arbitrary delimiters, and to
+# preserve whitespace.
+# Example    _.template str, data
 _.template = (str, data) ->
   c = _.templateSettings
   endMatch = new RegExp("'(?=[^"+c.end.substr(0, 1)+"]*"+escapeRegExp(c.end)+")","g")
@@ -727,21 +1017,29 @@ _.methods  = _.functions
 # Setup the OOP Wrapper
 # ---------------------
 
-# If Underscore is called as a function, it returns a wrapped object that
-# can be used OO-style. This wrapper holds altered versions of all the
-# underscore functions. Wrapped objects may be chained.
+# Function · wrapper
+# If Underscore is called as a function, it returns a wrapped object that can be used OO-style. This
+# wrapper holds altered versions of all the underscore functions. Wrapped objects may be chained.
+# Example    wrapper obj
 wrapper = (obj) ->
   this._wrapped = obj
   this
 
 
+# Function · result
 # Helper function to continue chaining intermediate results.
+# Example    result[key].push value
 result = (obj, chain) ->
   if chain then _(obj).chain() else obj
 
 
+# Function · addToWrapper
 # A method to easily add functions to the OOP wrapper.
+# Example    addToWrapper name, _[name] = obj[name]
 addToWrapper = (name, func) ->
+  # Function · wrapper.prototype[name]
+  # Prepend the wrapped value to the method arguments and preserve chaining when enabled.
+  # Example    wrapper.prototype[name]()
   wrapper.prototype[name] = ->
     args = _.toArray arguments
     unshift.call args, this._wrapped
@@ -752,26 +1050,40 @@ addToWrapper = (name, func) ->
 _.mixin _
 
 
+# Callback · _.each
 # Add all mutator Array functions to the wrapper.
+# Example    _.each ['pop', 'push', 'reverse', 'shift', 'sort', 'splice', 'unshift'], (name) -> …
 _.each ['pop', 'push', 'reverse', 'shift', 'sort', 'splice', 'unshift'], (name) ->
   method = Array.prototype[name]
+  # Function · wrapper.prototype[name]
+  # Apply an in-place array operation and keep the wrapped collection as the chain value.
+  # Example    wrapper.prototype[name]()
   wrapper.prototype[name] = ->
     method.apply(this._wrapped, arguments)
     result(this._wrapped, this._chain)
 
 
+# Callback · _.each
 # Add all accessor Array functions to the wrapper.
+# Example    _.each ['concat', 'join', 'slice'], (name) -> …
 _.each ['concat', 'join', 'slice'], (name) ->
   method = Array.prototype[name]
+  # Function · wrapper.prototype[name]
+  # Wrap the nonmutating array method's return value when a chain is active.
+  # Example    wrapper.prototype[name]()
   wrapper.prototype[name] = ->
     result(method.apply(this._wrapped, arguments), this._chain)
 
 
+# Function · wrapper::chain
 # Start chaining a wrapped Underscore object.
+# Example    wrapper::chain()
 wrapper::chain = ->
   this._chain = true
   this
 
 
+# Function · wrapper::value
 # Extracts the result from a wrapped and chained object.
+# Example    wrapper::value()
 wrapper::value = -> this._wrapped

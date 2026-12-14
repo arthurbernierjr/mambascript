@@ -1,0 +1,6 @@
+cfg = {server: {port: 80}, debug: no}
+{
+  server: {port}  # comment inside a pattern
+  debug
+} = cfg
+present port, debug

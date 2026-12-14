@@ -1,0 +1,153 @@
+# Compile matching order fulfilment and learning applications. Every run
+# checks real outputs before timing. No compiler or app output is cached.
+# Run    npm run bench:apps -- --verify
+# Run    npm run bench:apps -- --json results.json
+grab assert from 'node:assert/strict'
+grab fs from 'node:fs'
+grab path from 'node:path'
+grab vm from 'node:vm'
+grab {performance} from 'node:perf_hooks'
+grab api from '../lib/module'
+
+tsPath = path.join __dirname, '../lib.bench-ts/node_modules/typescript'
+unless fs.existsSync tsPath
+  panic make Error 'Install the comparator with npm install --prefix lib.bench-ts --no-save typescript@5.9.3'
+ts = require tsPath
+settings =
+  module: ts.ModuleKind.CommonJS
+  target: ts.ScriptTarget.ES2022
+  strict: yes
+  types: []
+  lib: ['lib.es2022.d.ts']
+  skipLibCheck: yes
+
+# Function · mambaOutput
+# Measure the full pipeline including optimization, JavaScript lowering and printing.
+# Example    mambaOutput app, yes rejects any reported type error.
+mambaOutput = (app, checked) ->
+  typeCheck = if checked then 'error' otherwise 'off'
+  tree = api.parse app.mamba, {raw: yes, optimise: yes, typeCheck, filename: app.name + '.mamba'}
+  api.js api.compile(tree, {bare: yes})
+
+libraries = make Map()
+
+# Function · tsOutput
+# A fresh program checks each application. Cache only standard library
+# declarations across trials so repeated disk reads do not dominate the result.
+# Example    tsOutput app, no uses transpileModule for the unchecked pair.
+tsOutput = (app, checked) ->
+  unless checked
+    return ts.transpileModule(app.typescript, {fileName: app.file, compilerOptions: settings}).outputText
+  host = ts.createCompilerHost settings
+  load = host.getSourceFile
+  # Function · host.getSourceFile
+  # Parse a fresh application AST even when its filename matches an earlier trial.
+  # Example    A request for dispatch.ts always parses app.typescript.
+  host.getSourceFile = (file, target, onError, fresh) ->
+    if file is app.file
+      return ts.createSourceFile file, app.typescript, target, yes
+    unless libraries.has file
+      libraries.set file, load(file, target, onError, fresh)
+    libraries.get file
+  program = ts.createProgram [app.file], settings, host
+  diagnostics = ts.getPreEmitDiagnostics program
+  if diagnostics.length
+    panic make Error ts.flattenDiagnosticMessageText(diagnostics[0].messageText, '\n')
+  output = ''
+  # Function · save
+  # Collect the generated JavaScript in memory as the MambaScript printer does.
+  # Example    save 'planner.js', text
+  save = (filename, text) -> output = text
+  program.emit undefined, save
+  output
+
+# Function · execute
+# Capture the report in a fresh realm so mutations cannot carry across runs.
+# Example    execute code returns the whole invoice or study plan.
+execute = (code) ->
+  messages = []
+  # Function · record
+  # Collect the single application report for comparison across realms.
+  # Example    record {revenue: 1200}
+  record = (report) -> messages.push JSON.stringify(report)
+  vm.runInNewContext code, {present: record, console: {log: record}}, {timeout: 3000}
+  assert.equal messages.length, 1
+  JSON.parse messages[0]
+
+# Function · verify
+# Require all four outputs to match and check business results independently.
+# Example    A rejected double reservation must leave the last four teas available.
+verify = (app) ->
+  report = execute mambaOutput(app, yes)
+  assert.deepEqual execute(mambaOutput(app, no)), report
+  forEvery checked in [yes, no]
+    assert.deepEqual execute(tsOutput(app, checked)), report
+  if app.name is 'dispatch'
+    assert.equal report.revenue, 14201
+    assert.deepEqual report.rejected, ['E', 'A', 'D', 'F']
+    assert.deepEqual report.reorder, [{sku: 'tea', units: 3}, {sku: 'pot', units: 1}]
+    assert.deepEqual (item.available forEvery item in report.remaining), [3, 1]
+  otherwise
+    assert.deepEqual report.completed, ['types']
+    assert.deepEqual report.schedule, ['views', 'data']
+    assert.deepEqual report.postponed, ['routing']
+    assert.deepEqual report.blocked, [{code: 'app', needs: ['views', 'data']}]
+    assert.equal report.studied, 41
+    assert.equal report.unused, 0
+  return
+
+# Function · sample
+# Time a batch of independent compiles. Require real output from each call.
+# Example    sample tsOutput, app, yes returns milliseconds per checked compile.
+sample = (compile, app, checked) ->
+  start = performance.now()
+  forEvery step in [0...5]
+    code = compile app, checked
+    assert.ok code.length > 0
+  (performance.now() - start) / 5
+
+# Function · median
+# Sort a copy to preserve trial sequence in the exported measurements.
+# Example    median [3, 1, 2] returns 2.
+median = (values) ->
+  ordered = values.slice().sort (a, b) -> a - b
+  ordered[Math.floor(ordered.length / 2)]
+
+# Function · compare
+# Warm both engines, alternate order, and compare medians per complete app.
+# Example    compare app, yes reports a speedup above one when MambaScript leads.
+compare = (app, checked) ->
+  ms = []
+  typescript = []
+  sample mambaOutput, app, checked
+  sample tsOutput, app, checked
+  forEvery round in [0...9]
+    if round % 2
+      typescript.push sample(tsOutput, app, checked)
+      ms.push sample(mambaOutput, app, checked)
+    otherwise
+      ms.push sample(mambaOutput, app, checked)
+      typescript.push sample(tsOutput, app, checked)
+  {ms, typescript, speedup: median(typescript) / median(ms)}
+
+apps = []
+forEvery name in ['dispatch', 'planner']
+  base = path.join __dirname, 'bench', name
+  file = base + '.ts'
+  mamba = fs.readFileSync base + '.mamba', 'utf8'
+  typescript = fs.readFileSync file, 'utf8'
+  app = {name, file, mamba, typescript}
+  verify app
+  apps.push app
+  present name, 'verified in both languages with checking on and off'
+
+unless process.argv.includes '--verify'
+  results = {node: process.version, typescript: ts.version, applications: {}}
+  forEvery app in apps
+    unchecked = compare app, no
+    checked = compare app, yes
+    results.applications[app.name] = {unchecked, checked}
+    present app.name, 'MambaScript relative to TypeScript', 'unchecked', unchecked.speedup, 'checked', checked.speedup
+  index = process.argv.indexOf '--json'
+  if index >= 0
+    fs.writeFileSync process.argv[index + 1], JSON.stringify(results, nothing, 2) + '\n'

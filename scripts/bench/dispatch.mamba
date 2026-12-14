@@ -1,0 +1,126 @@
+# Fulfilment service. Allocate an order in priority order, reject incomplete
+# baskets atomically and issue a restocking report in integer cents.
+struct Stock
+  sku :: String
+  price :: Int
+  available :: Int
+  minimum :: Int
+
+struct Demand
+  sku :: String
+  units :: Int
+
+struct Basket
+  customer :: String
+  express :: Boolean
+  lines :: Demand[]
+
+struct Invoice
+  customer :: String
+  subtotal :: Int
+  discount :: Int
+  freight :: Int
+  tax :: Int
+  total :: Int
+
+struct Settlement
+  invoices :: Invoice[]
+  rejected :: String[]
+  reorder :: Demand[]
+  revenue :: Int
+  remaining :: Stock[]
+
+# Function · copyStock
+# Isolate each reservation attempt. A failed second line leaves inventory intact.
+# Example    copyStock stock creates independent counters for all SKUs.
+copyStock = (stock :: Stock[]) :: Stock[] ->
+  snapshot :: Stock[] = []
+  forEvery item in stock
+    snapshot.push {sku: item.sku, price: item.price, available: item.available, minimum: item.minimum}
+  snapshot
+
+# Function · reserve
+# Deduct a single line from the trial stock and return its extended price.
+# Example    Two units priced at 400 yield 800. Missing stock yields -1.
+reserve = (stock :: Stock[], line :: Demand) :: Int ->
+  if line.units < 1
+    return -1
+  forEvery item in stock
+    if item.sku is line.sku and item.available >= line.units
+      item.available -= line.units
+      return item.price * line.units
+  -1
+
+# Function · quote
+# Compute an all-or-nothing subtotal, including repeated SKUs in the basket.
+# Example    A repeated line exceeding the remaining stock rejects the basket.
+quote = (stock :: Stock[], basket :: Basket) :: Int ->
+  subtotal :: Int = 0
+  forEvery line in basket.lines
+    amount :: Int = reserve stock, line
+    if amount < 0
+      return -1
+    subtotal += amount
+  subtotal
+
+# Function · invoiceFor
+# Apply a bulk discount, select freight and round tax once after discount.
+# Example    Standard freight is waived at 5000 cents.
+invoiceFor = (basket :: Basket, subtotal :: Int) :: Invoice ->
+  discount :: Int = 0
+  if subtotal >= 10000
+    discount = Math.floor(subtotal / 10)
+  freight :: Int = 0
+  if basket.express
+    freight = 1200
+  otherwise if subtotal < 5000
+    freight = 500
+  tax :: Int = Math.round((subtotal - discount) * 0.08)
+  total :: Int = subtotal - discount + freight + tax
+  {customer: basket.customer, subtotal, discount, freight, tax, total}
+
+# Function · planPurchases
+# Produce one order per shortage without requesting zero units.
+# Example    A minimum of 8 and a balance of 5 require 3 units.
+planPurchases = (stock :: Stock[]) :: Demand[] ->
+  purchases :: Demand[] = []
+  forEvery item in stock
+    if item.available < item.minimum
+      purchases.push {sku: item.sku, units: item.minimum - item.available}
+  purchases
+
+# Function · settle
+# Give express baskets first access to the same inventory and commit
+# successful reservations before calculating the next customer's quote.
+# Example    settle inventory, baskets returns paid invoices and shortages.
+settle = (inventory :: Stock[], baskets :: Basket[]) :: Settlement ->
+  remaining :: Stock[] = copyStock inventory
+  invoices :: Invoice[] = []
+  rejected :: String[] = []
+  revenue :: Int = 0
+  forEvery priority in [yes, no]
+    forEvery basket in baskets
+      if basket.express is priority
+        trial :: Stock[] = copyStock remaining
+        subtotal :: Int = quote trial, basket
+        if subtotal > 0
+          bill :: Invoice = invoiceFor basket, subtotal
+          invoices.push bill
+          revenue += bill.total
+          remaining = trial
+        otherwise
+          rejected.push basket.customer
+  reorder :: Demand[] = planPurchases remaining
+  {invoices, rejected, reorder, revenue, remaining}
+
+inventory :: Stock[] = [{sku: 'tea', price: 250, available: 10, minimum: 6}, {sku: 'pot', price: 5500, available: 3, minimum: 2}]
+baskets :: Basket[] = [
+  {customer: 'A', express: no, lines: [{sku: 'tea', units: 2}, {sku: 'tea', units: 7}]}
+  {customer: 'B', express: yes, lines: [{sku: 'tea', units: 3}, {sku: 'pot', units: 2}]}
+  {customer: 'C', express: no, lines: [{sku: 'tea', units: 4}]}
+  {customer: 'D', express: no, lines: [{sku: 'pot', units: 0}]}
+  {customer: 'E', express: yes, lines: [{sku: 'mug', units: 1}]}
+  {customer: 'F', express: no, lines: []}
+]
+report :: Settlement = settle inventory, baskets
+present report

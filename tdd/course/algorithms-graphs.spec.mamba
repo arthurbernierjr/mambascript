@@ -1,3 +1,7 @@
+# MambaScript · algorithms-graphs.spec.mamba
+# Exercise algorithms graphs through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/algorithms-graphs.spec.mamba
+
 # Course corpus: algorithms/graphs.js from the Super Coder prep library, in MambaScript 2.0.
 # WHAT   : nodes + edges; traverse (BFS/DFS), order (topo), connect (union-find), shortest paths.
 # TELL   : "edges", "connected", "prerequisites / dependencies", "shortest path", "islands / grid",
@@ -9,6 +13,10 @@
 # BIG-O  : BFS/DFS O(V + E); Dijkstra O((V + E) log V); Bellman-Ford O(VE); union-find ~O(alpha(n)) per op.
 
 # ── 1. Build adjacency list from edge list  —  node -> [neighbors] (or [[nbr, w]] weighted)  —  O(V + E)
+# Function · buildGraph
+# Build graph.
+# First step    g = ([] for i in [0...n])
+# Example    buildGraph n, edges
 buildGraph = (n, edges, {directed = no, weighted = no} = {}) ->
   g = ([] for i in [0...n])
   forEvery [u, v, w] in edges
@@ -22,6 +30,10 @@ buildGraph = (n, edges, {directed = no, weighted = no} = {}) ->
 #     for v in adj[u]: if v not visited: visited.add(v); parent[v] = u; enqueue(v)
 #   path: walk parent[] from target back to src, reverse.
 # ── 2. BFS shortest path with reconstruction  —  O(V + E) / O(V)
+# Function · bfsPath
+# Explore neighbors by distance and reconstruct a shortest path through the recorded predecessors.
+# In the body    path.reverse()
+# Example    bfsPath g1, 0, 4
 bfsPath = (g, src, dst) ->
   parent = make Map [[src, nothing]]
   q = [src]
@@ -44,11 +56,19 @@ bfsPath = (g, src, dst) ->
 # ── DFS TEMPLATE: recursive  dfs(u): visited.add(u); for v in adj[u]: if not visited: dfs(v)
 #                 iterative  stack=[src]; while stack: u=pop; if visited skip; mark; push neighbors
 # ── 3. DFS recursive + iterative (visit order)  —  O(V + E) / O(V)
+# Function · dfsRec
+# Record a vertex before visiting its neighbors so a cycle cannot recurse forever.
+# First step    seen.add u
+# Example    dfsRec g, v, seen, out
 dfsRec = (g, u, seen = make Set, out = []) ->
   seen.add u
   out.push u
   dfsRec g, v, seen, out forEvery v in g[u] when not seen.has v
   out
+# Function · dfsIter
+# Use an explicit stack to explore reachable vertices without growing the call stack.
+# In the body    out
+# Example    dfsIter g1, 0
 dfsIter = (g, src) ->
   seen = make Set
   out = []
@@ -62,6 +82,10 @@ dfsIter = (g, src) ->
   out
 
 # ── 4. Connected components (undirected)  —  DFS from every unvisited node; count starts  —  O(V + E)
+# Function · countComponents
+# Begin a traversal at every unvisited vertex to count disconnected components.
+# In the body    count
+# Example    countComponents 5, [[0, 1], [1, 2], [3, 4]]
 countComponents = (n, edges) ->
   g = buildGraph n, edges
   seen = make Set
@@ -73,9 +97,16 @@ countComponents = (n, edges) ->
 
 # ── 5. Number of islands (grid as graph)  —  DIRS array; DFS sinks visited land to '0'  —  O(mn) / O(mn) stack
 DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+# Function · numIslands
+# Visit each connected land region once so adjacent land cells count as one island.
+# In the body    count
+# Example    numIslands [['1', '1', '0'], ['0', '1', '0'], ['1', '0', '1']]
 numIslands = (grid) ->
   m = grid.length
   n = if m then grid[0].length else 0
+  # Function · sink
+  # Mark connected land as visited so subsequent cells cannot count the island twice.
+  # Example    sink r + dr, c + dc
   sink = (r, c) ->
     return if r < 0 or c < 0 or r >= m or c >= n or grid[r][c] isnt '1'
     grid[r][c] = '0'
@@ -89,6 +120,10 @@ numIslands = (grid) ->
   count
 
 # ── 6. Clone graph  —  DFS with Map original -> copy (also serves as visited)  —  O(V + E)
+# Function · cloneGraph
+# Associate each original vertex with a new vertex so cycles and shared neighbors survive the copy.
+# In the body    copy
+# Example    cloneGraph(nb, map)
 cloneGraph = (node, map = make Map) ->
   return nothing unless node
   return map.get node if map.has node
@@ -98,9 +133,17 @@ cloneGraph = (node, map = make Map) ->
   copy
 
 # ── 7. Cycle detection, directed (3-color: WHITE unvisited, GRAY on stack, BLACK done)  —  back edge to GRAY = cycle  —  O(V + E)
+# Function · hasCycleDirected
+# Track active paths to distinguish a back edge from a revisit to an already completed branch.
+# In the body    no
+# Example    hasCycleDirected 3, [[0, 1], [1, 2], [2, 0]]
 hasCycleDirected = (n, edges) ->
   g = buildGraph n, edges, directed: yes
   color = Array(n).fill(0)
+  # Function · dfs
+  # Use visitation colors to distinguish a cycle from an edge into a finished subtree.
+  # In the body    no
+  # Example    dfs v
   dfs = (u) ->
     color[u] = 1
     forEvery v in g[u]
@@ -113,9 +156,18 @@ hasCycleDirected = (n, edges) ->
   no
 
 # ── 8. Cycle detection, undirected (parent check)  —  visited neighbor that is not the parent = cycle  —  O(V + E)
+# Function · hasCycleUndirected
+# Ignore the edge back to the parent when checking an undirected graph for a cycle.
+# In the body    no
+# Example    hasCycleUndirected 3, [[0, 1], [1, 2], [2, 0]]
 hasCycleUndirected = (n, edges) ->
   g = buildGraph n, edges
   seen = make Set
+  # Function · dfs
+  # Visit one branch of hasCycleUndirected before returning to its siblings so the traversal retains
+  # the current path.
+  # In the body    no
+  # Example    dfs v
   dfs = (u, p) ->
     seen.add u
     forEvery v in g[u]
@@ -130,6 +182,12 @@ hasCycleUndirected = (n, edges) ->
 
 # ── 9. Topological sort: Kahn's (BFS on in-degree)  —  queue nodes with indegree 0; pop, decrement neighbors  —  O(V + E)
 #        If result.length < n -> cycle. Course Schedule I = "is length n"; II = the order itself.
+# Function · topoKahn
+# ── 9. Topological sort: Kahn's (BFS on in-degree) — queue nodes with indegree 0; pop, decrement
+# neighbors — O(V + E) If result.length < n -> cycle. Course Schedule I = "is length n"; II = the order
+# itself.
+# First step    g = buildGraph n, edges, directed: yes
+# Example    topoKahn(n, ([b, a] for [a, b] in prereqs))
 topoKahn = (n, edges) ->
   g = buildGraph n, edges, directed: yes
   indeg = Array(n).fill(0)
@@ -145,14 +203,27 @@ topoKahn = (n, edges) ->
       indeg[v] -= 1
       q.push v if indeg[v] is 0
   if order.length is n then order else [] # [] => cycle
+# Function · canFinish
+# Check whether the prerequisite graph admits a complete order of courses.
+# In the body    topoKahn(n, ([b, a] for [a, b] in prereqs)).length is n
+# Example    canFinish 2, [[1, 0]]
 canFinish = (n, prereqs) -> # [course, prereq] -> edge prereq->course
   topoKahn(n, ([b, a] for [a, b] in prereqs)).length is n
 
 # ── 10. Topological sort: DFS post-order  —  push u after all descendants; reverse at the end  —  O(V + E)
+# Function · topoDFS
+# Order dependencies using completion of the depth-first visits.
+# In the body    out.reverse()
+# Example    topoDFS 4, [[0, 1], [0, 2], [1, 3], [2, 3]]
 topoDFS = (n, edges) ->
   g = buildGraph n, edges, directed: yes
   state = Array(n).fill(0)
   out = []
+  # Function · dfs
+  # Visit one branch of topoDFS before returning to its siblings so the traversal retains the current
+  # path.
+  # First step    state[u] = 1
+  # Example    dfs v
   dfs = (u) ->
     state[u] = 1
     forEvery v in g[u]
@@ -169,8 +240,20 @@ topoDFS = (n, edges) ->
 
 # ── 11. Dijkstra (non-negative weights)  —  min-heap of [dist, node]; skip stale entries (d > dist[u])  —  O((V + E) log V)
 # differs from JavaScript: a getter (`get size()`) is not supported; size is a method, so call it: hp.size().
+# Blueprint · MinHeap
+# Define MinHeap for the surrounding test fixture.
+# Methods    push, pop, size
+# Example    make MinHeap
 blueprint MinHeap # minimal inline heap on [key, ...] tuples
+  # Method · MinHeap.constructor
+  # Initialize MinHeap.
+  # In the body    @a = []
+  # Example    make MinHeap
   constructor: -> @a = []
+  # Method · MinHeap.push
+  # Bubble the inserted value toward the root until the parent is no larger.
+  # First step    a = @a
+  # Example    q.push v
   push: (x) ->
     a = @a
     a.push x
@@ -181,6 +264,10 @@ blueprint MinHeap # minimal inline heap on [key, ...] tuples
       [a[i], a[p]] = [a[p], a[i]]
       i = p
     return
+  # Method · MinHeap.pop
+  # Take the minimum from the root and restore the ordering of the remaining heap.
+  # In the body    top
+  # Example    st.pop()
   pop: ->
     a = @a
     top = a[0]
@@ -198,7 +285,14 @@ blueprint MinHeap # minimal inline heap on [key, ...] tuples
         [a[i], a[m]] = [a[m], a[i]]
         i = m
     top
+  # Method · MinHeap.size
+  # In MinHeap, MinHeap.size evaluates @a.length.
+  # Example    hp.size()
   size: -> @a.length
+# Function · dijkstra
+# Relax paths from the nearest pending vertex to find shortest distances with nonnegative weights.
+# In the body    dist
+# Example    dijkstra 4, [[0, 1, 4], [0, 2, 1], [2, 1, 2], [1, 3, 1]], 0
 dijkstra = (n, edges, src) ->
   g = buildGraph n, edges, directed: yes, weighted: yes
   dist = Array(n).fill(Infinity)
@@ -215,6 +309,10 @@ dijkstra = (n, edges, src) ->
 
 # ── 12. Bellman-Ford sketch  —  relax ALL edges V-1 times; a V-th improvement means a negative cycle  —  O(VE)
 #        SAY: "handles negative edge weights; Dijkstra does not."
+# Function · bellmanFord
+# Repeatedly relax edges so shortest paths can include negative weights.
+# In the body    dist
+# Example    bellmanFord 3, [[0, 1, 4], [1, 2, -2], [0, 2, 5]], 0
 bellmanFord = (n, edges, src) ->
   dist = Array(n).fill(Infinity)
   dist[src] = 0
@@ -226,16 +324,31 @@ bellmanFord = (n, edges, src) ->
   dist
 
 # ── 13. Union-Find / Disjoint Set Union  —  find with path compression; union by rank  —  ~O(alpha(n)) per op
+# Blueprint · UnionFind
+# Define UnionFind for the surrounding test fixture.
+# Methods    find, union, connected
+# Example    make UnionFind n
 blueprint UnionFind
+  # Method · UnionFind.constructor
+  # Initialize UnionFind with n.
+  # In the body    @count = n
+  # Example    make UnionFind n
   constructor: (n) ->
     @parent = (i for i in [0...n])
     @rank = Array(n).fill(0)
     @count = n
+  # Method · UnionFind.find
+  # Follow parent pointers to the representative while shortening the path for later queries.
+  # Example    @find a
   find: (x) -> # path halving
     while @parent[x] isnt x
       @parent[x] = @parent[@parent[x]]
       x = @parent[x]
     x
+  # Method · UnionFind.union
+  # Join distinct components by their representatives without merging the same set twice.
+  # In the body    yes
+  # Example    uf.union u, v
   union: (a, b) ->
     ra = @find a
     rb = @find b
@@ -245,20 +358,35 @@ blueprint UnionFind
     @rank[ra] += 1 if @rank[ra] is @rank[rb]
     @count -= 1
     yes
+  # Method · UnionFind.connected
+  # In UnionFind, UnionFind.connected evaluates @find(a) is @find(b).
+  # Example    uf.connected 0, 2
   connected: (a, b) -> @find(a) is @find(b)
 
 # ── 14. Kruskal's MST  —  sort edges by weight; union-find; take edge if it joins two components  —  O(E log E)
 #        Prim's: grow from one node with a min-heap of crossing edges; O(E log V). Same MST weight.
+# Function · kruskal
+# ── 14. Kruskal's MST — sort edges by weight; union-find; take edge if it joins two components — O(E
+# log E) Prim's: grow from one node with a min-heap of crossing edges; O(E log V). Same MST weight.
+# First step    uf = make UnionFind n
+# Example    kruskal 4, [[0, 1, 1], [1, 2, 2], [2, 3, 3], [0, 3, 10], [0, 2, 4]]
 kruskal = (n, edges) ->
   uf = make UnionFind n
   total = 0
   used = 0
+  # Callback · edges[..].sort
+  # In kruskal, the callback evaluates a[2] - b[2].
+  # Example    a[2] - b[2]
   forEvery [u, v, w] in edges[..].sort((a, b) -> a[2] - b[2]) when uf.union u, v
     total += w
     used += 1
   if used is n - 1 then total else -1 # -1 = disconnected
 
 # ── 15. Bipartite check (2-coloring)  —  BFS; neighbor same color => not bipartite; handle all components  —  O(V + E)
+# Function · isBipartite
+# Assign opposite colors across edges and reject a conflict within either group.
+# In the body    yes
+# Example    isBipartite [[1, 3], [0, 2], [1, 3], [0, 2]]
 isBipartite = (g) ->
   color = Array(g.length).fill(0)
   forEvery s in [0...g.length]
@@ -277,6 +405,10 @@ isBipartite = (g) ->
   yes
 
 # ── 16. Word ladder (BFS on implicit graph)  —  neighbors = words one letter away; Set for dictionary; count levels  —  O(N * L * 26)
+# Function · ladderLength
+# Explore transformations one change at a time to find the shortest word ladder.
+# In the body    0
+# Example    ladderLength 'hit', 'cog', ['hot', 'dot', 'dog', 'lot', 'log', 'cog']
 ladderLength = (begin, end, wordList) ->
   dict = make Set wordList
   return 0 unless dict.has end
@@ -293,33 +425,55 @@ ladderLength = (begin, end, wordList) ->
         q.push [nw, d + 1] if dict.delete nw # delete = visit
   0
 
+# Suite · course: algorithms/graphs
+# Includes 2. BFS shortest path with reconstruction; O(V + E) / O(V), 3. DFS recursive + iterative
+# (visit order); O(V + E) / O(V).
+# Example    npm test -- --runInBand tdd/course/algorithms-graphs.spec.mamba
 describe 'course: algorithms/graphs', ->
   g1 = buildGraph 6, [[0, 1], [0, 2], [1, 3], [2, 3], [3, 4]]
 
+  # Test · 1. Build adjacency list from edge list: node -> [neighbors] (or [[nbr, w]] weighted); O(V + E)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(buildGraph 3, [[0, 1], [1, 2]]).toEqual [[1], [0, 2], [1]]
   it '1. Build adjacency list from edge list: node -> [neighbors] (or [[nbr, w]] weighted); O(V + E)', ->
     expect(buildGraph 3, [[0, 1], [1, 2]]).toEqual [[1], [0, 2], [1]]
     expect(buildGraph 3, [[0, 1, 5]], directed: yes, weighted: yes).toEqual [[[1, 5]], [], []]
 
+  # Test · 2. BFS shortest path with reconstruction; O(V + E) / O(V)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(bfsPath g1, 0, 4).toEqual [0, 1, 3, 4]
   it '2. BFS shortest path with reconstruction; O(V + E) / O(V)', ->
     expect(bfsPath g1, 0, 4).toEqual [0, 1, 3, 4]
     expect(bfsPath g1, 0, 5).toEqual [] # unreachable
     expect(bfsPath g1, 2, 2).toEqual [2]
 
+  # Test · 3. DFS recursive + iterative (visit order); O(V + E) / O(V)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(dfsRec g1, 0).toEqual [0, 1, 3, 2, 4]
   it '3. DFS recursive + iterative (visit order); O(V + E) / O(V)', ->
     expect(dfsRec g1, 0).toEqual [0, 1, 3, 2, 4]
     expect(dfsIter g1, 0).toEqual [0, 1, 3, 2, 4]
     expect(dfsRec buildGraph(1, []), 0).toEqual [0]
 
+  # Test · 4. Connected components (undirected): DFS from every unvisited node; count starts; O(V + E)
+  # Require 2 as the exact result of countComponents 5, [[0, 1], [1, 2], [3, 4]].
+  # Example    expect(countComponents 5, [[0, 1], [1, 2], [3, 4]]).toBe 2
   it '4. Connected components (undirected): DFS from every unvisited node; count starts; O(V + E)', ->
     expect(countComponents 5, [[0, 1], [1, 2], [3, 4]]).toBe 2
     expect(countComponents 3, []).toBe 3
     expect(countComponents 0, []).toBe 0
 
+  # Test · 5. Number of islands (grid as graph): DIRS array; DFS sinks visited land to '0'; O(mn) / O(mn) stack
+  # Require 3 as the exact result of numIslands [['1', '1', '0'], ['0', '1', '0'], ['1', '0', '1']].
+  # Example    expect(numIslands [['1', '1', '0'], ['0', '1', '0'], ['1', '0', '1']]).toBe 3
   it "5. Number of islands (grid as graph): DIRS array; DFS sinks visited land to '0'; O(mn) / O(mn) stack", ->
     expect(numIslands [['1', '1', '0'], ['0', '1', '0'], ['1', '0', '1']]).toBe 3
     expect(numIslands [['0']]).toBe 0
     expect(numIslands []).toBe 0
 
+  # Test · 6. Clone graph: DFS with Map original -> copy (also serves as visited); O(V + E)
+  # Setup    n1 = {val: 1, neighbors: []}
+  # Example    expect(c1.neighbors[0].val).toBe 2
   it '6. Clone graph: DFS with Map original -> copy (also serves as visited); O(V + E)', ->
     n1 = {val: 1, neighbors: []}
     n2 = {val: 2, neighbors: [n1]}
@@ -330,34 +484,55 @@ describe 'course: algorithms/graphs', ->
     expect(c1.neighbors[0].neighbors[0]).toBe c1 # cycle preserved
     expect(cloneGraph nothing).toBe nothing
 
+  # Test · 7. Cycle detection, directed (3-color: WHITE unvisited, GRAY on stack, BLACK done): back edge to GRAY = cycle; O(V + E)
+  # Require yes as the exact result of hasCycleDirected 3, [[0, 1], [1, 2], [2, 0]].
+  # Example    expect(hasCycleDirected 3, [[0, 1], [1, 2], [2, 0]]).toBe yes
   it '7. Cycle detection, directed (3-color: WHITE unvisited, GRAY on stack, BLACK done): back edge to GRAY = cycle; O(V + E)', ->
     expect(hasCycleDirected 3, [[0, 1], [1, 2], [2, 0]]).toBe yes
     expect(hasCycleDirected 3, [[0, 1], [1, 2]]).toBe no
     expect(hasCycleDirected 1, [[0, 0]]).toBe yes # self-loop
 
+  # Test · 8. Cycle detection, undirected (parent check): visited neighbor that is not the parent = cycle; O(V + E)
+  # Require yes as the exact result of hasCycleUndirected 3, [[0, 1], [1, 2], [2, 0]].
+  # Example    expect(hasCycleUndirected 3, [[0, 1], [1, 2], [2, 0]]).toBe yes
   it '8. Cycle detection, undirected (parent check): visited neighbor that is not the parent = cycle; O(V + E)', ->
     expect(hasCycleUndirected 3, [[0, 1], [1, 2], [2, 0]]).toBe yes
     expect(hasCycleUndirected 3, [[0, 1], [1, 2]]).toBe no
 
+  # Test · 9. Topological sort: Kahn's (BFS on in-degree): queue nodes with indegree 0; pop, decrement neighbors; O(V + E)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(topoKahn 4, [[0, 1], [0, 2], [1, 3], [2, 3]]).toEqual [0, 1, 2, 3]
   it "9. Topological sort: Kahn's (BFS on in-degree): queue nodes with indegree 0; pop, decrement neighbors; O(V + E)", ->
     expect(topoKahn 4, [[0, 1], [0, 2], [1, 3], [2, 3]]).toEqual [0, 1, 2, 3]
     expect(topoKahn 2, [[0, 1], [1, 0]]).toEqual []
     expect(canFinish 2, [[1, 0]]).toBe yes
     expect(canFinish 2, [[1, 0], [0, 1]]).toBe no
 
+  # Test · 10. Topological sort: DFS post-order: push u after all descendants; reverse at the end; O(V + E)
+  # Setup    t = topoDFS 4, [[0, 1], [0, 2], [1, 3], [2, 3]]
+  # Example    expect(topoDFS 2, [[0, 1], [1, 0]]).toEqual []
   it '10. Topological sort: DFS post-order: push u after all descendants; reverse at the end; O(V + E)', ->
     t = topoDFS 4, [[0, 1], [0, 2], [1, 3], [2, 3]]
     expect(t.indexOf(0) < t.indexOf(1) < t.indexOf(3) and t.indexOf(2) < t.indexOf(3)).toBeTruthy()
     expect(topoDFS 2, [[0, 1], [1, 0]]).toEqual []
 
+  # Test · 11. Dijkstra (non-negative weights): min-heap of [dist, node]; skip stale entries (d > dist[u]); O((V + E) log V)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(dijkstra 4, [[0, 1, 4], [0, 2, 1], [2, 1, 2], [1, 3, 1]], 0).toEqual [0, 3, 1, 4]
   it '11. Dijkstra (non-negative weights): min-heap of [dist, node]; skip stale entries (d > dist[u]); O((V + E) log V)', ->
     expect(dijkstra 4, [[0, 1, 4], [0, 2, 1], [2, 1, 2], [1, 3, 1]], 0).toEqual [0, 3, 1, 4]
     expect(dijkstra 2, [], 0).toEqual [0, Infinity]
 
+  # Test · 12. Bellman-Ford sketch: relax ALL edges V-1 times; a V-th improvement means a negative cycle; O(VE)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(bellmanFord 3, [[0, 1, 4], [1, 2, -2], [0, 2, 5]], 0).toEqual [0, 4, 2]
   it '12. Bellman-Ford sketch: relax ALL edges V-1 times; a V-th improvement means a negative cycle; O(VE)', ->
     expect(bellmanFord 3, [[0, 1, 4], [1, 2, -2], [0, 2, 5]], 0).toEqual [0, 4, 2]
     expect(bellmanFord 2, [[0, 1, 1], [1, 0, -3]], 0).toBe nothing
 
+  # Test · 13. Union-Find / Disjoint Set Union: find with path compression; union by rank; ~O(alpha(n)) per op
+  # Setup    uf = make UnionFind 5
+  # Example    expect(uf.count).toBe 2
   it '13. Union-Find / Disjoint Set Union: find with path compression; union by rank; ~O(alpha(n)) per op', ->
     uf = make UnionFind 5
     uf.union 0, 1
@@ -368,15 +543,24 @@ describe 'course: algorithms/graphs', ->
     expect(uf.connected 0, 3).toBe no
     expect(uf.union 0, 2).toBe no # already joined => would be a cycle in an undirected graph
 
+  # Test · 14. Kruskal's MST: sort edges by weight; union-find; take edge if it joins two components; O(E log E)
+  # Require 6 as the exact result of kruskal 4, [[0, 1, 1], [1, 2, 2], [2, 3, 3], [0, 3, 10], [0, 2, 4]].
+  # Example    expect(kruskal 4, [[0, 1, 1], [1, 2, 2], [2, 3, 3], [0, 3, 10], [0, 2, 4]]).toBe 6
   it "14. Kruskal's MST: sort edges by weight; union-find; take edge if it joins two components; O(E log E)", ->
     expect(kruskal 4, [[0, 1, 1], [1, 2, 2], [2, 3, 3], [0, 3, 10], [0, 2, 4]]).toBe 6
     expect(kruskal 3, [[0, 1, 1]]).toBe -1
 
+  # Test · 15. Bipartite check (2-coloring): BFS; neighbor same color => not bipartite; handle all components; O(V + E)
+  # Require yes as the exact result of isBipartite [[1, 3], [0, 2], [1, 3], [0, 2]].
+  # Example    expect(isBipartite [[1, 3], [0, 2], [1, 3], [0, 2]]).toBe yes
   it '15. Bipartite check (2-coloring): BFS; neighbor same color => not bipartite; handle all components; O(V + E)', ->
     expect(isBipartite [[1, 3], [0, 2], [1, 3], [0, 2]]).toBe yes
     expect(isBipartite [[1, 2, 3], [0, 2], [0, 1, 3], [0, 2]]).toBe no
     expect(isBipartite [[]]).toBe yes
 
+  # Test · 16. Word ladder (BFS on implicit graph): neighbors = words one letter away; Set for dictionary; count levels; O(N * L * 26)
+  # Require 5 as the exact result of ladderLength 'hit', 'cog', ['hot', 'dot', 'dog', 'lot', 'log', 'cog'].
+  # Example    expect(ladderLength 'hit', 'cog', ['hot', 'dot', 'dog', 'lot', 'log', 'cog']).toBe 5
   it '16. Word ladder (BFS on implicit graph): neighbors = words one letter away; Set for dictionary; count levels; O(N * L * 26)', ->
     expect(ladderLength 'hit', 'cog', ['hot', 'dot', 'dog', 'lot', 'log', 'cog']).toBe 5
     expect(ladderLength 'hit', 'cog', ['hot', 'dot', 'dog', 'lot', 'log']).toBe 0

@@ -1,3 +1,7 @@
+# MambaScript · algorithms-trees-bst.spec.mamba
+# Exercise algorithms trees bst through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/algorithms-trees-bst.spec.mamba
+
 # Course corpus: algorithms/trees-bst.js from the Super Coder prep library, in MambaScript 2.0.
 # WHAT   : Hierarchical nodes; a BINARY tree has <= 2 children; a BST keeps
 #          left < node < right so INORDER traversal is sorted.
@@ -18,9 +22,19 @@
 #          h = O(log n) — name them, you won't be asked to implement them.
 
 # ── 0. Node + helpers (LeetCode level-order array <-> tree; nulls are holes)
+# Blueprint · TreeNode
+# Define TreeNode for the surrounding test fixture.
+# Example    make TreeNode val
 blueprint TreeNode
+  # Method · TreeNode.constructor
+  # Initialize TreeNode with val, left, right.
+  # Example    make TreeNode val, left, right
   constructor: (@val, @left = nothing, @right = nothing) ->
 
+# Function · fromLevelOrder
+# Build child links from breadth-first values, preserving gaps where a child is absent.
+# In the body    root
+# Example    fromLevelOrder [1, 2, 3, 4, 5, nothing, 6, nothing, nothing, 7]
 fromLevelOrder = (arr) ->
   return nothing if not arr.length or not arr[0]?
   root = make TreeNode arr[0]
@@ -38,6 +52,10 @@ fromLevelOrder = (arr) ->
     i += 1
   root
 
+# Function · toLevelOrder
+# Visit a tree by depth and retain the positions needed to reconstruct its shape.
+# First step    out = []
+# Example    toLevelOrder T
 toLevelOrder = (root) ->
   out = []
   queue = [root]
@@ -61,18 +79,30 @@ toLevelOrder = (root) ->
 T = fromLevelOrder [1, 2, 3, 4, 5, nothing, 6, nothing, nothing, 7]
 
 # ── 1. DFS recursive — preorder / inorder / postorder  —  O(n) / O(h)
+# Function · preorder
+# Visit the root before recursively traversing its left and right children.
+# Condition    if n
+# Example    preorder n.left, out
 preorder = (n, out = []) ->
   if n
     out.push n.val
     preorder n.left, out
     preorder n.right, out
   out
+# Function · inorder
+# Visit the left subtree, then the node, then the right subtree to recover search-tree order.
+# Condition    if n
+# Example    inorder n.left, out
 inorder = (n, out = []) ->
   if n
     inorder n.left, out
     out.push n.val
     inorder n.right, out
   out
+# Function · postorder
+# Visit both children before their parent so descendants appear first.
+# Condition    if n
+# Example    postorder n.left, out
 postorder = (n, out = []) ->
   if n
     postorder n.left, out
@@ -81,6 +111,10 @@ postorder = (n, out = []) ->
   out
 
 # ── 2. DFS iterative — explicit stack (ask: "recursion depth could overflow?")
+# Function · preorderIter
+# Use a stack to visit each parent before its descendants without recursive calls.
+# First step    out = []
+# Example    preorderIter T
 preorderIter = (root) -> # push right first so left pops first
   out = []
   stack = if root then [root] else []
@@ -90,6 +124,10 @@ preorderIter = (root) -> # push right first so left pops first
     stack.push n.right if n.right
     stack.push n.left if n.left
   out
+# Function · inorderIter
+# Save ancestors while descending left, then resume them in sorted search-tree order.
+# First step    out = []
+# Example    inorderIter T
 inorderIter = (root) -> # go left as far as possible, pop, go right
   out = []
   stack = []
@@ -102,6 +140,10 @@ inorderIter = (root) -> # go left as far as possible, pop, go right
     out.push cur.val
     cur = cur.right
   out
+# Function · postorderIter
+# Defer parents on an explicit stack until their children have been visited.
+# In the body    out.reverse()
+# Example    postorderIter T
 postorderIter = (root) -> # "reverse of modified preorder" (N R L reversed)
   out = []
   stack = if root then [root] else []
@@ -113,23 +155,51 @@ postorderIter = (root) -> # "reverse of modified preorder" (N R L reversed)
   out.reverse()
 
 # ── 3. BFS — level order  —  O(n) / O(w)  (w = max width)
+# Function · levelOrder
+# Collect nodes in breadth-first layers so each depth occupies a separate group.
+# First step    out = []
+# Example    levelOrder(root)
 levelOrder = (root) ->
   out = []
   level = if root then [root] else []
   while level.length
     out.push (n.val for n in level)
+    # Callback · level.flatMap
+    # In levelOrder, the callback evaluates [n.left, n.right].filter Boolean.
+    # Example    [n.left, n.right].filter Boolean
     level = level.flatMap (n) -> [n.left, n.right].filter Boolean
   out
+# Function · zigzag
+# Reverse alternating levels while traversing the tree by depth.
+# First step    levelOrder(root).map (lvl, i) -> if i % 2 then lvl.reverse() else lvl
+# Example    zigzag T
 zigzag = (root) ->
+  # Callback · levelOrder(root).map
+  # Check i % 2 then lvl.reverse() else lvl before continuing in zigzag.
+  # Condition    if i % 2 then lvl.reverse() else lvl
+  # Example    levelOrder(root).map (lvl, i) -> if i % 2 then lvl.reverse() else lvl
   levelOrder(root).map (lvl, i) -> if i % 2 then lvl.reverse() else lvl
 
 # ── 4. VIEWS — "what do you see if you flip the tree on its side?"
 # RIGHT SIDE VIEW = last node of every BFS level. LEFT SIDE VIEW = first node.
+# Function · rightSideView
+# ── 4. VIEWS — "what do you see if you flip the tree on its side?" RIGHT SIDE VIEW = last node of
+# every BFS level. LEFT SIDE VIEW = first node.
+# In the body    (lvl.at(-1) for lvl in levelOrder root)
+# Example    rightSideView T
 rightSideView = (root) -> (lvl.at(-1) for lvl in levelOrder root)
+# Function · leftSideView
+# Choose the leftmost visible value at each tree depth.
+# Example    leftSideView T
 leftSideView = (root) -> (lvl[0] for lvl in levelOrder root)
 
 # TOP VIEW / BOTTOM VIEW = BFS with HORIZONTAL DISTANCE (left = hd-1, right = hd+1).
 # Top view keeps the FIRST node seen per hd; bottom view keeps the LAST.
+# Function · verticalBuckets
+# TOP VIEW / BOTTOM VIEW = BFS with HORIZONTAL DISTANCE (left = hd-1, right = hd+1). Top view keeps the
+# FIRST node seen per hd; bottom view keeps the LAST.
+# In the body    (byHd.get k for k in keys)
+# Example    verticalBuckets root
 verticalBuckets = (root) -> # Map<hd, vals in BFS order>, keys sorted
   byHd = make Map
   queue = if root then [[root, 0]] else []
@@ -139,16 +209,36 @@ verticalBuckets = (root) -> # Map<hd, vals in BFS order>, keys sorted
     byHd.get(hd).push n.val
     queue.push [n.left, hd - 1] if n.left
     queue.push [n.right, hd + 1] if n.right
+  # Callback · Array.from(byHd.keys()).sort
+  # Evaluate the arithmetic expression a - b with the operands supplied by verticalBuckets.
+  # Example    a - b
   keys = Array.from(byHd.keys()).sort (a, b) -> a - b
   (byHd.get k for k in keys)
+# Function · topView
+# Keep the first visible node at each horizontal position.
+# Example    topView T
 topView = (root) -> (col[0] for col in verticalBuckets root)
+# Function · bottomView
+# Keep the deepest visible value at each horizontal position.
+# Example    bottomView T
 bottomView = (root) -> (col.at(-1) for col in verticalBuckets root)
+# Function · verticalOrder
+# Group tree values by horizontal distance from the root.
+# Example    verticalOrder T
 verticalOrder = (root) -> verticalBuckets root # LeetCode "vertical order traversal" (simple version)
 
 # BOUNDARY TRAVERSAL (anticlockwise): root, left edge top-down (no leaves),
 # all leaves left-to-right, right edge bottom-up (no leaves).
+# Function · boundary
+# BOUNDARY TRAVERSAL (anticlockwise): root, left edge top-down (no leaves), all leaves left-to-right,
+# right edge bottom-up (no leaves).
+# In the body    out.concat right.reverse()
+# Example    boundary T
 boundary = (root) ->
   return [] unless root
+  # Function · isLeaf
+  # Check that a node has neither child before recording a complete path.
+  # Example    isLeaf root
   isLeaf = (n) -> not n.left and not n.right
   out = [root.val]
   return out if isLeaf root
@@ -156,6 +246,10 @@ boundary = (root) ->
   while n and not isLeaf n
     out.push n.val
     n = n.left ? n.right
+  # Function · leaves
+  # Collect nodes without children, retaining their traversal order.
+  # In the body    leaves n.right
+  # Example    leaves n.left
   leaves = (n) ->
     return unless n
     out.push n.val if isLeaf n
@@ -170,16 +264,43 @@ boundary = (root) ->
   out.concat right.reverse()
 
 # ── 5. Depth / height / size family  —  all O(n)
+# Function · maxDepth
+# Check n then 1 + Math.max(maxDepth(n.left), maxDepth(n.right)) else 0 before continuing in
+# algorithms-trees-bst.spec.
+# Condition    if n then 1 + Math.max(maxDepth(n.left), maxDepth(n.right)) else 0
+# Example    maxDepth(n.left)
 maxDepth = (n) -> if n then 1 + Math.max(maxDepth(n.left), maxDepth(n.right)) else 0 # in NODES
+# Function · minDepth
+# Find the shortest path from the root to a leaf, ignoring absent branches.
+# In the body    1 + Math.min minDepth(n.left), minDepth(n.right)
+# Example    minDepth n.right
 minDepth = (n) -> # shortest root-to-LEAF; a one-child node is NOT a leaf
   return 0 unless n
   return 1 + minDepth n.right unless n.left
   return 1 + minDepth n.left unless n.right
   1 + Math.min minDepth(n.left), minDepth(n.right)
+# Function · countNodes
+# Check n then 1 + countNodes(n.left) + countNodes(n.right) else 0 before continuing in
+# algorithms-trees-bst.spec.
+# Condition    if n then 1 + countNodes(n.left) + countNodes(n.right) else 0
+# Example    countNodes(n.left)
 countNodes = (n) -> if n then 1 + countNodes(n.left) + countNodes(n.right) else 0
+# Function · sumNodes
+# Check n then n.val + sumNodes(n.left) + sumNodes(n.right) else 0 before continuing in
+# algorithms-trees-bst.spec.
+# Condition    if n then n.val + sumNodes(n.left) + sumNodes(n.right) else 0
+# Example    sumNodes(n.left)
 sumNodes = (n) -> if n then n.val + sumNodes(n.left) + sumNodes(n.right) else 0
+# Function · diameter
+# Compare paths through each branching point to find the longest path in the tree.
+# In the body    best
+# Example    diameter T
 diameter = (root) -> # longest path in EDGES; update best at every node
   best = 0
+  # Function · height
+  # Keep the larger candidate at each comparison while calculating height.
+  # In the body    1 + Math.max l, r
+  # Example    height n.left
   height = (n) ->
     return 0 unless n
     l = height n.left
@@ -188,7 +309,15 @@ diameter = (root) -> # longest path in EDGES; update best at every node
     1 + Math.max l, r
   height root
   best
+# Function · isBalanced
+# Check that no node has child subtrees whose heights differ by more than one.
+# In the body    h(root) isnt -1
+# Example    isBalanced T
 isBalanced = (root) -> # -1 sentinel bubbles "unbalanced" up in one pass
+  # Function · h
+  # Return the subtree height or propagate the imbalance sentinel before inspecting more branches.
+  # First step    return 0 unless n
+  # Example    h n.left
   h = (n) ->
     return 0 unless n
     l = h n.left
@@ -199,26 +328,55 @@ isBalanced = (root) -> # -1 sentinel bubbles "unbalanced" up in one pass
   h(root) isnt -1
 
 # ── 6. Shape questions — invert / same / symmetric / subtree
+# Function · invert
+# Mirror a binary tree by recursively exchanging its left and right subtrees.
+# Example    invert(n.right)
 invert = (n) ->
   [n.left, n.right] = [invert(n.right), invert(n.left)] if n
   n
+# Function · isSame
+# Check whether the input matches same.
+# Example    isSame(a.left, b.left)
 isSame = (a, b) ->
   (not a and not b) or (a? and b? and a.val is b.val and isSame(a.left, b.left) and isSame(a.right, b.right))
+# Function · isSymmetric
+# Compare opposite branches in mirror order.
+# Example    isSymmetric fromLevelOrder [1, 2, 2, 3, 4, 4, 3]
 isSymmetric = (root) -> not root or isSame root.left, invert structuredCloneTree root.right
+# Function · structuredCloneTree
+# Work with n in algorithms-trees-bst.spec.
+# Example    structuredCloneTree root.right
 structuredCloneTree = (n) ->
   if n then make TreeNode n.val, structuredCloneTree(n.left), structuredCloneTree(n.right) else nothing
+# Function · isSubtree
+# Search for a node whose descendants reproduce the candidate tree's shape and values.
+# In the body    isSame(root, sub) or isSubtree(root.left, sub) or isSubtree(root.right, sub)
+# Example    isSubtree(root.left, sub)
 isSubtree = (root, sub) -> # O(n*m); mention serialize+KMP or hashing for O(n+m)
   return not sub unless root
   isSame(root, sub) or isSubtree(root.left, sub) or isSubtree(root.right, sub)
 
 # ── 7. Path questions — root-to-leaf sums, all paths, max path sum (any-to-any)
+# Function · hasPathSum
+# Subtract each node's value from the target and check the remainder at a leaf.
+# In the body    hasPathSum(n.left, target - n.val) or hasPathSum(n.right, target - n.val)
+# Example    hasPathSum(n.left, target - n.val)
 hasPathSum = (n, target) ->
   return no unless n
   return n.val is target if not n.left and not n.right
   hasPathSum(n.left, target - n.val) or hasPathSum(n.right, target - n.val)
+# Function · allPaths
+# Collect complete root-to-leaf paths without retaining sibling mutations.
+# First step    out = []
+# Example    allPaths T
 allPaths = (root) -> # backtracking down the tree
   out = []
   path = []
+  # Function · dfs
+  # Visit one branch of allPaths before returning to its siblings so the traversal retains the current
+  # path.
+  # First step    return unless n
+  # Example    dfs n.left
   dfs = (n) ->
     return unless n
     path.push n.val
@@ -229,8 +387,16 @@ allPaths = (root) -> # backtracking down the tree
     return
   dfs root
   out
+# Function · maxPathSum
+# Combine profitable child paths through each node and track the best total.
+# In the body    best
+# Example    maxPathSum T
 maxPathSum = (root) -> # at each node: best "arm" from each side (negative -> 0)
   best = -Infinity
+  # Function · gain
+  # Keep the larger candidate at each comparison while calculating gain.
+  # In the body    n.val + Math.max l, r # path that CONTINUES up through n
+  # Example    gain n.left
   gain = (n) ->
     return 0 unless n
     l = Math.max 0, gain n.left
@@ -241,6 +407,9 @@ maxPathSum = (root) -> # at each node: best "arm" from each side (negative -> 0)
   best
 
 # ── 8. Lowest Common Ancestor — general tree (recursive) vs BST (walk by value)
+# Function · lcaGeneral
+# Find the lowest node connecting the two requested values without assuming a search tree.
+# Example    lcaGeneral n.left, p, q
 lcaGeneral = (n, p, q) -> # returns the node; p/q are values here
   return n if not n or n.val is p or n.val is q
   l = lcaGeneral n.left, p, q
@@ -253,10 +422,17 @@ lcaGeneral = (n, p, q) -> # returns the node; p/q are values here
 # ═════════════════════════════════════════════════════════════════════════════
 
 # ── 9. Search / insert / min / max  —  O(h)
+# Function · bstSearch
+# Follow the ordered branch that can still contain the requested value.
+# Example    bstSearch(B, 7)
 bstSearch = (n, v) ->
   while n and n.val isnt v
     n = if v < n.val then n.left else n.right
   n
+# Function · bstInsert
+# Check v < n.val before continuing in algorithms-trees-bst.spec.
+# In the body    n # duplicates ignored
+# Example    bstInsert n.left, v
 bstInsert = (n, v) ->
   return make TreeNode v unless n
   if v < n.val
@@ -264,9 +440,15 @@ bstInsert = (n, v) ->
   else if v > n.val
     n.right = bstInsert n.right, v
   n # duplicates ignored
+# Function · bstMin
+# Follow left links to the least value in a nonempty search tree.
+# Example    bstMin n.right
 bstMin = (n) ->
   n = n.left while n.left
   n
+# Function · bstMax
+# Follow right links to the greatest value in a nonempty search tree.
+# Example    bstMax(B)
 bstMax = (n) ->
   n = n.right while n.right
   n
@@ -278,9 +460,16 @@ bstMax = (n) ->
 #        1   6      14
 #           / \    /
 #          4   7  13
+# Callback · [8, 3, 10, 1, 6, 14, 4, 7, 13].reduce
+# Handle [8, 3, 10, 1, 6, 14, 4, 7, 13].reduce inside algorithms-trees-bst.spec with root, v.
+# Example    B = [8, 3, 10, 1, 6, 14, 4, 7, 13].reduce ((root, v) -> bstInsert root, v), nothing
 B = [8, 3, 10, 1, 6, 14, 4, 7, 13].reduce ((root, v) -> bstInsert root, v), nothing
 
 # ── 10. Delete — 3 cases: leaf / one child / two children (swap with inorder successor)
+# Function · bstDelete
+# Remove a value while keeping the remaining tree ordered for subsequent searches.
+# Condition    if v < n.val
+# Example    bstDelete n.left, v
 bstDelete = (n, v) ->
   return nothing unless n
   if v < n.val
@@ -296,6 +485,10 @@ bstDelete = (n, v) ->
   n
 
 # ── 11. Validate BST — pass (lo, hi) BOUNDS down; checking only children is the classic wrong answer
+# Function · isValidBST
+# Pass ancestor bounds into both subtrees to catch violations below an immediate child.
+# In the body    isValidBST(n.left, lo, n.val) and isValidBST(n.right, n.val, hi)
+# Example    isValidBST(n.left, lo, n.val)
 isValidBST = (n, lo = -Infinity, hi = Infinity) ->
   return yes unless n
   return no if n.val <= lo or n.val >= hi
@@ -303,6 +496,10 @@ isValidBST = (n, lo = -Infinity, hi = Infinity) ->
 # Alt: inorder traversal must be strictly increasing.
 
 # ── 12. Kth smallest / inorder successor / closest / range sum / two-sum  —  all use "inorder is sorted"
+# Function · kthSmallest
+# Use the search tree's sorted traversal to find the requested rank.
+# In the body    nothing
+# Example    kthSmallest B, 3
 kthSmallest = (root, k) -> # iterative inorder, stop at k
   stack = []
   cur = root
@@ -315,6 +512,9 @@ kthSmallest = (root, k) -> # iterative inorder, stop at k
     return cur.val if k is 0
     cur = cur.right
   nothing
+# Function · inorderSuccessor
+# Keep the smallest candidate greater than the requested value while descending the tree.
+# Example    inorderSuccessor(B, 7)
 inorderSuccessor = (root, v) -> # smallest value > v; remember last "went left" node
   succ = nothing
   n = root
@@ -325,6 +525,10 @@ inorderSuccessor = (root, v) -> # smallest value > v; remember last "went left" 
     else
       n = n.right
   succ
+# Function · closestValue
+# Keep the nearest candidate while using the ordering to choose the next branch.
+# In the body    best
+# Example    closestValue B, 12
 closestValue = (root, target) ->
   best = root.val
   n = root
@@ -332,11 +536,19 @@ closestValue = (root, target) ->
     best = n.val if Math.abs(n.val - target) < Math.abs(best - target)
     n = if target < n.val then n.left else n.right
   best
+# Function · rangeSumBST
+# Skip branches that cannot contain a value inside the requested interval.
+# In the body    n.val + rangeSumBST(n.left, lo, hi) + rangeSumBST(n.right, lo, hi)
+# Example    rangeSumBST n.right, lo, hi
 rangeSumBST = (n, lo, hi) -> # prune subtrees outside the range
   return 0 unless n
   return rangeSumBST n.right, lo, hi if n.val < lo
   return rangeSumBST n.left, lo, hi if n.val > hi
   n.val + rangeSumBST(n.left, lo, hi) + rangeSumBST(n.right, lo, hi)
+# Function · twoSumBST
+# Search for two distinct nodes whose values add to the target.
+# First step    a = inorder root
+# Example    twoSumBST B, 11
 twoSumBST = (root, target) -> # inorder -> sorted array -> two pointers (or a Set during DFS)
   a = inorder root
   i = 0
@@ -346,6 +558,10 @@ twoSumBST = (root, target) -> # inorder -> sorted array -> two pointers (or a Se
     return yes if s is target
     if s < target then i += 1 else j -= 1
   no
+# Function · lcaBST
+# Check p < n.val and q < n.val before continuing in algorithms-trees-bst.spec.
+# In the body    nothing
+# Example    lcaBST(B, 1, 7)
 lcaBST = (n, p, q) -> # walk down while both on the same side
   while n
     if p < n.val and q < n.val
@@ -357,15 +573,28 @@ lcaBST = (n, p, q) -> # walk down while both on the same side
   nothing
 
 # ── 13. Sorted array -> balanced BST (pick the middle, recurse)  —  O(n)
+# Function · sortedArrayToBST
+# Choose the middle element as root and build a balanced tree from the two remaining halves.
+# In the body    make TreeNode a[mid], sortedArrayToBST(a, lo, mid - 1), sortedArrayToBST(a, mid + 1,
+# hi)
+# Example    sortedArrayToBST(a, lo, mid - 1)
 sortedArrayToBST = (a, lo = 0, hi = a.length - 1) ->
   return nothing if lo > hi
   mid = lo + ((hi - lo) >> 1)
   make TreeNode a[mid], sortedArrayToBST(a, lo, mid - 1), sortedArrayToBST(a, mid + 1, hi)
 
 # ── 14. Build from preorder + inorder  —  preorder[0] is root; inorder splits L/R
+# Function · buildTree
+# Build tree.
+# In the body    build 0, ino.length - 1
+# Example    buildTree [3, 9, 20, 15, 7], [9, 3, 15, 20, 7]
 buildTree = (pre, ino) ->
   idx = make Map ([v, i] for v, i in ino)
   p = 0
+  # Function · build
+  # Rebuild the selected inorder interval using preorder values to choose each subtree root.
+  # In the body    node
+  # Example    build lo, m - 1
   build = (lo, hi) ->
     return nothing if lo > hi
     node = make TreeNode pre[p]
@@ -378,8 +607,16 @@ buildTree = (pre, ino) ->
 # (postorder + inorder: root is postorder.at(-1); build RIGHT first walking backwards.)
 
 # ── 15. Serialize / deserialize  —  preorder with '#' for null; a queue rebuilds it
+# Function · serialize
+# Collect the values in out in encounter order so algorithms trees bst can inspect the full sequence.
+# In the body    out.join ','
+# Example    serialize fromLevelOrder [1, 2, 3, nothing, nothing, 4, 5]
 serialize = (root) ->
   out = []
+  # Function · go
+  # Collect the values in out in encounter order so serialize can inspect the full sequence.
+  # In the body    go n.right
+  # Example    go n.left
   go = (n) ->
     unless n
       out.push '#'
@@ -389,9 +626,17 @@ serialize = (root) ->
     go n.right
   go root
   out.join ','
+# Function · deserialize
+# Decode the saved tree, preserving missing children so their siblings keep their positions.
+# In the body    go()
+# Example    deserialize serialize T
 deserialize = (s) ->
   tokens = s.split ','
   i = 0
+  # Function · go
+  # Consume the next serialized value and recursively rebuild its left and right branches.
+  # In the body    make TreeNode Number(t), go(), go()
+  # Example    go n.left
   go = ->
     t = tokens[i]
     i += 1
@@ -400,8 +645,15 @@ deserialize = (s) ->
   go()
 
 # ── 16. Flatten to linked list (preorder, via right pointers)  —  reverse-postorder trick
+# Function · flatten
+# Rewire the tree into a traversal chain while keeping the next node in the captured predecessor.
+# First step    prev = nothing
+# Example    flatten fromLevelOrder [1, 2, 5, 3, 4, nothing, 6]
 flatten = (root) ->
   prev = nothing
+  # Function · go
+  # Visit right then left so the previously visited node can become the next link in preorder.
+  # Example    go n.left
   go = (n) ->
     return unless n
     go n.right
@@ -415,26 +667,46 @@ flatten = (root) ->
 # ── 17. N-ary trees: node.children = []; every traversal above is identical with
 #        `forEvery c in n.children` replacing left/right. Say "generalizes to N-ary".
 
+# Suite · course: algorithms/trees-bst
+# Includes 1. DFS recursive: preorder / inorder / postorder; O(n) / O(h), 3. BFS: level order; O(n) /
+# O(w) (w = max width).
+# Example    npm test -- --runInBand tdd/course/algorithms-trees-bst.spec.mamba
 describe 'course: algorithms/trees-bst', ->
+  # Test · 0. Node + helpers (LeetCode level-order array <-> tree; nulls are holes)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(toLevelOrder T).toEqual [1, 2, 3, 4, 5, nothing, 6, nothing, nothing, 7]
   it '0. Node + helpers (LeetCode level-order array <-> tree; nulls are holes)', ->
     expect(toLevelOrder T).toEqual [1, 2, 3, 4, 5, nothing, 6, nothing, nothing, 7]
 
+  # Test · 1. DFS recursive: preorder / inorder / postorder; O(n) / O(h)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(preorder T).toEqual [1, 2, 4, 5, 7, 3, 6]
   it '1. DFS recursive: preorder / inorder / postorder; O(n) / O(h)', ->
     expect(preorder T).toEqual [1, 2, 4, 5, 7, 3, 6]
     expect(inorder T).toEqual [4, 2, 7, 5, 1, 3, 6]
     expect(postorder T).toEqual [4, 7, 5, 2, 6, 3, 1]
 
+  # Test · 2. DFS iterative: explicit stack (ask: "recursion depth could overflow?")
+  # Check the full result for “2. DFS iterative: explicit stack (ask: "recursion depth could
+  # overflow?")”, including the contents of any nested values.
+  # Example    expect(preorderIter T).toEqual preorder T
   it '2. DFS iterative: explicit stack (ask: "recursion depth could overflow?")', ->
     expect(preorderIter T).toEqual preorder T
     expect(inorderIter T).toEqual inorder T
     expect(postorderIter T).toEqual postorder T
     expect(inorderIter nothing).toEqual []
 
+  # Test · 3. BFS: level order; O(n) / O(w) (w = max width)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(levelOrder T).toEqual [[1], [2, 3], [4, 5, 6], [7]]
   it '3. BFS: level order; O(n) / O(w) (w = max width)', ->
     expect(levelOrder T).toEqual [[1], [2, 3], [4, 5, 6], [7]]
     expect(zigzag T).toEqual [[1], [3, 2], [4, 5, 6], [7]]
     expect(levelOrder nothing).toEqual []
 
+  # Test · 4. VIEWS: right/left side, top/bottom (horizontal distance), vertical order, boundary (anticlockwise)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(rightSideView T).toEqual [1, 3, 6, 7]
   it '4. VIEWS: right/left side, top/bottom (horizontal distance), vertical order, boundary (anticlockwise)', ->
     expect(rightSideView T).toEqual [1, 3, 6, 7]
     expect(leftSideView T).toEqual [1, 2, 4, 7]
@@ -444,6 +716,9 @@ describe 'course: algorithms/trees-bst', ->
     expect(boundary T).toEqual [1, 2, 4, 7, 6, 3]
     expect(boundary fromLevelOrder [1]).toEqual [1]
 
+  # Test · 5. Depth / height / size family: all O(n)
+  # Require 4 as the exact result of maxDepth T.
+  # Example    expect(maxDepth T).toBe 4
   it '5. Depth / height / size family: all O(n)', ->
     expect(maxDepth T).toBe 4
     expect(minDepth T).toBe 3
@@ -454,6 +729,9 @@ describe 'course: algorithms/trees-bst', ->
     expect(isBalanced T).toBe yes
     expect(isBalanced fromLevelOrder [1, 2, nothing, 3]).toBe no
 
+  # Test · 6. Shape questions: invert / same / symmetric / subtree
+  # Setup    Tinv = invert structuredCloneTree T
+  # Example    expect(toLevelOrder Tinv).toEqual [1, 3, 2, 6, nothing, 5, 4, nothing, nothing, nothing, 7]
   it '6. Shape questions: invert / same / symmetric / subtree', ->
     Tinv = invert structuredCloneTree T
     expect(toLevelOrder Tinv).toEqual [1, 3, 2, 6, nothing, 5, 4, nothing, nothing, nothing, 7]
@@ -464,6 +742,9 @@ describe 'course: algorithms/trees-bst', ->
     expect(isSubtree T, fromLevelOrder [5, 7]).toBe yes
     expect(isSubtree T, fromLevelOrder [5]).toBe no
 
+  # Test · 7. Path questions: root-to-leaf sums, all paths, max path sum (any-to-any)
+  # Require yes # 1->2->5->7 as the exact result of hasPathSum T, 15.
+  # Example    expect(hasPathSum T, 15).toBe yes # 1->2->5->7
   it '7. Path questions: root-to-leaf sums, all paths, max path sum (any-to-any)', ->
     expect(hasPathSum T, 15).toBe yes # 1->2->5->7
     expect(hasPathSum T, 8).toBe no
@@ -471,11 +752,17 @@ describe 'course: algorithms/trees-bst', ->
     expect(maxPathSum T).toBe 24 # 7+5+2+1+3+6
     expect(maxPathSum fromLevelOrder [-3]).toBe -3
 
+  # Test · 8. Lowest Common Ancestor: general tree (recursive) vs BST (walk by value)
+  # Require 2 as the exact result of lcaGeneral(T, 4, 7).val.
+  # Example    expect(lcaGeneral(T, 4, 7).val).toBe 2
   it '8. Lowest Common Ancestor: general tree (recursive) vs BST (walk by value)', ->
     expect(lcaGeneral(T, 4, 7).val).toBe 2
     expect(lcaGeneral(T, 4, 6).val).toBe 1
     expect(lcaGeneral(T, 5, 7).val).toBe 5 # a node is its own ancestor
 
+  # Test · 9. Search / insert / min / max; O(h)
+  # Require 7 as the exact result of bstSearch(B, 7).val.
+  # Example    expect(bstSearch(B, 7).val).toBe 7
   it '9. Search / insert / min / max; O(h)', ->
     expect(inorder B).toEqual [1, 3, 4, 6, 7, 8, 10, 13, 14] # BST inorder is sorted — THE property
     expect(bstSearch(B, 7).val).toBe 7
@@ -483,6 +770,9 @@ describe 'course: algorithms/trees-bst', ->
     expect(bstMin(B).val).toBe 1
     expect(bstMax(B).val).toBe 14
 
+  # Test · 10. Delete: 3 cases: leaf / one child / two children (swap with inorder successor)
+  # Setup    b = structuredCloneTree B
+  # Example    expect(inorder b).toEqual [1, 4, 6, 7, 8, 10, 13, 14]
   it '10. Delete: 3 cases: leaf / one child / two children (swap with inorder successor)', ->
     b = structuredCloneTree B
     bstDelete b, 3 # two children -> 3 replaced by 4
@@ -493,11 +783,17 @@ describe 'course: algorithms/trees-bst', ->
     expect(inorder b).toEqual [4, 6, 7, 8, 10, 13]
     expect(bstDelete nothing, 1).toBe nothing
 
+  # Test · 11. Validate BST: pass (lo, hi) BOUNDS down; checking only children is the classic wrong answer
+  # Require yes as the exact result of isValidBST B.
+  # Example    expect(isValidBST B).toBe yes
   it '11. Validate BST: pass (lo, hi) BOUNDS down; checking only children is the classic wrong answer', ->
     expect(isValidBST B).toBe yes
     expect(isValidBST fromLevelOrder [5, 1, 4, nothing, nothing, 3, 6]).toBe no # 3 is under 5's right but < 5
     expect(isValidBST fromLevelOrder [5, 4, 6, nothing, nothing, 3, 7]).toBe no # children-only check would pass this
 
+  # Test · 12. Kth smallest / inorder successor / closest / range sum / two-sum: all use "inorder is sorted"
+  # Require 4 as the exact result of kthSmallest B, 3.
+  # Example    expect(kthSmallest B, 3).toBe 4
   it '12. Kth smallest / inorder successor / closest / range sum / two-sum: all use "inorder is sorted"', ->
     expect(kthSmallest B, 3).toBe 4
     expect(kthSmallest B, 1).toBe 1
@@ -515,6 +811,9 @@ describe 'course: algorithms/trees-bst', ->
     expect(lcaBST(B, 1, 14).val).toBe 8
     expect(lcaBST(B, 13, 14).val).toBe 14
 
+  # Test · 13. Sorted array -> balanced BST (pick the middle, recurse); O(n)
+  # Setup    S = sortedArrayToBST [1, 2, 3, 4, 5, 6, 7]
+  # Example    expect(S.val).toBe 4
   it '13. Sorted array -> balanced BST (pick the middle, recurse); O(n)', ->
     S = sortedArrayToBST [1, 2, 3, 4, 5, 6, 7]
     expect(S.val).toBe 4
@@ -522,14 +821,24 @@ describe 'course: algorithms/trees-bst', ->
     expect(isValidBST(S) and isBalanced(S)).toBe yes
     expect(inorder S).toEqual [1, 2, 3, 4, 5, 6, 7]
 
+  # Test · 14. Build from preorder + inorder: preorder[0] is root; inorder splits L/R
+  # Use the inorder split to catch a subtree attached to the wrong side of its parent.
+  # Example    npm test -- --runInBand tdd/course/algorithms-trees-bst.spec.mamba
   it '14. Build from preorder + inorder: preorder[0] is root; inorder splits L/R', ->
     expect(toLevelOrder buildTree [3, 9, 20, 15, 7], [9, 3, 15, 20, 7]).toEqual [3, 9, 20, nothing, nothing, 15, 7]
 
+  # Test · 15. Serialize / deserialize: preorder with '#' for null; a queue rebuilds it
+  # Check the full result for “15. Serialize / deserialize: preorder with '#' for null; a queue
+  # rebuilds it”, including the contents of any nested values.
+  # Example    expect(toLevelOrder deserialize serialize T).toEqual toLevelOrder T
   it "15. Serialize / deserialize: preorder with '#' for null; a queue rebuilds it", ->
     expect(serialize fromLevelOrder [1, 2, 3, nothing, nothing, 4, 5]).toBe '1,2,#,#,3,4,#,#,5,#,#'
     expect(toLevelOrder deserialize serialize T).toEqual toLevelOrder T
     expect(serialize nothing).toBe '#'
 
+  # Test · 16. Flatten to linked list (preorder, via right pointers): reverse-postorder trick
+  # A preorder traversal after flattening must recover each node exactly once through right links.
+  # Example    npm test -- --runInBand tdd/course/algorithms-trees-bst.spec.mamba
   it '16. Flatten to linked list (preorder, via right pointers): reverse-postorder trick', ->
     expect(toLevelOrder flatten fromLevelOrder [1, 2, 5, 3, 4, nothing, 6]).toEqual [1, nothing, 2, nothing, 3, nothing, 4, nothing, 5, nothing, 6]
   return

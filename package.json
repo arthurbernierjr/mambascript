@@ -1,7 +1,7 @@
 {
   "name": "mambascript",
   "author": "arthurbernierjr",
-  "version": "2.0.1",
+  "version": "2.0.2-candidate-1",
   "homepage": "https://mambascript.org",
   "bugs": "https://github.com/arthurbernierjr/mambascript/issues",
   "description": "MambaScript: JavaScript that reads like a sentence. blueprint, forEvery, waitForIt, attempt/onFail, grab/share; a gradual type system that warns; zero runtime dependencies. Built from the CoffeeScript Redux lineage for people who struggle with syntax before they struggle with ideas.",
@@ -35,13 +35,16 @@
     "test": "jest",
     "start": "./bin/mamba",
     "bench": "node scripts/bench.js",
+    "bench:apps": "node bin/mamba --strict scripts/bench-apps.mamba",
+    "bench:compare": "node bin/mamba scripts/bench-compare.mamba",
     "compat:test": "node scripts/sister-tests.js",
     "parity": "node scripts/parity.js",
     "perf-gate": "node scripts/perf-gate.js",
     "profile": "node scripts/profile.js",
     "bench:ts": "node scripts/bench-ts.js",
     "golden": "node scripts/golden.js",
-    "coverage": "node scripts/coverage-matrix.js"
+    "coverage": "node scripts/coverage-matrix.js",
+    "coverage:runtime": "node bin/mamba scripts/runtime-coverage.mamba --runInBand --coverage --coverageProvider=v8 --collectCoverageFrom=\"lib/**/*.js\" --coverageReporters=json-summary --coverageReporters=json --coverageReporters=text-summary --coverageThreshold='{\"global\":{\"branches\":100,\"functions\":100,\"lines\":100,\"statements\":100}}'"
   },
   "devDependencies": {
     "jest": "^29.7.0"
@@ -51,6 +54,10 @@
   },
   "jest": {
     "testEnvironment": "node",
+    "coveragePathIgnorePatterns": [
+      "/node_modules/",
+      "<rootDir>/lib/parser[.]js$"
+    ],
     "moduleFileExtensions": [
       "mamba",
       "js"
@@ -65,7 +72,11 @@
   "license": "MIT",
   "files": [
     "lib",
-    "vendor",
+    "vendor/escodegen",
+    "vendor/estraverse",
+    "vendor/mambacodegen",
+    "vendor/source-map",
+    "vendor/README.md",
     "bin",
     "utils/esm.js",
     "esm.js",

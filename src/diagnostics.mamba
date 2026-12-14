@@ -1,3 +1,8 @@
+# MambaScript · diagnostics.mamba
+# Render compiler diagnostics for people and tools. Keep source locations, suggested fixes and
+# machine-readable codes together.
+# Entry points and helpers    spaces, carets, indent, frame, render, @toJSON
+
 # Diagnostics: one shape and one renderer for every error and warning the compiler reports
 # (syntax errors from the lexer and both parsers, type errors and warnings from the type walker).
 #
@@ -32,17 +37,27 @@
 
 SITE = 'https://mambascript.org/docs/reference/errors'
 
+# Function · spaces
+# Check n > 0 then (Array n + 1).join ' ' else '' before continuing in diagnostics.
+# Example    spaces(n)
 spaces = (n) -> if n > 0 then (Array n + 1).join ' ' else ''
-carets = (n) -> if n > 0 then (Array n + 1).join '^' else '^'
+# Function · carets
+# Repeat the marker for the positive span computed by frame.
+# Example    carets span
+carets = (n) -> '^'.repeat n
+# Function · indent
+# Prefix every line by the same number of spaces so explanations line up beneath a diagnostic.
+# Example    indent d.why, 2
 indent = (text, n) -> (spaces(n) + l for l in text.split '\n').join '\n'
 
-# The code frame: `before` lines of context above, `after` below, the offending line marked
-# with `>` and the span [column, endColumn) underlined.
+# Function · frame
+# The code frame: `before` lines of context above, `after` below, the offending line marked with `>`
+# and the span [column, endColumn) underlined.
+# Example    frame d.source, d.line, d.column, d.endColumn
 @frame = frame = (source, line, column = 1, endColumn, before = 3, after = 1) ->
   return '' unless source? and line?
   lines = source.split '\n'
   lines.pop() if lines.length > 1 and lines[lines.length - 1] is ''
-  return '' unless lines.length
   line = Math.min line, lines.length
   first = Math.max 1, line - before
   last = Math.min lines.length, line + after
@@ -50,7 +65,7 @@ indent = (text, n) -> (spaces(n) + l for l in text.split '\n').join '\n'
   out = []
   n = first
   while n <= last
-    text = cleanMarkers lines[n - 1] ? ''
+    text = cleanMarkers lines[n - 1]
     num = String n
     mark = if n is line then '>' else ' '
     out.push "#{mark} #{spaces width - num.length}#{num} | #{text}"
@@ -61,6 +76,9 @@ indent = (text, n) -> (spaces(n) + l for l in text.split '\n').join '\n'
     n++
   out.join '\n'
 
+# Function · render
+# Format one diagnostic for a terminal, including its location and any source context the caller supplied.
+# Example    render d
 @render = render = (d) ->
   where = "#{d.file ? '<input>'}:#{d.line ? '?'}:#{d.column ? '?'}"
   colour = if d.kind is 'TypeWarning' then 'yellow' else 'red'
@@ -88,6 +106,9 @@ indent = (text, n) -> (spaces(n) + l for l in text.split '\n').join '\n'
     parts.push "  See #{SITE}##{d.code.toLowerCase()}"
   parts.join '\n'
 
+# Function · @toJSON
+# Project a diagnostic into a machine-readable record so editors can highlight the affected range.
+# Example    @toJSON d
 @toJSON = (d) ->
   out = {}
   for key in ['kind', 'code', 'file', 'line', 'column', 'endColumn', 'headline', 'why', 'fix']
@@ -96,7 +117,12 @@ indent = (text, n) -> (spaces(n) + l for l in text.split '\n').join '\n'
   out.related = ({line: r.line, column: r.column, endColumn: r.endColumn, label: r.label} for r in d.related) if d.related?.length
   out
 
-# Attach a diagnostic to an Error: the rendering becomes its message, the fields stay reachable.
+# Function · @attach
+# @reference diagnostic
+# Attach structured diagnostic fields to an existing error and render a message for people
+# reading the terminal. Editors can use the code and location directly without guessing where a
+# line number appears in a sentence. The same error object carries both representations.
+# Example    @attach err, diagnostic
 @attach = (err, d) ->
   err.diagnostic = d
   err.code = d.code if d.code?
@@ -184,3 +210,6 @@ indent = (text, n) -> (spaces(n) + l for l in text.split '\n').join '\n'
   MS2008: 'a blueprint does not define a member of the struct it implements'
   MS2007: 'BigInt and Int cannot be mixed'
   MS2010: 'an unknown type name'
+  MS2013: 'a loop reads a name before the inner loop binds it'
+  MS2011: 'a trailing condition controls the last field while the call still runs'
+  MS2012: 'a referenced module is no longer available in the current scope'

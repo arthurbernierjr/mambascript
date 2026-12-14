@@ -1,3 +1,8 @@
+# MambaScript · mamba.mamba
+# Implement the everyday mamba command. Select execution, compilation or scaffolding from the user's
+# arguments.
+# Entry points and helpers    fail, reportCompileError, parseFile, compileSource, outputPathFor
+
 # `mamba`: the everyday MambaScript command.
 #
 #   mamba file.mamba            run a file
@@ -8,9 +13,7 @@
 fs = require 'fs'
 path = require 'path'
 {OptionParser} = require './optparse'
-MambaScript = require './module'
-repl = require './repl'
-{runMain} = require './run'
+{version} = require '../package.json'
 
 SWITCHES = [
   ['-c', '--compile',        'compile .mamba files to JavaScript']
@@ -29,7 +32,7 @@ SWITCHES = [
   [      '--typecheck',      'type check (default: on, warnings only; --no-typecheck to disable)']
   [      '--parser [NAME]',  'parser to use: fast (hand-written) or peg (the previous PEG.js parser)']
   [      '--csast',          'print the MambaScript AST and stop']
-  [      '--json',           'print compile errors as JSON (one array on stderr), for editors']
+  [      '--json',           'print compile warnings and errors as JSON (one array on stderr), for editors']
   [      '--mscodegen',      'print the mscodegen rendering of the AST and stop']
 ]
 
@@ -45,18 +48,42 @@ BANNER = """
 
 parser = new OptionParser SWITCHES, BANNER
 
+# Function · fail
+# Report a command-line error before terminating the unsuccessful invocation.
+# Example    fail (if argv.debug then (e.stack or e.message) else e.message)
 fail = (message) ->
   console.error message
   process.exit 1
 
+# Pending diagnostics span all inputs of a single CLI invocation.
+pending = []
+
+# Function · collectDiagnostics
+# Classify each editor entry by its effect on the build, preserving the
+# underlying type code even in warning mode. Accumulate one JSON array.
+# Example    collectDiagnostics entries, 'warning'
+collectDiagnostics = (entries, severity) ->
+  forEvery entry in entries
+    entry.severity = if entry.kind is 'TypeWarning' then 'warning' otherwise severity
+    pending.push entry
+
+# Function · flushWarnings
+# Leave stderr empty for a clean build. Emit one array after the last input.
+# Example    flushWarnings() after compiling two files with warnings
+flushWarnings = ->
+  console.error JSON.stringify pending if pending.length
+
+# Function · reportCompileError
 # A compile error for the terminal, or as JSON for editors (--json).
+# Example    reportCompileError fpath, e
 reportCompileError = (fpath, e) ->
   if argv.json
     diagnostics =
       if e.diagnostic? then [MambaScript.Diagnostics.toJSON e.diagnostic]
       else if e.errors? then MambaScript.reporter.toJSON {file: e.file ? fpath}
       else [{kind: e.name ? 'Error', file: fpath, headline: e.message}]
-    console.error JSON.stringify diagnostics
+    collectDiagnostics diagnostics, 'error'
+    console.error JSON.stringify pending
     process.exit 1
   console.error "Error in #{fpath}"
   fail (if argv.debug then (e.stack or e.message) else e.message)
@@ -74,54 +101,79 @@ typeCheckMode =
   else if argv.strict then 'error'
   else 'warn'
 
-# Runtime support for `module X.Y` namespaces (only injected when used).
-moduleCode = 'var _include_,_module_;_module_=function(e){return function(t,n,r){var i,s,o,u,a,f,l;r==null&&(r=o),o=(f=typeof window!=="undefined"&&window!==null?window:global)!=null?f:e,r==null&&(r=o),i=[],l=t.split(".");for(u=0,a=l.length;u<a;u++)s=l[u],r[s]==null&&(r[s]={}),r=r[s],i.push(r);return n.apply(r,i)}}(this),_include_=function(e,t){var n,r;for(n in t)r=t[n],e[n]=r;return t};'
+# Compilation only needs the compiler facade. Running a program also
+# installs the Node hooks and exposes the runtime helpers to its imports.
+if argv.compile or argv.print or argv.cjs or argv.esm or argv.svelte
+  MambaScript = require './light-module'
+otherwise unless argv.help or argv.version or argv.arguments[0] is 'init'
+  MambaScript = require './module'
 
-usesModules = -> global._root_?.hasModule
-
-parseFile = (fpath, source, extra = {}) ->
+# Function · parseFile
+# Retain the source tree for inspection and filename-aware diagnostics.
+# Example    parseFile 'main.mamba', 'present 1'
+parseFile = (fpath, source) ->
   opts =
-    optimise: extra.optimise ? true
+    optimise: no
     raw: true
     inputSource: fpath
     filename: fpath
     typeCheck: typeCheckMode
     parser: argv.parser
-    warn: (msg) -> console.error msg
-  MambaScript.parse source, opts
+    # Function · warn
+    # Send compiler warnings to stderr so redirected JavaScript is still valid.
+    # Example    warn msg
+    warn: (msg) -> console.error msg unless argv.json
+  tree = MambaScript.parse source, opts
+  if argv.json
+    collectDiagnostics MambaScript.reporter.toJSON({file: fpath}), 'warning'
+  tree
 
-compileSource = (fpath, source, {esm, bare, stdlibPath} = {}) ->
-  csAst = parseFile fpath, source, optimise: false
+# Function · compileSource
+# Compile file contents using the selected module format and standard library path.
+# Example    compileSource fpath, source, {esm:yes}
+compileSource = (fpath, source, {esm, stdlibPath}) ->
+  csAst = parseFile fpath, source
   if argv.csast
     console.log JSON.stringify csAst.toBasicObject(), null, 2
     process.exit 0
   if argv.mscodegen
     console.log MambaScript.compileTypedToCS csAst
     process.exit 0
-  jsAst = MambaScript.compile csAst, {bare: bare ? !!argv.bare, stdlibPath, modules: (if esm then 'esm' else 'cjs')}
+  jsAst = MambaScript.compile csAst, {bare: yes, stdlibPath, modules: (if esm then 'esm' otherwise 'cjs')}
+  {namespacePrefix} = require './namespace'
   code = MambaScript.js jsAst
-  code = "#{moduleCode}\n#{code}" if usesModules()
+  code = namespacePrefix(csAst, code) + code
   {code, jsAst}
 
+# Function · outputPathFor
+# Derive a JavaScript output filename from the source and destination options.
+# Example    outputPathFor(fpath)
 outputPathFor = (fpath) ->
   name = path.basename(fpath).replace(/\.(mamba|kofu|coffee)$/, '') + '.js'
   if argv.out then path.join argv.out, name else path.join (path.dirname fpath), name
 
+# Function · writeOut
+# Create missing parent directories before writing compiled output to the chosen destination.
+# Example    writeOut to, (o.code for o in outputs).join '\n'
 writeOut = (to, code) ->
   fs.mkdirSync (path.dirname to), recursive: true
   fs.writeFileSync to, code
   console.error "compile: -> #{to}"
 
+# Function · compileFiles
+# Validate the input list and route the compiled results to the selected output mode.
+# Example    compileFiles positional, true
 compileFiles = (files, esm) ->
   fail "mamba: no input files\n#{parser.help()}" unless files.length
   outputs = []
   for fpath in files
     source = fs.readFileSync(fpath).toString()
     try
-      {code} = compileSource fpath, source, {esm, bare: true}
+      {code} = compileSource fpath, source, {esm}
     catch e
       reportCompileError fpath, e
     outputs.push {from: fpath, to: outputPathFor(fpath), code}
+  flushWarnings()
   if argv.print
     process.stdout.write o.code + '\n' for o in outputs
   else if argv.join
@@ -131,6 +183,9 @@ compileFiles = (files, esm) ->
     writeOut o.to, o.code for o in outputs
 
 # "type": "module" in the nearest package.json makes a file an ES module
+# Function · packageIsModule
+# Look up the nearest package mode to choose the default output format for this source.
+# Example    packageIsModule fpath
 packageIsModule = (fpath) ->
   return no unless fpath?
   dir = path.dirname path.resolve fpath
@@ -142,33 +197,49 @@ packageIsModule = (fpath) ->
       catch e
         return no
     parent = path.dirname dir
-    return no if parent is dir
+    break if parent is dir
     dir = parent
+  no
 
+# Function · execute
+# @reference cli
+# Running a script means resolving its file, compiling the source and starting a module with the
+# remaining arguments. Use this path for trusted programs whose effects you want. To inspect
+# output without executing the application, choose the compile command instead.
+# Example    execute fpath, positional.concat(argv.literals)
 execute = (fpath, scriptArgs) ->
   fail "mamba: file not found: #{fpath}" unless fs.existsSync fpath
-  if (argv.esm or packageIsModule fpath) and not argv.cjs
-    # an ES module program: Node's loader runs it through the .mamba hooks
+  if packageIsModule fpath
+    process.env.MAMBA_PARSER = argv.parser if argv.parser
+    process.env.MAMBA_TYPECHECK = typeCheckMode
+    process.setSourceMapsEnabled yes
     MambaScript.registerEsm()
     process.argv = [process.argv[0], path.resolve(fpath)].concat scriptArgs
     fileUrl = require('url').pathToFileURL(path.resolve fpath).href
-    # src/ is compiled by the committed compiler, which predates import(); the backtick is raw JavaScript
-    `import(fileUrl)`.catch (e) ->
-      console.error e?.stack ? e
+    # Callback · rejected import
+    # Surface a failed entry module on stderr and return a failing exit status.
+    # Example    A missing dependency stops execution before the next statement.
+    import(fileUrl).catch (e) ->
+      console.error e
       process.exit 1
     return
   source = fs.readFileSync(fpath).toString()
   MambaScript.register()
   try
-    {code, jsAst} = compileSource fpath, source, {bare: true, stdlibPath: MambaScript.stdlibPath}
+    {code, jsAst} = compileSource fpath, source, {stdlibPath: MambaScript.stdlibPath}
   catch e
     reportCompileError fpath, e
+  flushWarnings()
   console.error code if argv.debug
   process.argv = [process.argv[0], path.resolve(fpath)].concat scriptArgs
+  {runMain} = require './run'
   runMain source, code, jsAst, path.resolve fpath
 
 # --- mamba init ---------------------------------------------------------------
 
+# Function · scaffold
+# Initialize a starter program and test files while preserving existing project files.
+# Example    scaffold positional[1]
 scaffold = (dir) ->
   fail "mamba init: please name the project directory (mamba init my-app)" unless dir
   target = path.resolve dir
@@ -185,7 +256,7 @@ scaffold = (dir) ->
         start: 'mamba src/index.mamba'
         build: 'mamba -c src/*.mamba -o lib'
         test: 'jest'
-      dependencies: mambascript: "^#{MambaScript.VERSION}"
+      dependencies: mambascript: "^#{version}"
       devDependencies: jest: '^29.7.0'
       jest:
         testEnvironment: 'node'
@@ -244,7 +315,8 @@ scaffold = (dir) ->
           npm run build    # compile src/ into lib/
 
     """
-  for own rel, content of files
+  forEvery rel in Object.keys files
+    content = files[rel]
     full = path.join target, rel
     fs.mkdirSync (path.dirname full), recursive: true
     fs.writeFileSync full, content
@@ -253,12 +325,12 @@ scaffold = (dir) ->
 
 # --- dispatch ----------------------------------------------------------------
 
-positional = argv.arguments ? []
+positional = argv.arguments
 
 if argv.help
   console.log parser.help()
 else if argv.version
-  console.log "MambaScript #{MambaScript.VERSION}"
+  console.log "MambaScript #{version}"
 else if positional[0] is 'init'
   scaffold positional[1]
 else if argv.svelte or argv.esm
@@ -267,7 +339,9 @@ else if argv.compile or argv.print or argv.cjs
   compileFiles positional, (not argv.cjs and packageIsModule positional[0])
 else if argv.execute? or positional.length
   fpath = if typeof argv.execute is 'string' then argv.execute else positional.shift()
-  execute fpath, positional
+  positional.shift() if positional[0] is '--'
+  execute fpath, positional.concat(argv.literals)
 else
   MambaScript.register()
+  repl = require './repl'
   repl.start()

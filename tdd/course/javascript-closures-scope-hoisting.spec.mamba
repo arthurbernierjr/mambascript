@@ -1,3 +1,7 @@
+# MambaScript · javascript-closures-scope-hoisting.spec.mamba
+# Exercise javascript closures scope hoisting through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/javascript-closures-scope-hoisting.spec.mamba
+
 # Course corpus: javascript/closures-scope-hoisting.js from the Super Coder prep library, in MambaScript 2.0.
 # JS CLOSURES, SCOPE, HOISTING, TDZ — the "explain this output" questions
 # SCOPE   : var = function-scoped, hoisted as undefined. let/const = block-scoped,
@@ -10,7 +14,13 @@
 #           "IIFE", "module pattern", "memoization", "currying", "partial
 #           application", "debounce/throttle are closures over a timer"
 
+# Suite · course: javascript/closures-scope-hoisting
+# Includes 1. var vs let vs const, 2. The classic loop.
+# Example    npm test -- --runInBand tdd/course/javascript-closures-scope-hoisting.spec.mamba
 describe 'course: javascript/closures-scope-hoisting', ->
+  # Test · 1. var vs let vs const
+  # Require 'undefined'                     # hoisted as undefined as the exact result of typeof hoisted.
+  # Example    expect(typeof hoisted).toBe 'undefined'                     # hoisted as undefined
   it '1. var vs let vs const', ->
     expect(typeof hoisted).toBe 'undefined'                     # hoisted as undefined
     hoisted = 1
@@ -26,10 +36,19 @@ describe 'course: javascript/closures-scope-hoisting', ->
     # differs from JavaScript: there is no block scope, so `stays` leaks out of the if as well.
     expect(stays).toBe 'let'
 
+  # Test · 2. The classic loop
+  # Setup    fns1 = []; fns2 = []
+  # Example    expect(varResults).toEqual [2, 2, 2]
   it '2. The classic loop', ->
     fns1 = []; fns2 = []
+    # Callback · fns1.push
+    # In 2. The classic loop, the callback evaluates i.
+    # Example    i
     fns1.push(-> i) forEvery i in [0...3]                       # one shared `i`
     forEvery j in [0...3]
+      # Callback · do
+      # Capture a separate iteration value for each deferred closure.
+      # Example    fns2.push -> j
       do (j) -> fns2.push -> j                                  # `do` captures a fresh `j` per iteration
     varResults = (f() forEvery f in fns1)
     letResults = (f() forEvery f in fns2)
@@ -39,109 +58,265 @@ describe 'course: javascript/closures-scope-hoisting', ->
     expect(letResults).toEqual [0, 1, 2]
     # The `do (j) ->` form is the IIFE fix spelled as a keyword:  (function (x) { fns.push(() => x); })(i)
 
+  # Test · 3. Function hoisting
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(-> decl()).toThrow TypeError
   it '3. Function hoisting', ->
     # differs from JavaScript: there are no function declarations; every function is an expression
     # assigned to a hoisted variable, so calling before the line is a TypeError (undefined is not a
     # function), never a working call and never a ReferenceError.
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “3. Function hoisting” so a missing exception
+    # fails the test.
+    # Example    decl()
     expect(-> decl()).toThrow TypeError
+    # Function · decl
+    # Supply the fixed value 'declared' to isolate the behavior of 3. Function hoisting from varying
+    # input.
+    # Example    decl()
     decl = -> 'declared'
     expect(decl()).toBe 'declared'
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “3. Function hoisting” so a missing exception
+    # fails the test.
+    # Example    expr()
     expect(-> expr()).toThrow TypeError
+    # Function · expr
+    # Supply the fixed value 'expression' to isolate the behavior of 3. Function hoisting from varying
+    # input.
+    # Example    expr()
     expr = -> 'expression'
     expect(expr()).toBe 'expression'
 
+  # Test · 4. Closures: private state, counters, once, memoize
+  # Setup    inc: -> ++n
+  # Example    expect(c1.value()).toBe 2
   it '4. Closures: private state, counters, once, memoize', ->
+    # Function · makeCounter
+    # Make counter.
+    # First step    inc: -> ++n
+    # Example    makeCounter()
     makeCounter = (start = 0) ->
       n = start                                                 # private — no way in except these functions
+      # Function · inc
+      # Change the counter with ++n so the makeCounter case can detect repeated evaluation.
+      # Example    c1.inc()
       inc: -> ++n
+      # Function · dec
+      # Change the counter with --n so the makeCounter case can detect repeated evaluation.
+      # Example    c2.dec()
       dec: -> --n
+      # Function · value
+      # In makeCounter, value evaluates n.
+      # Example    c1.value()
       value: -> n                                               # differs from JavaScript: no getters, so value is a method
     c1 = makeCounter(); c2 = makeCounter 10
     c1.inc(); c1.inc(); c2.dec()
     expect(c1.value()).toBe 2
     expect(c2.value()).toBe 9                                   # independent closures
 
+    # Function · once
+    # Retain the first return value and prevent subsequent calls from repeating the wrapped operation.
+    # First step    done = no; result = missing
+    # Example    once fn
     once = (fn) ->
       done = no; result = missing
+      # Callback · a...
+      # Invoke the supplied function in once with the arguments shown below so the fixture can observe
+      # its behavior.
+      # Example    (a...) ->
       (a...) ->
         return result if done
         done = yes
         result = fn a...
     calls = 0
+    # Callback · once
+    # Retain the first return value and prevent subsequent calls from repeating the wrapped operation.
+    # Example    ++calls
     init = once -> ++calls
     init(); init()
     expect(calls).toBe 1
 
+    # Function · memoize
+    # Remember earlier results by input so a repeated call can reuse its value without executing the
+    # function again.
+    # In the body    cache.get key
+    # Example    memoize fn
     memoize = (fn) ->
       cache = new Map
+      # Callback · args...
+      # Reuse a cached result when the serialized argument list has already been evaluated.
+      # In the body    cache.get key
+      # Example    key = JSON.stringify args
       (args...) ->
         key = JSON.stringify args
         cache.set key, fn args... unless cache.has key
         cache.get key
     slowCalls = 0
+    # Callback · memoize
+    # Remember earlier results by input so a repeated call can reuse its value without executing the
+    # function again.
+    # Example    slowCalls++; x * x
     slowSquare = memoize (x) -> slowCalls++; x * x
     slowSquare 4; slowSquare 4; slowSquare 5
     expect(slowCalls).toBe 2
+    # Callback · memoize
+    # Check n < 2 then n else fib(n - 1) + fib(n - 2) before continuing in
+    # javascript-closures-scope-hoisting.spec.
+    # Condition    if n < 2 then n else fib(n - 1) + fib(n - 2)
+    # Example    fib = memoize (n) -> if n < 2 then n else fib(n - 1) + fib(n - 2)
     fib = memoize (n) -> if n < 2 then n else fib(n - 1) + fib(n - 2)
     expect(fib 50).toBe 12586269025
 
+  # Test · 5. Currying / partial application / compose / pipe
+  # Setup    curried = (a...) -> if a.length >= fn.length then fn a... else (b...) -> curried a..., b...
+  # Example    expect(add3(1)(2)(3)).toBe 6
   it '5. Currying / partial application / compose / pipe', ->
+    # Function · curry
+    # Invoke the supplied function in 5. Currying / partial application / compose / pipe with the
+    # arguments shown below so the fixture can observe its behavior.
+    # First step    curried = (a...) -> if a.length >= fn.length then fn a... else (b...) -> curried a...,
+    # b...
+    # Example    curry fn
     curry = (fn) ->
+      # Function · curried
+      # Check a.length >= fn.length then fn a... else (b...) -> curried a..., b... before continuing in
+      # curry.
+      # Condition    if a.length >= fn.length then fn a... else (b...) -> curried a..., b...
+      # Example    curried a..., b...
       curried = (a...) -> if a.length >= fn.length then fn a... else (b...) -> curried a..., b...
+    # Callback · curry
+    # In 5. Currying / partial application / compose / pipe, the callback evaluates a + b + c.
+    # Example    a + b + c
     add3 = curry (a, b, c) -> a + b + c
     expect(add3(1)(2)(3)).toBe 6
     expect(add3(1, 2)(3)).toBe 6
+    # Function · partial
+    # Bind the leading arguments now and accept the remaining arguments on the next call.
+    # Example    partial(Math.max, 10)(3, 7)
     partial = (fn, preset...) -> (later...) -> fn preset..., later...
     expect(partial(Math.max, 10)(3, 7)).toBe 10
+    # Function · pipe
+    # Feed each output into the next function from left to right.
+    # Example    pipe fns...
     pipe = (fns...) -> (x) -> fns.reduce ((v, f) -> f v), x
+    # Function · compose
+    # Apply the rightmost function first and pass its result back through the earlier functions.
+    # Example    compose fns...
     compose = (fns...) -> (x) -> fns.reduceRight ((v, f) -> f v), x
+    # Callback · pipe
+    # Handle pipe inside javascript-closures-scope-hoisting.spec with x.
+    # Example    expect(pipe(((x) -> x + 1), ((x) -> x * 2))(3)).toBe 8
     expect(pipe(((x) -> x + 1), ((x) -> x * 2))(3)).toBe 8
+    # Callback · compose
+    # Handle compose inside javascript-closures-scope-hoisting.spec with x.
+    # Example    expect(compose(((x) -> x + 1), ((x) -> x * 2))(3)).toBe 7
     expect(compose(((x) -> x + 1), ((x) -> x * 2))(3)).toBe 7
 
+  # Test · 6. Debounce / throttle shapes (timer captured in a closure) — shown, not timed
+  # Setup    t = nothing
+  # Example    expect(fired).toBe 0
   it '6. Debounce / throttle shapes (timer captured in a closure) — shown, not timed', ->
+    # Function · debounce
+    # Reset the pending timer on each call so only the final call in a burst reaches the callback.
+    # First step    t = nothing
+    # Example    debounce fn, ms, setT, clearT
     debounce = (fn, ms, setT = setTimeout, clearT = clearTimeout) ->
       t = nothing
+      # Callback · a...
+      # Remember the latest arguments and postpone execution until calls have stopped.
+      # Example    clearT t
       (a...) ->
         clearT t
+        # Callback · setT
+        # Handle setT inside debounce.
+        # Example    t = setT (-> fn a...), ms
         t = setT (-> fn a...), ms
+    # Function · throttle
+    # Limit the callback frequency while allowing later calls after the interval expires.
+    # In the body    fn a...
+    # Example    throttle fn, ms, now
     throttle = (fn, ms, now = Date.now) ->
       last = -Infinity
+      # Callback · a...
+      # Compare the elapsed time with the throttle interval before invoking the wrapped function.
+      # In the body    fn a...
+      # Example    last = now()
       (a...) ->
         if now() - last >= ms
           last = now()
           fn a...
     fired = 0; pending = nothing                                # fake timers so the test stays synchronous
+    # Function · fakeSet
+    # Remember the scheduled callback and supply a deterministic timer identifier.
+    # Example    fakeSet cb
     fakeSet = (cb) -> pending = cb; 1
+    # Function · fakeClear
+    # Clear the recorded timer callback so the cancellation test needs no real delay.
+    # Example    fakeClear()
     fakeClear = -> pending = nothing
+    # Callback · debounce
+    # Handle debounce inside javascript-closures-scope-hoisting.spec.
+    # Example    d = debounce (-> fired++), 100, fakeSet, fakeClear
     d = debounce (-> fired++), 100, fakeSet, fakeClear
     d(); d(); d()
     expect(fired).toBe 0
     pending()                                                   # "timer fires"
     expect(fired).toBe 1
     t = 0
+    # Callback · throttle
+    # Handle throttle inside javascript-closures-scope-hoisting.spec.
+    # Example    th = throttle (-> fired++), 100, -> t
     th = throttle (-> fired++), 100, -> t
     th(); th(); t = 150; th()
     expect(fired).toBe 3
 
+  # Test · 7. IIFE and the module pattern (pre-ESM encapsulation)
+  # Setup    items = []                                                # private
+  # Example    expect(Store.size()).toBe 1
   it '7. IIFE and the module pattern (pre-ESM encapsulation)', ->
+    # Function · Store
+    # Keep the item list private and expose only the operations returned by the closure.
+    # First step    items = []                                                # private
+    # Example    Store()
     Store = do ->
       items = []                                                # private
+      # Function · add
+      # Append the next entry to items in encounter order so Store can inspect what happened during the
+      # callback.
+      # Example    Store.add 1
       add: (x) -> items.push x
+      # Function · size
+      # In Store, size evaluates items.length.
+      # Example    Store.size()
       size: -> items.length
     Store.add 1
     expect(Store.size()).toBe 1
     expect(typeof Store.items).toBe 'undefined'
 
+  # Test · 8. Closure gotcha: captured binding changes
+  # Use the value observed at call time to distinguish a captured variable from a frozen copy.
+  # Example    shared = 'a'
   it '8. Closure gotcha: captured binding changes', ->
     shared = 'a'
+    # Function · read
+    # In 8. Closure gotcha: captured binding changes, read evaluates shared.
+    # Example    read()
     read = -> shared
     shared = 'b'
     expect(read()).toBe 'b'                                     # sees the latest value, not a snapshot
 
+  # Test · 9. Scope chain / shadowing
+  # Setup    x = 'outer'
+  # Example    expect(shadow()).toBe 'inner'
   it '9. Scope chain / shadowing', ->
     x = 'outer'
     # differs from JavaScript: assignment never declares a new variable when an outer one exists, so
     # `x = 'inner'` inside shadow would overwrite the outer x; a parameter is how a name is shadowed.
+    # Function · shadow
+    # differs from JavaScript: assignment never declares a new variable when an outer one exists, so `x =
+    # 'inner'` inside shadow would overwrite the outer x; a parameter is how a name is shadowed.
+    # Example    shadow()
     shadow = (x = 'inner') -> x
     expect(shadow()).toBe 'inner'
     expect(x).toBe 'outer'

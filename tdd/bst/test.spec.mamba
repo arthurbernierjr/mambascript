@@ -1,16 +1,32 @@
+# MambaScript · test.spec.mamba
+# Exercise bst through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/bst/test.spec.mamba
+
 Node = require "./index"
 
+# Suite · BST
+# Includes Node is a function or constructor, Node creates a BST.
+# Example    npm test -- --runInBand tdd/bst/test.spec.mamba
 describe 'BST', ->
 
+  # Test · Node is a function or constructor
+  # Check that Node is callable before relying on it in the remaining examples.
+  # Example    expect( typeof Node ).toEqual('function')
   test 'Node is a function or constructor', ->
     expect( typeof Node ).toEqual('function')
     return
 
+  # Test · Node creates a BST
+  # Setup    bst = new Node()
+  # Example    expect( bst areYouA Node).toBeTruthy()
   test 'Node creates a BST', ->
     bst = new Node()
     expect( bst areYouA Node).toBeTruthy()
     return
 
+  # Test · Node can insert correctly
+  # Setup    bst = new Node(10)
+  # Example    expect(bst.left.data).toEqual(5)
   test 'Node can insert correctly', ->
     bst = new Node(10)
     bst.insert(5)
@@ -21,6 +37,9 @@ describe 'BST', ->
     expect(bst.right.right.data).toEqual(17)
     return
 
+  # Test · Contains returns node with the same data
+  # Setup    bst = new Node(10)
+  # Example    expect(bst.contains 50).toEqual(fifty)
   test 'Contains returns node with the same data', ->
     bst = new Node(10)
     bst.insert(10)
@@ -31,6 +50,9 @@ describe 'BST', ->
     expect(bst.contains 50).toEqual(fifty)
     return
 
+  # Test · Contains returns null if value is not found
+  # Setup    bst = new Node(10)
+  # Example    expect(bst.contains 36).toEqual(null)
   test 'Contains returns null if value is not found', ->
     bst = new Node(10)
     bst.insert(10)

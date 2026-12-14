@@ -1,26 +1,48 @@
+# MambaScript · regressions.spec.mamba
+# Exercise regressions through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/compiler/regressions.spec.mamba
+
 # Compiler regressions found by real programs (../mamba-cookout, 2026-12-05).
 # Each case runs under both parsers.
 vm = require 'vm'
 MambaScript = require '../../lib/module'
 
+# Function · compile
+# Merge the fixture options with the compilation defaults before producing JavaScript.
+# In the body    MambaScript.js MambaScript.compile (MambaScript.parse src, options), {bare: yes}
+# Example    MambaScript.compile (MambaScript.parse src, options), {bare: yes}
 compile = (src, opts) ->
   options = {raw: yes, optimise: yes, typeCheck: 'off', filename: 'regression.mamba', inputSource: 'regression.mamba'}
   options[k] = v for own k, v of (opts orElse {})
   thanos global._root_
   MambaScript.js MambaScript.compile (MambaScript.parse src, options), {bare: yes}
 
+# Function · run
+# Evaluate the compiled program in a fresh context so one parser run cannot influence the other.
+# In the body    sandbox
+# Example    run 'keys = (k for own k of (o for o in [{a: 1}])[0])\nout = keys', parser
 run = (src, parser) ->
   sandbox = {}
   vm.runInNewContext (compile src, {parser}), sandbox
   sandbox
 
+# Suite · compiler regressions (%s parser)
+# Includes compiles a comprehension whose iterable is another comprehension, keeps a declared return
+# type when the body is a comprehension.
+# Example    npm test -- --runInBand tdd/compiler/regressions.spec.mamba
 describe.each([['fast'], ['peg']]) 'compiler regressions (%s parser)', (parser) ->
+  # Test · compiles a sliced comprehension of interpolated strings in raw mode (member-access column arithmetic)
+  # Setup    js = compile 'details = (("#{r.file}" for r in list)[0...10]).join "\\n"', {parser}
+  # Example    expect(js).toMatch /slice\(0, 10\)/
   it 'compiles a sliced comprehension of interpolated strings in raw mode (member-access column arithmetic)', ->
     js = compile 'details = (("#{r.file}" for r in list)[0...10]).join "\\n"', {parser}
     expect(js).toMatch /\.join\(/
     expect(js).toMatch /slice\(0, 10\)/
     return
 
+  # Test · compiles a comprehension whose iterable is another comprehension
+  # Setup    s = run 'f = (v) -> (r * 2 for r in (i + 1 for i in v))\nout = f [1, 2, 3]', parser
+  # Example    expect(s.out).toEqual [4, 6, 8]
   it 'compiles a comprehension whose iterable is another comprehension', ->
     s = run 'f = (v) -> (r * 2 for r in (i + 1 for i in v))\nout = f [1, 2, 3]', parser
     expect(s.out).toEqual [4, 6, 8]
@@ -30,6 +52,9 @@ describe.each([['fast'], ['peg']]) 'compiler regressions (%s parser)', (parser) 
     expect(s3.out).toEqual ['a']
     return
 
+  # Test · keeps a declared return type when the body is a comprehension
+  # Setup    struct C
+  # Example    expect(-> compile src, {parser, typeCheck: 'error'}).not.toThrow()
   it 'keeps a declared return type when the body is a comprehension', ->
     src = '''
       struct C
@@ -37,7 +62,568 @@ describe.each([['fast'], ['peg']]) 'compiler regressions (%s parser)', (parser) 
       f = (v :: String) :: String[] -> (p for p in v.split ',' when p)
       c :: C = {names: f 'a,b'}
     '''
+    # Callback · expect
+    # Delay execution until the assertion can confirm that “keeps a declared return type when the body
+    # is a comprehension” completes without an exception.
+    # Example    compile src, {parser, typeCheck: 'error'}
     expect(-> compile src, {parser, typeCheck: 'error'}).not.toThrow()
     # the check itself still works: a String body does not satisfy Int
+    # Callback · expect
+    # Reject a function that promises an integer but returns its string argument.
+    # Example    compile 'h = (v :: String) :: Int -> v', {parser, typeCheck: 'error'}
     expect(-> compile 'h = (v :: String) :: Int -> v', {parser, typeCheck: 'error'}).toThrow /TypeError|Int/
+    return
+
+# Suite · Loop and expression semantics
+# Check observable outcomes against explicit expectations in all four compiler modes.
+# Example    An empty result can still require a call to the collection factory.
+describe.each([['fast',yes],['fast',no],['peg',yes],['peg',no]]) 'effects with %s and optimisation %s', (parser,optimise) ->
+  # Function · evaluate
+  # Evaluate a short expression with a recording identity function. A fresh
+  # context isolates bindings and a timeout bounds accidental infinite loops.
+  # Example    evaluate 'record 7' returns the value 7 and a single recorded call.
+  evaluate = (expression, bindings) ->
+    calls = []
+    # Function · record
+    # Log argument values in order without changing a filter or collection.
+    # Example    record [2,3] logs the entire array as one argument.
+    record = (value) ->
+      calls.push value
+      value
+    context = Object.assign {record}, bindings
+    code = compile 'result = ' + expression, {parser,optimise}
+    vm.runInNewContext code, context, {timeout:1000}
+    {value:context.result, calls}
+
+  # Test · Filtered source
+  # A false filter skips the body only. Both array and dictionary sources still run.
+  # Example    A two-key object should be requested once, even with no matching keys.
+  it 'evaluates the source once even if every item is rejected', ->
+    values = evaluate '(record item forEvery item in record [1,2] when no)'
+    expect(values).toEqual {value:[],calls:[[1,2]]}
+    pairs = evaluate '(forEvery k, v of record({a:1,b:2}) when no then record v)'
+    expect(pairs).toEqual {value:[],calls:[{a:1,b:2}]}
+    return
+
+  # Test · Getter-backed dictionaries
+  # Read through a getter that would substitute a different value on a second access.
+  # Example    Both own-key and ordinary iteration must return the original two scores.
+  it 'reads the same dictionary throughout enumeration', ->
+    forEvery policy in ['','own ']
+      source = {}
+      read = jest.fn().mockReturnValueOnce({a:1,b:2}).mockReturnValue({a:3,b:4})
+      Object.defineProperty source,'scores',{get:read}
+      reply = evaluate "(forEvery #{policy}k, v of source.scores when yes then v)", {source}
+      expect(reply.value).toEqual [1,2]
+      expect(read).toHaveBeenCalledTimes 1
+    return
+
+  # Test · Truthy effects
+  # Building a list always yields a truthy value, but its member calls must still run.
+  # Example    Each filter call precedes the corresponding body call.
+  it 'preserves evaluation order in truthy filters', ->
+    array = evaluate '(record (x + 10) forEvery x in [1,2] when [record x])'
+    expect(array).toEqual {value:[11,12],calls:[1,11,2,12]}
+    pairs = evaluate '(forEvery k, v of {a:1,b:2} when [record v] then record k)'
+    expect(pairs).toEqual {value:['a','b'],calls:[1,'a',2,'b']}
+    return
+
+  # Test · Empty targets and strides
+  # Even with zero iterations an explicit step must be evaluated exactly once.
+  # Example    An empty own-key comprehension also returns an empty list.
+  it 'distinguishes work at loop entry from work in the body', ->
+    expect(evaluate('(item forEvery item in [] by record 1)')).toEqual {value:[],calls:[1]}
+    empty = {value:[],calls:[]}
+    expect(evaluate('(record x forEvery x in [])')).toEqual empty
+    expect(evaluate('(forEvery own k of {} then record k)')).toEqual empty
+    expect(evaluate('(while no then record 1)')).toEqual empty
+    expect(evaluate('(x forEvery x in [1,2] when yes)').value).toEqual [1,2]
+    return
+
+  # Test · Folded values
+  # Preserve existence, type names and truthiness even for values that fold to constants.
+  # Example    A function value is truthy without invoking its body.
+  it 'keeps the observable result of constant folding', ->
+    examples = [
+      ['not (-> record 3)',no]
+      ['not nothing',yes]
+      ['not missing',yes]
+      ['not [1]',no]
+      ['not not not flag',no]
+      ['nothing?',no]
+      ['missing?',no]
+      ['typeof missing','undefined']
+      ['typeof (-> 1)','function']
+      ['(-> missing)()',undefined]
+      ['(1; 2)',2]
+      ['(a = 3; a + 4)',7]
+    ]
+    forEvery [text,expected] in examples
+      expect(evaluate(text,{flag:yes})).toEqual {value:expected,calls:[]}
+    expect(evaluate('not [record 1]')).toEqual {value:no,calls:[1]}
+    return
+
+# Suite · Branch exits and inheritance
+# Compare executable results as well as generated control flow. Each parser
+# must preserve source-level jumps and the parent blueprint's own fields.
+# Example    npm test -- --runInBand tdd/compiler/regressions.spec.mamba
+describe.each([['fast'],['peg']]) 'lowering with %s', (parser) ->
+  # Test · Static fields
+  # Parent code may define a field named hasOwnProperty. Use a receiver-independent
+  # check to copy that field and ignore enumerable fields inherited by the parent.
+  # Example    Child.version is copied while Child.inherited stays absent.
+  it 'copies only the parent constructor’s own enumerable fields', ->
+    # Function · Base
+    # Store a value on instances to check the prototype chain after static copying.
+    # Example    make Base 42
+    Base = (value) -> @value = value
+    prototype = Object.create Function.prototype
+    prototype.inherited = 17
+    Object.setPrototypeOf Base, prototype
+    Base.version = 2
+    Base.hasOwnProperty = 'shadowed'
+    Object.defineProperty Base, 'internal', {value: 'hidden'}
+    context = {Base}
+    source = 'blueprint Child inheritsFrom Base\n  read: -> @value\nresult = Child'
+    vm.runInNewContext compile(source,{parser}), context
+    Child = context.result
+    expect(Child.version).toBe 2
+    expect(Child.hasOwnProperty).toBe 'shadowed'
+    expect(Child.inherited).toBeUndefined()
+    expect(Child.internal).toBeUndefined()
+    child = make Child 42
+    expect(child).toBeInstanceOf Base
+    expect(child.read()).toBe 42
+    return
+
+  # Test · Terminal cases
+  # Never emit a second exit after an unconditional transfer of control.
+  # Example    continue skips the remainder of the loop but break exits only consider.
+  it 'preserves grouped labels, loop jumps, returns and exceptions', ->
+    lines = '''
+      choose = (n) ->
+        consider n
+          when 1 then return 7
+          when 2 then panic make Error 'rejected'
+          otherwise 9
+      forEvery item in values
+        consider item
+          when 0, 1 then continue
+          when 2 then break
+          when 3 then record 'third'
+          otherwise record 'last'
+        record item
+    '''
+    code = compile lines, {parser}
+    expect(code).not.toMatch /(?:return [^;]+|throw [^;]+|break|continue);\s*break;/
+    record = jest.fn()
+    context = {record,values:[0,1,2,3,4]}
+    vm.runInNewContext code,context
+    expect(record.mock.calls).toEqual [[2],['third'],[3],['last'],[4]]
+    expect(context.choose(1)).toBe 7
+    expect(-> context.choose 2).toThrow 'rejected'
+    expect(context.choose(3)).toBe 9
+    return
+
+  # Test · Empty returns
+  # Reducing an empty body must leave both callable forms intact.
+  # Example    A bound callback returning no value still behaves as a function.
+  it 'returns undefined from optimised empty callbacks', ->
+    code = compile 'plain = -> missing\nbound = => return',{parser}
+    context = {}
+    vm.runInNewContext code,context
+    expect(context.plain()).toBeUndefined()
+    expect(context.bound()).toBeUndefined()
+    return
+
+  # Test · Range endpoint caching
+  # Each bound is evaluated once from left to right, even on a descending range.
+  # Example    start() returns 4 and finish() returns 1, yielding 4, 3, 2.
+  it 'calls each dynamic range bound once in source order', ->
+    context = {start:jest.fn().mockReturnValue(4),finish:jest.fn().mockReturnValue(1)}
+    code = compile 'values = [start()...finish()]',{parser}
+    vm.runInNewContext code,context
+    expect(context.values).toEqual [4,3,2]
+    expect(context.start).toHaveBeenCalledTimes 1
+    expect(context.finish).toHaveBeenCalledTimes 1
+    expect(context.start.mock.invocationCallOrder[0]).toBeLessThan context.finish.mock.invocationCallOrder[0]
+    return
+
+  # Test · Typed and indented constructor calls
+  # Type arguments disappear at runtime and an indented options block stays a single argument.
+  # Example    make Box<Int> 3 receives 3, never Int.
+  it 'preserves constructor arguments and conditional returns through both parsers', ->
+    src = '''
+      a = make Box<Int>(3)
+      b = make Box<Int> 4
+      c = make Box
+        count: 5
+      choose = (ok) -> return if ok then a otherwise b
+      guarded = (ok) ->
+        return unless ok
+        c
+    '''
+    code = compile src,{parser}
+    expect(code).toBe compile(src,{parser:'fast'})
+    # Blueprint · Box
+    # Keep the constructor arguments visible for checking type erasure.
+    # Example    A single options argument produces a one-item array.
+    blueprint Box
+      constructor: (args...) -> @values = args
+    context = {Box}
+    vm.runInNewContext code,context
+    expect(context.choose(yes).values).toEqual [3]
+    expect(context.choose(no).values).toEqual [4]
+    expect(context.guarded(yes).values).toEqual [{count:5}]
+    expect(context.guarded(no)).toBeUndefined()
+    return
+
+  # Test · Fallback expressions
+  # Folding an absent value may simplify a branch but must retain every observable call.
+  # Example    The discarded array records two calls before the fallback records the third.
+  it 'keeps discarded element effects and simplifies only absent operands', ->
+    src = '''
+      [record(1), record(2)]
+      absent = nothing?
+      fallback = missing ? record 3
+      kept = 0 ? record 4
+    '''
+    context = {record:jest.fn().mockReturnValue(17)}
+    vm.runInNewContext compile(src,{parser}),context
+    expect(context.record.mock.calls).toEqual [[1],[2],[3]]
+    expect(context.absent).toBe no
+    expect(context.fallback).toBe 17
+    expect(context.kept).toBe 0
+    return
+
+  # Test · Stable bounds
+  # Snapshot the start before invoking the end expression and keep the original
+  # endpoint even when a loop reassigns the variable it came from.
+  # Example    Counting 1 through 3 visits all three numbers if limit becomes zero.
+  it 'preserves getter order and freezes the limit of a counted range', ->
+    src = '''
+      values = [bounds.start..bounds.finish]
+      limit = 3
+      forEvery i in [1..limit]
+        limit = 0
+        record i
+    '''
+    start = jest.fn().mockReturnValue 2
+    finish = jest.fn().mockReturnValue 4
+    bounds = Object.create nothing,{start:{get:start},finish:{get:finish}}
+    context = {bounds,record:jest.fn()}
+    vm.runInNewContext compile(src,{parser}),context,{timeout:2000}
+    expect(context.values).toEqual [2,3,4]
+    expect(start).toHaveBeenCalledTimes 1
+    expect(finish).toHaveBeenCalledTimes 1
+    expect(start.mock.invocationCallOrder[0]).toBeLessThan finish.mock.invocationCallOrder[0]
+    expect(context.record.mock.calls).toEqual [[1],[2],[3]]
+    return
+
+  # Test · Compact consider
+  # A short condition still needs the correct default result when no case matches.
+  # Example    With value 2 the single matching branch records 3.
+  it 'executes the compact consider body only for a matching value', ->
+    record = jest.fn()
+    src = 'consider value then when 2 then record 3'
+    code = compile src,{parser}
+    expect(code).toBe compile(src,{parser:'fast'})
+    vm.runInNewContext code,{record,value:1}
+    expect(record).not.toHaveBeenCalled()
+    vm.runInNewContext code,{record,value:2}
+    expect(record).toHaveBeenCalledWith 3
+    return
+
+# Suite · Observable reads
+# A property read can call a getter. Verify both the value and the number of
+# reads in the emitted program, with and without the optimisation pass.
+# Example    A changing sensor must be sampled once per comparison.
+describe.each([['fast',yes],['fast',no],['peg',yes],['peg',no]]) 'observable reads with %s and optimisation %s', (parser,optimise) ->
+  # Function · execute
+  # Compile an expression in a fresh global context. Keep reads and calls
+  # observable through the exact mock functions and objects passed in.
+  # Example    execute 'item in []',{item:1}
+  execute = (expression,context) ->
+    code = compile 'answer = ' + expression,{parser,optimise}
+    vm.runInNewContext code,context,{timeout:1000}
+    context.answer
+
+  # Test · Changing getter
+  # A second read would substitute 99 and reverse the comparison or membership result.
+  # Example    0 < sensor.value < 3 uses the first reading on both sides.
+  it 'samples once across comparisons, membership and fallbacks', ->
+    forEvery [expression,want] in [
+      ['0 < sensor.value < 3',yes]
+      ['sensor.value in []',no]
+      ['sensor.value in [1,2]',yes]
+      ['sensor.value ? 6',2]
+      ['sensor.value ?= 8',2]
+    ]
+      get = jest.fn().mockReturnValueOnce(2).mockReturnValue(99)
+      set = jest.fn()
+      sensor = Object.create nothing,{value:{get,set}}
+      expect(execute(expression,{sensor})).toBe want
+      expect(get).toHaveBeenCalledTimes 1
+      expect(set).not.toHaveBeenCalled()
+    return
+
+  # Test · Chained comparisons
+  # Later calls run only while the chain is true. Both interior values are shared.
+  # Example    1 < 2 < 0 prevents the final call.
+  it 'evaluates inner operands once and skips the rest after a failure', ->
+    forEvery [middle,want] in [[3,yes],[0,no]]
+      read = jest.fn().mockReturnValueOnce(2).mockReturnValueOnce(middle)
+      end = jest.fn().mockReturnValue 4
+      expect(execute('1 < read() < read() < end()',{read,end})).toBe want
+      expect(read).toHaveBeenCalledTimes 2
+      expect(end).toHaveBeenCalledTimes(if want then 1 otherwise 0)
+    return
+
+  # Test · Array evaluation
+  # A matching early element cannot erase a later effect when constructing the list.
+  # Example    Both read calls precede the membership result.
+  it 'evaluates the left operand and array elements in source order', ->
+    read = jest.fn().mockReturnValue 3
+    expect(execute('read(1) in [3, read(2)]',{read})).toBe yes
+    expect(read.mock.calls).toEqual [[1],[2]]
+    read.mockClear()
+    expect(execute('read(1) in []',{read})).toBe no
+    expect(read.mock.calls).toEqual [[1]]
+    return
+
+  # Test · Conditional property assignment
+  # Resolve a nested receiver and its computed key before reading or writing.
+  # Example    A second key lookup would target a different field.
+  it 'uses one receiver and key and writes only when the operator calls for it', ->
+    forEvery [op,before,after] in [['or=',no,7],['and=',yes,7],['?=',nothing,7],['?=',0,0]]
+      row = {x:before,y:100}
+      get = jest.fn().mockReturnValueOnce(row).mockReturnValue({})
+      holder = Object.create nothing,{row:{get}}
+      key = jest.fn().mockReturnValueOnce('x').mockReturnValue('y')
+      expect(execute("holder.row[key()] #{op} 7",{holder,key})).toBe after
+      expect(row).toEqual {x:after,y:100}
+      expect(get).toHaveBeenCalledTimes 1
+      expect(key).toHaveBeenCalledTimes 1
+      expect(get.mock.invocationCallOrder[0]).toBeLessThan key.mock.invocationCallOrder[0]
+    return
+
+  # Test · Collection identity
+  # Both the length and each indexed read belong to the original collection.
+  # Example    A second read would replace the list with an empty array.
+  it 'uses the original array throughout a filtered comprehension', ->
+    get = jest.fn().mockReturnValueOnce([1,2,3]).mockReturnValue([])
+    feed = Object.create nothing,{items:{get}}
+    result = execute '(n * 2 forEvery n in feed.items when n isnt 2)',{feed}
+    expect(result).toEqual [2,6]
+    expect(get).toHaveBeenCalledTimes 1
+    return
+
+  # Test · Optional invocation
+  # The producer runs once and a missing callback suppresses argument evaluation.
+  # Example    factory()?(next()) returns undefined if the factory yielded nothing.
+  it 'keeps optional call arguments behind the callable check', ->
+    next = jest.fn().mockReturnValue 9
+    callback = jest.fn().mockReturnValue 18
+    factory = jest.fn().mockReturnValueOnce(nothing).mockReturnValueOnce(callback)
+    expect(execute('factory()?(next())',{factory,next})).toBeUndefined()
+    expect(next).not.toHaveBeenCalled()
+    expect(execute('factory()?(next())',{factory,next})).toBe 18
+    expect(factory).toHaveBeenCalledTimes 2
+    expect(next).toHaveBeenCalledTimes 1
+    expect(callback).toHaveBeenCalledWith 9
+    return
+
+  # Test · Prototype access
+  # The null guard precedes key evaluation. A spread call must retain the prototype
+  # as receiver for both named and computed methods.
+  # Example    Model?::read args... calls read on Model.prototype.
+  it 'keeps the prototype receiver for optional, computed and spread calls', ->
+    # Function · read
+    # Include the receiver state so a call with a lost receiver cannot pass.
+    # Example    read.call {base:1},2,3
+    read = (x,y) -> @base + x + y
+    Model = {prototype:{base:1,read}}
+    args = [2,3]
+    key = jest.fn().mockReturnValue 'read'
+    expect(execute('Model?::[key()]',{Model:nothing,key})).toBeUndefined()
+    expect(key).not.toHaveBeenCalled()
+    expect(execute('Model?::[key()]',{Model,key})).toBe read
+    expect(key).toHaveBeenCalledTimes 1
+    expect(execute('Model?::read',{Model})).toBe read
+    forEvery call in ['Model::read args...','Model?::read args...','Model::[name] args...','Model?::[name] args...']
+      expect(execute(call,{Model,name:'read',args})).toBe 6
+    return
+
+  # Test · Uninitialised logical assignments
+  # A read-before-write operator needs an existing binding, even in bare output.
+  # Example    count or= 3 suggests an initial assignment.
+  it 'names the missing variable and suggests a declaring operator', ->
+    forEvery operator in ['or=','and=']
+      expect(-> compile "count #{operator} 3",{parser,optimise}).toThrow /count.*assigned.*\?=/
+    return
+
+# Suite · Grouping and indentation
+# Compare observable results and generated code. The same token can end a
+# grouped expression, a constructor call or an indented argument list.
+# Example    A comma before a nested object belongs to the list above it.
+describe.each([['fast'],['peg']]) 'expression boundaries (%s)', (parser) ->
+  # Test · Indented array element
+  # Keep the first value and parse all following indented fields as one element.
+  # Example    A row consists of the number and a single object.
+  it 'consumes the entire indented object after a comma', ->
+    src = 'row = [1,\n  name: "Kim"\n  qty: 2\n]'
+    emitted = compile src,{parser}
+    expect(emitted).toBe compile(src,{parser:'fast'})
+    scope = {}
+    vm.runInNewContext emitted,scope
+    expect(scope.row).toEqual [1,{name:'Kim',qty:2}]
+    return
+
+  # Test · Grouped expressions
+  # A newline inside parentheses must preserve the value and leave the next
+  # assignment outside the group. Empty braces still create an object.
+  # Example    The value of (4) remains numeric across line breaks.
+  it 'closes multiline groups, empty objects and inline type comparisons', ->
+    src = 'n = (\n  4\n)\nobj = {\n}\nsmall = n<5'
+    scope = {}
+    vm.runInNewContext compile(src,{parser}),scope
+    expect(scope.n).toBe 4
+    expect(scope.obj).toEqual {}
+    expect(scope.small).toBe yes
+    return
+
+  # Test · Grouped factory
+  # The value returned by the factory is the constructor. Read the resulting
+  # instance member only after construction.
+  # Example    make (factory()).name reads the instance's name.
+  it 'keeps member access outside the grouped constructor', ->
+    # Blueprint · Account
+    # Distinguish a real instance from a property on the constructor function.
+    # Example    make Account
+    blueprint Account
+      constructor: -> @name = 'member'
+    factory = jest.fn().mockReturnValue Account
+    scope = {factory}
+    src = 'name = make (factory()).name'
+    emitted = compile src,{parser}
+    expect(emitted).toBe compile(src,{parser:'fast'})
+    vm.runInNewContext emitted,scope
+    expect(scope.name).toBe 'member'
+    expect(factory).toHaveBeenCalledTimes 1
+    return
+
+  # Test · External prototype overrides
+  # A prototype method installed after a class declaration still has a parent.
+  # Example    Calling super() in Child::value delegates to Parent::value.
+  it 'binds super for an override outside the blueprint body', ->
+    src = '''
+      blueprint Parent
+        value: -> 4
+      blueprint Child inheritsFrom Parent
+      Child::value = -> super() + 1
+      result = (make Child).value()
+    '''
+    scope = {}
+    vm.runInNewContext compile(src,{parser}),scope
+    expect(scope.result).toBe 5
+    return
+
+  # Test · Typed constructor rest
+  # Each argument must satisfy the declared element type. The instance field
+  # must collect all arguments, including the empty argument list.
+  # Example    make Tray 2, 3 stores [2, 3] in items.
+  it 'stores the typed rest field as an array and checks later arguments', ->
+    header = 'blueprint Tray\n  constructor: (@items :: Int...) ->\n'
+    options = {parser,typeCheck:'error'}
+    src = header + 'tray = make Tray 2, 3\nvalues :: Int[] = tray.items\nempty = (make Tray).items'
+    scope = {}
+    vm.runInNewContext compile(src,options),scope
+    expect(scope.values).toEqual [2,3]
+    expect(scope.empty).toEqual []
+    expect(-> compile header+'tray = make Tray 2, no',options).toThrow /expected Int, but this value is Boolean/
+    return
+
+  # Test · Reusable rest contract
+  # The checker must retain the rest marker on the signature after checking
+  # a valid call and infer an array for the return value inside the function.
+  # Example    collect 2, 3 succeeds and collect 1, no fails.
+  it 'keeps the rest contract intact across successive calls', ->
+    src = 'collect = (scores :: Int...) -> scores\nvalues :: Int[] = collect 2, 3'
+    options = {parser,typeCheck:'error'}
+    scope = {}
+    vm.runInNewContext compile(src,options),scope
+    expect(scope.values).toEqual [2,3]
+    expect(-> compile src+'\ninvalid = collect 1, no',options).toThrow /expected Int, but this value is Boolean/
+    return
+
+  # Test · Type separators
+  # Leading commas after a line break separate fields. A unit argument in
+  # second position must leave the arrow for the outer signature.
+  # Example    Int * () -> Int takes two arguments.
+  it 'reads a multiline struct followed by a function with a unit argument', ->
+    src = 'struct Point {x :: Int\n, y :: Int}\npoint :: Point = {x:1, y:2}\nf :: Int * () -> Int = (i, done) -> i'
+    scope = {}
+    vm.runInNewContext compile(src,{parser,typeCheck:'error'}),scope
+    expect(scope.f(scope.point.y)).toBe 2
+    expect(-> compile src.replace('y:2','y:no'),{parser,typeCheck:'error'}).toThrow /Boolean/
+    return
+
+  # Test · Conditional failure
+  # Compiling panic in value position must not raise the error until the
+  # caller selects that arm.
+  # Example    lookup yes returns 2 while lookup no raises the error.
+  it 'delays the panic arm of a conditional expression', ->
+    scope = {}
+    src = 'lookup = (flag) ->\n  x = if flag then 2 otherwise panic make Error "absent"\n  x'
+    vm.runInNewContext compile(src,{parser,optimise:no}),scope
+    expect(scope.lookup yes).toBe 2
+    expect(-> scope.lookup no).toThrow 'absent'
+    return
+
+  # Test · Empty loop bodies
+  # A loop expression must record one missing value per successful iteration.
+  # Example    The condition succeeds twice before total reaches three.
+  it 'retains the iteration count of a loop with an empty body', ->
+    scope = {}
+    src = 'total = 0\nresult = (while ++total < 3 then)'
+    vm.runInNewContext compile(src,{parser,optimise:no}),scope
+    expect(scope.total).toBe 3
+    expect(scope.result).toStrictEqual [undefined,undefined]
+    return
+
+  # Test · Long bound signatures
+  # A detached method must receive every argument even after generated names
+  # exhaust the alphabet. Check values on either side of that boundary.
+  # Example    Parameter 27 follows parameter 26 with a distinct name.
+  it 'forwards more than 26 arguments into a detached bound method', ->
+    params = ("p#{i}" forEvery i in [1..30]).join ','
+    src = "blueprint Record\n  read: (#{params}) => [p1, p26, p27, p30]\nread = (make Record).read"
+    scope = {}
+    vm.runInNewContext compile(src,{parser}),scope
+    expect(scope.read([1..30]...)).toEqual [1,26,27,30]
+    return
+
+  # Test · Simple module registration
+  # A single-segment module invokes the host loader with one name and a
+  # function which runs in the supplied module context.
+  # Example    module Box populates the receiver once.
+  it 'registers an unqualified module with the host loader', ->
+    loader = jest.fn()
+    vm.runInNewContext compile('module Box\n  @n = 4',{parser}),{_module_:loader}
+    expect(loader).toHaveBeenCalledTimes 1
+    [name,initialize] = loader.mock.calls[0]
+    expect(name).toBe 'Box'
+    receiver = {}
+    initialize.call receiver,receiver
+    expect(receiver.n).toBe 4
+    return
+
+  # Test · Reversed rest notation
+  # If a rest marker precedes its type, a failed parameter parse must not
+  # become a range followed by a call to the numeric value zero.
+  # Example    Use @items :: Int... in place of @items... :: Int.
+  it 'rejects the misplaced type before compiling a constructor', ->
+    forEvery name in ['items','@items']
+      src = "blueprint Box\n  constructor: (#{name}... :: Int) ->\nx = make Box 1, 2"
+      expect(-> compile src,{parser}).toThrow /SyntaxError.*::/
     return

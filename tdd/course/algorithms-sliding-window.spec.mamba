@@ -1,3 +1,7 @@
+# MambaScript · algorithms-sliding-window.spec.mamba
+# Exercise algorithms sliding window through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/algorithms-sliding-window.spec.mamba
+
 # Course corpus: algorithms/sliding-window.js from the Super Coder prep library, in MambaScript 2.0.
 # WHAT   : maintain a contiguous [l, r] range and its running state; move r forward, l forward only.
 # TELL   : "contiguous subarray / substring", "longest / shortest / count ... with at most k",
@@ -24,8 +28,18 @@
 #   forEvery r: add s[r]
 #     while state is VALID: best = min(best, r-l+1); remove s[l]; l++   # record BEFORE shrinking
 
+# Suite · course: algorithms/sliding-window
+# Run related cases under the same fixture and compiler options.
+# Example    npm test -- --runInBand tdd/course/algorithms-sliding-window.spec.mamba
 describe 'course: algorithms/sliding-window', ->
+  # Test · 1. Max sum subarray of size k (fixed): add right, drop left; O(n) / O(1)
+  # Setup    sum = 0
+  # Example    expect(maxSumK [2, 1, 5, 1, 3, 2], 3).toBe 9
   it '1. Max sum subarray of size k (fixed): add right, drop left; O(n) / O(1)', ->
+    # Function · maxSumK
+    # Slide a fixed-size window by adding the entering item and removing the departing one.
+    # In the body    best
+    # Example    maxSumK [2, 1, 5, 1, 3, 2], 3
     maxSumK = (nums, k) ->
       return 0 if nums.length < k
       sum = 0
@@ -39,7 +53,14 @@ describe 'course: algorithms/sliding-window', ->
     expect(maxSumK [-1, -2, -3], 2).toBe -3
     expect(maxSumK [1], 2).toBe 0
 
+  # Test · 2. Longest substring without repeating chars (variable, longest): Set or last-index map; shrink while dup; O(n) / O(k)
+  # Setup    seen = new Set
+  # Example    expect(lengthOfLongestSubstring 'abcabcbb').toBe 3
   it '2. Longest substring without repeating chars (variable, longest): Set or last-index map; shrink while dup; O(n) / O(k)', ->
+    # Function · lengthOfLongestSubstring
+    # Shrink the active window past repeated characters and keep the longest unique span.
+    # In the body    best
+    # Example    lengthOfLongestSubstring 'abcabcbb'
     lengthOfLongestSubstring = (s) ->
       seen = new Set
       l = 0
@@ -53,7 +74,14 @@ describe 'course: algorithms/sliding-window', ->
     expect(lengthOfLongestSubstring 'bbbb').toBe 1
     expect(lengthOfLongestSubstring '').toBe 0
 
+  # Test · 3. Longest substring with at most k distinct: freq map; shrink while map.size > k; O(n) / O(k)
+  # Setup    f = new Map
+  # Example    expect(longestKDistinct 'eceba', 2).toBe 3
   it '3. Longest substring with at most k distinct: freq map; shrink while map.size > k; O(n) / O(k)', ->
+    # Function · longestKDistinct
+    # Shrink a window when it contains too many distinct values and record its best valid length.
+    # In the body    best
+    # Example    longestKDistinct 'eceba', 2
     longestKDistinct = (s, k) ->
       f = new Map
       l = 0
@@ -70,7 +98,14 @@ describe 'course: algorithms/sliding-window', ->
     expect(longestKDistinct 'aa', 1).toBe 2
     expect(longestKDistinct 'abc', 0).toBe 0
 
+  # Test · 4. Minimum window substring (variable, shortest): need map + "formed" count; shrink while formed is required; O(n+m) / O(k)
+  # Setup    need = new Map
+  # Example    expect(minWindow 'ADOBECODEBANC', 'ABC').toBe 'BANC'
   it '4. Minimum window substring (variable, shortest): need map + "formed" count; shrink while formed is required; O(n+m) / O(k)', ->
+    # Function · minWindow
+    # Shrink each covering window while it still contains all required character counts.
+    # First step    need = new Map
+    # Example    minWindow 'ADOBECODEBANC', 'ABC'
     minWindow = (s, t) ->
       need = new Map
       need.set c, (need.get(c) ? 0) + 1 forEvery c in t
@@ -91,24 +126,47 @@ describe 'course: algorithms/sliding-window', ->
     expect(minWindow 'a', 'a').toBe 'a'
     expect(minWindow 'a', 'aa').toBe ''
 
+  # Test · 5. Find all anagrams / permutation in string (fixed window = |p|): 26-count arrays; compare per step; O(n * 26) / O(1)
+  # Setup    out = []
+  # Example    expect(findAnagrams 'cbaebabacd', 'abc').toEqual [0, 6]
   it '5. Find all anagrams / permutation in string (fixed window = |p|): 26-count arrays; compare per step; O(n * 26) / O(1)', ->
+    # Function · findAnagrams
+    # Find anagrams.
+    # In the body    out
+    # Example    findAnagrams(s, p)
     findAnagrams = (s, p) ->
       out = []
       need = (new Array 26).fill 0
       win = (new Array 26).fill 0
+      # Function · ix
+      # In findAnagrams, ix evaluates c.charCodeAt(0) - 97.
+      # Example    ix c
       ix = (c) -> c.charCodeAt(0) - 97
       need[ix c]++ forEvery c in p
       forEvery r in [0...s.length]
         win[ix s[r]]++
         win[ix s[r - p.length]]-- if r >= p.length
+        # Callback · win.every
+        # Evaluate v is need[i] as the selection condition used by ix.
+        # Example    v is need[i]
         out.push r - p.length + 1 if r >= p.length - 1 and win.every (v, i) -> v is need[i]
       out
+    # Function · checkInclusion
+    # Compare character counts in a fixed-width window to detect a permutation.
+    # Example    checkInclusion 'ab', 'eidboaoo'
     checkInclusion = (p, s) -> findAnagrams(s, p).length > 0 # "permutation in string"
     expect(findAnagrams 'cbaebabacd', 'abc').toEqual [0, 6]
     expect(findAnagrams 'abab', 'ab').toEqual [0, 1, 2]
     expect(checkInclusion 'ab', 'eidboaoo').toBe no
 
+  # Test · 6. Max consecutive ones III (flip at most k zeros): count zeros in window; shrink while zeros > k; O(n) / O(1)
+  # Setup    l = 0
+  # Example    expect(longestOnes [1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 0], 2).toBe 6
   it '6. Max consecutive ones III (flip at most k zeros): count zeros in window; shrink while zeros > k; O(n) / O(1)', ->
+    # Function · longestOnes
+    # Keep a window with at most the permitted number of zeros to find the longest achievable run.
+    # In the body    best
+    # Example    longestOnes [1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 0], 2
     longestOnes = (nums, k) ->
       l = 0
       zeros = 0
@@ -123,7 +181,14 @@ describe 'course: algorithms/sliding-window', ->
     expect(longestOnes [0, 0, 0], 0).toBe 0
     expect(longestOnes [1, 1], 5).toBe 2
 
+  # Test · 7. Sliding window maximum (monotonic deque): deque of indices, values decreasing; front = max; pop front when out of window;…
+  # Setup    dq = [] # indices; nums[dq] strictly decreasing front->back
+  # Example    expect(maxSlidingWindow [1, 3, -1, -3, 5, 3, 6, 7], 3).toEqual [3, 3, 5, 5, 6, 7]
   it '7. Sliding window maximum (monotonic deque): deque of indices, values decreasing; front = max; pop front when out of window; O(n) / O(k)', ->
+    # Function · maxSlidingWindow
+    # Track candidates for the largest value and discard positions that have left the window.
+    # First step    dq = [] # indices; nums[dq] strictly decreasing front->back
+    # Example    maxSlidingWindow [1, 3, -1, -3, 5, 3, 6, 7], 3
     maxSlidingWindow = (nums, k) ->
       dq = [] # indices; nums[dq] strictly decreasing front->back
       head = 0 # head index instead of shift() to keep O(1)

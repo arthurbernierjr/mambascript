@@ -1,3 +1,8 @@
+# MambaScript · cli.mamba
+# Dispatch the low-level mambascript command. A single input can produce tokens, a tree, JavaScript, a
+# map or execution output.
+# Entry points and helpers    count, output
+
 # `mambascript`: the fine-grained compiler CLI (stdin/stdout friendly).
 # `mamba` (see mamba.mamba) is the everyday command: run, compile, repl, init.
 fs = require 'fs'
@@ -56,7 +61,7 @@ catch e
   process.exit 1
 
 positionalArgs = options.arguments
-additionalArgs = []
+additionalArgs = options.literals
 
 # default values
 options.optimise ?= yes
@@ -74,19 +79,24 @@ unless options.compile or options.js or options.sourceMap or options.parse or op
   if positionalArgs.length
     options.eval = on
     options.input = positionalArgs.shift()
-    additionalArgs = positionalArgs
+    positionalArgs.shift() if positionalArgs[0] is '--'
+    additionalArgs = positionalArgs.concat options.literals
   else
     options.repl = on
 
 # mutual exclusions
 # - p (parse), c (compile), j (js), source-map, e (eval), mscodegen, repl
-count = (opts...) -> (1 for o in opts when o).length
-if (count options.parse, options.compile, options.js, options.sourceMap, options.eval, options.mscodegen, options.tokens, options.repl) > 1
+# Function · count
+# Count enabled output modes so the CLI can reject incompatible selections before reading a file.
+# Example    count [yes, no, yes] returns two.
+count = (opts) -> opts.filter(Boolean).length
+modes = [options.parse, options.compile, options.js, options.sourceMap, options.eval, options.mscodegen, options.tokens, options.repl]
+if count(modes) > 1
   console.error "Error: At most one of --parse (-p), --compile (-c), --js (-j), --source-map, --eval (-e), --mscodegen, --tokens, or --repl may be used."
   process.exit 1
 
 # - i (input), cli
-if (count options.input?, options.cli?) > 1
+if options.input? and options.cli?
   console.error 'Error: At most one of --input (-i) or --cli may be used.'
   process.exit 1
 
@@ -115,9 +125,15 @@ if options.input? and (fs.statSync options.input).isDirectory() and (not options
   process.exit 1
 
 
+# Function · output
+# Write the selected representation to the requested file or to the caller's standard output.
+# Example    output inspect result.toBasicObject(), false, null
 output = (out) ->
   # --output
   if options.output
+    # Callback · fs.writeFile
+    # End the output with a newline and surface any write failure to the command runner.
+    # Example    fs.writeFile options.output, "#{out}\n", (err) -> …
     fs.writeFile options.output, "#{out}\n", (err) ->
       throw err if err?
   else
@@ -161,9 +177,10 @@ else
     if options.input? then fs.realpathSync options.input
     else options.cli and '(cli)' or '(stdin)'
 
-  processInput = (err) ->
-
-    throw err if err?
+  # Function · processInput
+  # Decode the selected input and dispatch the requested inspection, compilation or execution mode.
+  # Example    processInput() after the final input chunk
+  processInput = ->
     result = null
 
     input = input.toString()
@@ -195,6 +212,9 @@ else
         literate: options.literate
         typeCheck: typeCheckMode
         parser: options.parser
+        # Function · warn
+        # Send type warnings to the diagnostic stream so generated code remains usable on standard output.
+        # Example    warn msg
         warn: (msg) -> console.error msg
     catch e
       console.error e.message
@@ -301,10 +321,16 @@ else
   # choose input source
 
   if options.input?
+    # Callback · fs.stat
+    # Distinguish a directory input from a single source file before choosing how to compile it.
+    # Example    fs.stat options.input, (err, stats) -> …
     fs.stat options.input, (err, stats) ->
       throw err if err?
       if stats.isDirectory()
         options.input = path.join options.input, 'index.mamba'
+      # Callback · fs.readFile
+      # Read the selected file before processing its bytes and propagate filesystem errors.
+      # Example    fs.readFile options.input, (err, contents) -> …
       fs.readFile options.input, (err, contents) ->
         throw err if err?
         input = contents
@@ -313,6 +339,9 @@ else
     input = options.cli
     do processInput
   else
+    # Callback · process.stdin.on
+    # Buffer each chunk until stdin ends. A token may span two chunks.
+    # Example    input += data
     process.stdin.on 'data', (data) -> input += data
     process.stdin.on 'end', processInput
     process.stdin.setEncoding 'utf8'

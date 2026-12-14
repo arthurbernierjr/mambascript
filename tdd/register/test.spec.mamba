@@ -1,3 +1,7 @@
+# MambaScript · test.spec.mamba
+# Exercise register through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/register/test.spec.mamba
+
 # Loading the package installs the require hook; no register() call needed.
 # These run in a child node process because jest replaces Node's module loader.
 {spawnSync} = require 'child_process'
@@ -7,35 +11,58 @@ path = require 'path'
 
 moduleJs = path.resolve __dirname, '..', '..', 'lib', 'module.js'
 
+# Function · runNode
+# Launch a clean Node process in the fixture directory so it uses the installed module hooks.
+# In the body    {status: r.status, out: r.stdout.trim(), err: r.stderr}
+# Example    runNode "require('./app.mamba')", dir
 runNode = (code, cwd) ->
   r = spawnSync process.execPath, ['-e', code], {cwd, encoding: 'utf8'}
   {status: r.status, out: r.stdout.trim(), err: r.stderr}
 
+# Suite · automatic require hook
+# Includes loads a .mamba file after require("mambascript") alone, resolves grab/from between .mamba
+# files through the hook.
+# Example    npm test -- --runInBand tdd/register/test.spec.mamba
 describe 'automatic require hook', ->
   dir = null
+  # Fixture · beforeAll
+  # Prepare shared state for this suite.
+  # Example    dir = fs.mkdtempSync path.join(os.tmpdir(), 'mamba-register-')
   beforeAll ->
     dir = fs.mkdtempSync path.join(os.tmpdir(), 'mamba-register-')
     fs.writeFileSync path.join(dir, 'math.mamba'), "add = (a :: Number, b :: Number) -> a + b\nshare {add}\n"
     fs.writeFileSync path.join(dir, 'app.mamba'), "grab {add} from './math'\nshare {total: add 2, 3}\n"
     return
 
+  # Test · loads a .mamba file after require("mambascript") alone
+  # Require '' as the exact result of r.err.
+  # Example    expect(r.err).toBe ''
   it 'loads a .mamba file after require("mambascript") alone', ->
     r = runNode "require(#{JSON.stringify moduleJs}); console.log(require('./app.mamba').total)", dir
     expect(r.err).toBe ''
     expect(r.out).toBe '5'
     return
 
+  # Test · resolves grab/from between .mamba files through the hook
+  # Require 'function' as the exact result of r.out.
+  # Example    expect(r.out).toBe 'function'
   it 'resolves grab/from between .mamba files through the hook', ->
     r = runNode "require(#{JSON.stringify moduleJs}); console.log(typeof require('./math.mamba').add)", dir
     expect(r.out).toBe 'function'
     return
 
+  # Test · still accepts the old register() call
+  # Require 0 as the exact result of r.status.
+  # Example    expect(r.status).toBe 0
   it 'still accepts the old register() call', ->
     r = runNode "var M = require(#{JSON.stringify moduleJs}); M.register(); M.register(); console.log(require('./app.mamba').total)", dir
     expect(r.status).toBe 0
     expect(r.out).toBe '5'
     return
 
+  # Test · fails clearly without the package loaded
+  # Setup    r = runNode "require('./app.mamba')", dir
+  # Example    expect(r.status).not.toBe 0
   it 'fails clearly without the package loaded', ->
     r = runNode "require('./app.mamba')", dir
     expect(r.status).not.toBe 0

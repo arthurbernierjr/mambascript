@@ -1,3 +1,7 @@
+# MambaScript · chapters.spec.mamba
+# Exercise chapters through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/book/chapters.spec.mamba
+
 # Smooth MambaScript, the book, as a test suite: every chapter in book/src is
 # a program. Each one is run in a child process (cwd = repo root, colours
 # off, clock on UTC, nobody at the keyboard) and must exit 0 and print
@@ -18,16 +22,15 @@ mamba = path.join root, 'bin', 'mamba'
 
 chapters = (name.replace /\.mamba$/, '' for name in fs.readdirSync(srcDir).sort() when /\.mamba$/.test name)
 
-# Chapters whose output cannot be pinned down, with the reason. The prelude
-# seeds Math.random, answers prompts itself and keeps servers from starting,
-# so at present there are none.
-skip = []
-
 parsers = [
   {name: 'fast', args: [], env: {}}
   {name: 'peg', args: ['--parser', 'peg'], env: {MAMBA_PARSER: 'peg'}}
 ]
 
+# Function · runChapter
+# Use path.join to prepare the filesystem inputs for run Chapter in chapters.
+# First step    cwd: root
+# Example    runChapter chapter, parser
 runChapter = (chapter, parser) ->
   spawnSync process.execPath, [mamba, parser.args..., path.join('book', 'src', "#{chapter}.mamba")], {
     cwd: root
@@ -37,25 +40,43 @@ runChapter = (chapter, parser) ->
     maxBuffer: 64 * 1024 * 1024
   }
 
+# Function · expectedOutput
+# Read the file synchronously so chapters checks the stored contents before the fixture is removed.
+# Example    expectedOutput chapter
 expectedOutput = (chapter) ->
   fs.readFileSync path.join(expectedDir, "#{chapter}.txt"), 'utf8'
 
 # A chapter compiles the prelude and may loop a few million times.
 jest.setTimeout 60000
 
+# Suite · Smooth MambaScript
+# Includes has an expected output file for every chapter, chapters, #{parser.name} parser.
+# Example    npm test -- --runInBand tdd/book/chapters.spec.mamba
 describe 'Smooth MambaScript', ->
+  # Test · has an expected output file for every chapter
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(absent).toEqual []
   it 'has an expected output file for every chapter', ->
     absent = (chapter for chapter in chapters when not fs.existsSync path.join(expectedDir, "#{chapter}.txt"))
     expect(absent).toEqual []
 
   forEvery parser in parsers
+    # Callback · do
+    # Capture the selected parser before registering the chapter suite.
+    # Example    expect(r.stderr).toBe ''
     do (parser) ->
+      # Suite · chapters, #{parser.name} parser
+      # Includes #{chapter} prints book/expected/#{chapter}.txt.
+      # Example    npm test -- --runInBand tdd/book/chapters.spec.mamba
       describe "chapters, #{parser.name} parser", ->
         forEvery chapter in chapters
+          # Callback · do
+          # Bind one chapter to its own expected output so deferred tests cannot share a filename.
+          # Example    expect(r.stderr).toBe ''
           do (chapter) ->
-            if chapter in skip
-              it.skip "#{chapter} prints book/expected/#{chapter}.txt", -> return
-              return
+            # Test · #{chapter} prints book/expected/#{chapter}.txt
+            # Setup    r = runChapter chapter, parser
+            # Example    expect(r.stderr).toBe ''
             it "#{chapter} prints book/expected/#{chapter}.txt", ->
               r = runChapter chapter, parser
               expect(r.stderr).toBe ''

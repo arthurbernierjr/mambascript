@@ -1,3 +1,7 @@
+# MambaScript · javascript-sorting.spec.mamba
+# Exercise javascript sorting through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/javascript-sorting.spec.mamba
+
 # Course corpus: javascript/sorting.js from the Super Coder prep library, in MambaScript 2.0.
 # JS SORTING — the #1 silent bug in JS interviews
 # RULE    : sort() with NO comparator converts to STRINGS. Always pass one.
@@ -6,64 +10,177 @@
 # SAY     : "comparator", "stable sort", "multi-key / tie-breaker", "O(n log n)",
 #           "sort then slice for top-N", "localeCompare for strings"
 
+# Suite · course: javascript/sorting
+# Includes 1. Numbers, 2. Don't destroy the input.
+# Example    npm test -- --runInBand tdd/course/javascript-sorting.spec.mamba
 describe 'course: javascript/sorting', ->
+  # Test · 1. Numbers
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect([10, 9, 1, 100].sort (a, b) -> a - b).toEqual [1, 9, 10, 100]       # ascending
   it '1. Numbers', ->
     expect([10, 9, 1, 100].sort()).toEqual [1, 10, 100, 9]                     # WRONG: "1" < "10" < "100" < "9"
+    # Callback · [10, 9, 1, 100].sort
+    # Evaluate the arithmetic expression a - b with the operands supplied by 1. Numbers.
+    # Example    a - b
     expect([10, 9, 1, 100].sort (a, b) -> a - b).toEqual [1, 9, 10, 100]       # ascending
+    # Callback · [10, 9, 1, 100].sort
+    # Evaluate the arithmetic expression b - a with the operands supplied by 1. Numbers.
+    # Example    b - a
     expect([10, 9, 1, 100].sort (a, b) -> b - a).toEqual [100, 10, 9, 1]       # descending
     # comparator contract: negative -> a first, positive -> b first, 0 -> keep order
 
+  # Test · 2. Don't destroy the input
+  # Setup    original = [3, 1, 2]
+  # Example    expect(original).toEqual [3, 1, 2]
   it "2. Don't destroy the input", ->
     original = [3, 1, 2]
+    # Callback · [original...].sort
+    # Evaluate the arithmetic expression a - b with the operands supplied by 2. Don't destroy the
+    # input.
+    # Example    a - b
     sorted = [original...].sort (a, b) -> a - b                 # Node 20+: original.toSorted cmp
     expect(original).toEqual [3, 1, 2]
     expect(sorted).toEqual [1, 2, 3]
 
+  # Test · 3. Strings
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(['b', 'a', 'C'].sort (x, y) -> x.localeCompare y).toEqual ['a', 'b', 'C']
   it '3. Strings', ->
     expect(['b', 'a', 'C'].sort()).toEqual ['C', 'a', 'b']                                   # char codes: uppercase first
+    # Callback · ['b', 'a', 'C'].sort
+    # In 3. Strings, the callback evaluates x.localeCompare y.
+    # Example    x.localeCompare y
     expect(['b', 'a', 'C'].sort (x, y) -> x.localeCompare y).toEqual ['a', 'b', 'C']
+    # Callback · ['b', 'a', 'C'].sort
+    # Check x < y then -1 else if x > y then 1 else 0 before continuing in javascript-sorting.spec.
+    # Condition    if x < y then -1 else if x > y then 1 else 0
+    # Example    (x, y) -> if x < y then -1 else if x > y then 1 else 0
     expect(['b', 'a', 'C'].sort (x, y) -> if x < y then -1 else if x > y then 1 else 0).toEqual ['C', 'a', 'b']   # explicit ASCII
+    # Callback · ['item10', 'item2'].sort
+    # In 3. Strings, the callback evaluates x.localeCompare y, missing, {numeric: yes}.
+    # Example    x.localeCompare y, missing, {numeric: yes}
     expect(['item10', 'item2'].sort (x, y) -> x.localeCompare y, missing, {numeric: yes}).toEqual ['item2', 'item10']
 
+  # Test · 4. Multi-key with tie-breakers: chain with or (0 is falsy, so it falls through)
+  # Setup    {name: 'bo', score: 90, age: 30}
+  # Example    expect(people.map (p) -> p.name).toEqual ['cy', 'al', 'bo']
   it '4. Multi-key with tie-breakers: chain with or (0 is falsy, so it falls through)', ->
     people = [
       {name: 'bo', score: 90, age: 30}
       {name: 'al', score: 90, age: 25}
       {name: 'cy', score: 95, age: 40}
     ]
+    # Callback · people.sort
+    # In 4. Multi-key with tie-breakers: chain with or (0 is falsy, so it falls through), the callback
+    # evaluates q.score - p.score or p.name.localeCompare q.name.
+    # Example    q.score - p.score or p.name.localeCompare q.name
     people.sort (p, q) -> q.score - p.score or p.name.localeCompare q.name      # score desc, then name asc
+    # Callback · people.map
+    # In 4. Multi-key with tie-breakers: chain with or (0 is falsy, so it falls through), the callback
+    # evaluates p.name.
+    # Example    p.name
     expect(people.map (p) -> p.name).toEqual ['cy', 'al', 'bo']
+    # Callback · people.sort
+    # In 4. Multi-key with tie-breakers: chain with or (0 is falsy, so it falls through), the callback
+    # evaluates p.age - q.age.
+    # Example    p.age - q.age
     people.sort (p, q) -> p.age - q.age
+    # Callback · people.map
+    # In 4. Multi-key with tie-breakers: chain with or (0 is falsy, so it falls through), the callback
+    # evaluates p.name.
+    # Example    p.name
     expect(people.map (p) -> p.name).toEqual ['al', 'bo', 'cy']
 
+  # Test · 5. Sort by a derived key (compute once: "Schwartzian transform" / decorate-sort-undecorate)
+  # Setup    words = ['banana', 'fig', 'apple']
+  # Example    expect(byLenThenAlpha).toEqual ['fig', 'apple', 'banana']
   it '5. Sort by a derived key (compute once: "Schwartzian transform" / decorate-sort-undecorate)', ->
     words = ['banana', 'fig', 'apple']
     byLenThenAlpha = words
+      # Callback · words.map
+      # In 5. Sort by a derived key (compute once: "Schwartzian transform" / decorate-sort-undecorate),
+      # the callback evaluates {w, k: w.length}.
+      # Example    {w, k: w.length}
       .map((w) -> {w, k: w.length})
+      # Callback · words.map((w) -> {w, k: w.length}) .sort
+      # In 5. Sort by a derived key (compute once: "Schwartzian transform" / decorate-sort-undecorate),
+      # the callback evaluates x.k - y.k or x.w.localeCompare y.w.
+      # Example    x.k - y.k or x.w.localeCompare y.w
       .sort((x, y) -> x.k - y.k or x.w.localeCompare y.w)
+      # Callback · .map
+      # In 5. Sort by a derived key (compute once: "Schwartzian transform" / decorate-sort-undecorate),
+      # the callback evaluates x.w.
+      # Example    x.w
       .map((x) -> x.w)
     expect(byLenThenAlpha).toEqual ['fig', 'apple', 'banana']
 
+  # Test · 6. Booleans / custom order / Map entries
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect([yes, no, yes].sort (x, y) -> Number(y) - Number x).toEqual [yes, yes, no]
   it '6. Booleans / custom order / Map entries', ->
+    # Callback · [yes, no, yes].sort
+    # In 6. Booleans / custom order / Map entries, the callback evaluates Number(y) - Number x.
+    # Example    Number(y) - Number x
     expect([yes, no, yes].sort (x, y) -> Number(y) - Number x).toEqual [yes, yes, no]
     priority = {high: 0, medium: 1, low: 2}
+    # Callback · ['low', 'high', 'medium'].sort
+    # In 6. Booleans / custom order / Map entries, the callback evaluates priority[x] - priority[y].
+    # Example    priority[x] - priority[y]
     expect(['low', 'high', 'medium'].sort (x, y) -> priority[x] - priority[y]).toEqual ['high', 'medium', 'low']
     counts = new Map [['b', 2], ['a', 2], ['c', 5]]
+    # Callback · Array.from(counts).sort
+    # In 6. Booleans / custom order / Map entries, the callback evaluates v2 - v1 or k1.localeCompare
+    # k2.
+    # Example    v2 - v1 or k1.localeCompare k2
     expect(Array.from(counts).sort ([k1, v1], [k2, v2]) -> v2 - v1 or k1.localeCompare k2).toEqual [['c', 5], ['a', 2], ['b', 2]]
 
+  # Test · 7. Top-N / Kth
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect([5, 1, 4, 2, 3].sort((a, b) -> b - a)[0...2]).toEqual [5, 4]
   it '7. Top-N / Kth', ->
+    # Callback · [5, 1, 4, 2, 3].sort
+    # Evaluate the arithmetic expression b - a with the operands supplied by 7. Top-N / Kth.
+    # Example    b - a
     expect([5, 1, 4, 2, 3].sort((a, b) -> b - a)[0...2]).toEqual [5, 4]
+    # Callback · [5, 1, 4, 2, 3].sort
+    # Evaluate the arithmetic expression a - b with the operands supplied by 7. Top-N / Kth.
+    # Example    a - b
     expect([5, 1, 4, 2, 3].sort((a, b) -> a - b)[1]).toBe 2    # 2nd smallest (quickselect is O(n) if asked)
 
+  # Test · 8. Stability demo
+  # Setup    stable = [{k: 1, v: 'x'}, {k: 0, v: 'y'}, {k: 1, v: 'z'}].sort (a, b) -> a.k - b.k
+  # Example    expect(stable.map (o) -> o.v).toEqual ['y', 'x', 'z']      # x stays before z
   it '8. Stability demo', ->
+    # Callback · stable
+    # In 8. Stability demo, the callback evaluates a.k - b.k.
+    # Example    a.k - b.k
     stable = [{k: 1, v: 'x'}, {k: 0, v: 'y'}, {k: 1, v: 'z'}].sort (a, b) -> a.k - b.k
+    # Callback · stable.map
+    # In 8. Stability demo, the callback evaluates o.v.
+    # Example    o.v
     expect(stable.map (o) -> o.v).toEqual ['y', 'x', 'z']      # x stays before z
 
+  # Test · 9. Sorting numbers stored as strings / mixed
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(['10', '9', '1'].sort (a, b) -> Number(a) - Number b).toEqual ['1', '9', '10']
   it '9. Sorting numbers stored as strings / mixed', ->
+    # Callback · ['10', '9', '1'].sort
+    # In 9. Sorting numbers stored as strings / mixed, the callback evaluates Number(a) - Number b.
+    # Example    Number(a) - Number b
     expect(['10', '9', '1'].sort (a, b) -> Number(a) - Number b).toEqual ['1', '9', '10']
+    # Callback · [3, '2', 1].sort
+    # Evaluate the arithmetic expression a - b with the operands supplied by 9. Sorting numbers stored
+    # as strings / mixed.
+    # Example    a - b
     expect([3, '2', 1].sort (a, b) -> a - b).toEqual [1, '2', 3]   # coercion in subtraction, fine here
 
+  # Test · 10. Check "is sorted" in one pass
+  # Setup    isSorted = (xs) -> xs.every (x, i) -> i is 0 or xs[i - 1] <= x
+  # Example    expect(isSorted [1, 2, 2, 3]).toBe yes
   it '10. Check "is sorted" in one pass', ->
+    # Function · isSorted
+    # Check the ordering of each adjacent pair, allowing the first value unconditionally.
+    # Example    isSorted [1, 2, 2, 3]
     isSorted = (xs) -> xs.every (x, i) -> i is 0 or xs[i - 1] <= x
     expect(isSorted [1, 2, 2, 3]).toBe yes
     expect(isSorted [2, 1]).toBe no

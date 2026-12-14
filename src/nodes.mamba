@@ -1,24 +1,43 @@
+# MambaScript · nodes.mamba
+# Define MambaScript syntax nodes. Shared traversal metadata lets compiler passes visit children in a
+# predictable order.
+# Entry points and helpers    createNodes, Nodes.fromBasicObject, Nodes::toBasicObject, Nodes::fold, Nodes::clone, Nodes::instanceof
+
 {map, concat, concatMap, difference, nub, union} = require './functional-helpers'
-exports = module?.exports ? this
+exports = module.exports
 
 # TODO: make sure all the type signatures are correct
 
+# Function · createNodes
+# Create node constructors from the declared fields and inherited node families.
+# Example    createNodes specs[1], [klass, superclasses...]
 createNodes = (subclasses, superclasses = []) ->
-  for own className, specs of subclasses then do (className) ->
+  # Callback · for
+  # Capture each class name before creating and exporting its grammar-specific constructor.
+  # Example    isCategory = specs? and specs.length is 2
+  forEvery className in Object.keys subclasses then do (className) ->
+    specs = subclasses[className]
 
-    superclass = superclasses[0] ? ->
+    # Concrete nodes inherit their grammar category. The root has only
+    # Object's prototype and needs no synthetic constructor of its own.
+    superclass = superclasses[0] ? Object
     isCategory = specs? and specs.length is 2
-    params =
-      if specs?
-        switch specs.length
-          when 0 then []
-          when 1, 2 then specs[0]
-      else null
-    params ?= superclass::childNodes ? []
+    # Only leaf entries without a schema inherit their parent's fields.
+    params = if specs? then specs[0] otherwise superclass::childNodes
 
+    # Blueprint · klass
+    # Build a constructor for this grammar entry. Categories share their field
+    # layout with descendants. Only concrete nodes assign constructor arguments.
+    # Example    after registration, make exports.Identifier 'score'
     klass = class extends superclass
       constructor:
+        # Callback · category constructor
+        # A category supplies a prototype for traversal and carries no instance values.
+        # Example    Identifier inherits the methods on Identifiers.
         if isCategory then ->
+        # Callback · concrete constructor
+        # Bind positional values in grammar order before initializing derived fields.
+        # Example    make exports.AddOp left, right
         else ->
           for param, i in params
             this[param] = arguments[i]
@@ -218,8 +237,65 @@ createNodes
 } = exports
 
 
-Nodes.fromBasicObject = (obj) -> exports[obj.type].fromBasicObject obj
+# Function · isNamedShare
+# A named export must have a key known at compile time. Keep computed
+# properties, spread entries and numeric keys on the exported object so
+# both module formats evaluate them in the caller's scope.
+# Example    share {name} exports name. share {[name]: 3} evaluates name.
+exports.isNamedShare = (value) ->
+  return no unless value instanceof ObjectInitialiser and value.members.length
+  forEvery member in value.members
+    return no if member.computed
+    return no unless member.key instanceof Identifier or member.key instanceof exports.String
+  yes
+
+# Function · parameter
+# A typed rest parameter puts the ellipsis on the type token. Give both
+# parsers the same Rest node as an untyped parameter, keeping the argument
+# contract separate from the element stored in the function body.
+# Example    (scores :: Int...) -> scores receives an array of integers.
+exports.parameter = (target) ->
+  annotation = target.typeAnnotation
+  return target unless annotation?.identifier?.splats
+  rest = make exports.Rest target
+  rest.typeAnnotation = annotation
+  element = Object.assign {}, annotation.identifier
+  thanos element.splats
+  target.typeAnnotation = Object.assign {}, annotation, {identifier:element}
+  rest
+
+# Function · Nodes.fromBasicObject
+# Restore the fields written by toBasicObject, including child lists and source
+# coordinates. Use the prototype directly. Calling the constructors again would
+# reinterpret already-normalized values such as a regular expression's flag map.
+# Only grammar fields belong on the instance. Ignore unrelated record properties.
+# Example    copy = Nodes.fromBasicObject tree.toBasicObject()
+Nodes.fromBasicObject = (obj) ->
+  unless typeof obj?.type is 'string' and Object.hasOwn(exports, obj.type)
+    panic make TypeError 'Expected a known syntax node type.'
+  proto = exports[obj.type]?.prototype
+  unless proto and Array.isArray(proto.childNodes)
+    panic make TypeError 'Expected a syntax node constructor.'
+  node = Object.create proto
+  forEvery key in ['line', 'column', 'raw'] when obj[key] exists
+    node[key] = obj[key]
+  if obj.range exists
+    node.offset = obj.range[0]
+  forEvery key in node.primitiveFields or []
+    node[key] = obj[key]
+  forEvery child in node.childNodes
+    value = obj[child]
+    if child in node.listMembers
+      unless Array.isArray value
+        panic make TypeError "Expected a list for #{obj.type}.#{child}."
+      node[child] = value.map Nodes.fromBasicObject
+    otherwise if value exists
+      node[child] = Nodes.fromBasicObject value
+  node
 Nodes::listMembers = []
+# Function · Nodes::toBasicObject
+# Convert a syntax tree to plain records for inspection or comparison outside the compiler.
+# Example    plain = tree.toBasicObject()
 Nodes::toBasicObject = ->
   obj = { type: @className }
   if @line? then obj.line = @line
@@ -237,6 +313,9 @@ Nodes::toBasicObject = ->
     else
       obj[child] = if this[child]? then this[child].toBasicObject()
   obj
+# Function · Nodes::fold
+# Visit child nodes in order and accumulate the caller's result without treating metadata as syntax.
+# Example    Nodes::fold memo, fn
 Nodes::fold = (memo, fn) ->
   for child in @childNodes
     if child in @listMembers
@@ -244,12 +323,21 @@ Nodes::fold = (memo, fn) ->
     else
       memo = this[child].fold memo, fn
   fn memo, this
+# Function · Nodes::clone
+# Make a shallow copy with the same prototype, leaving child references shared.
+# Example    copy = original.clone()
 Nodes::clone = ->
+  # Function · ctor
+  # Allocate a node without repeating the original constructor's initialization.
+  # Example    after assigning the prototype, make ctor produces the empty copy.
   ctor = ->
   ctor.prototype = @constructor.prototype
   n = new ctor
   n[k] = v for own k, v of this
   n
+# Function · Nodes::instanceof
+# Check Object::hasOwnProperty.call klass, 'ancestry' before continuing in nodes.
+# Example    Nodes::instanceof()
 Nodes::instanceof = ->
   # The set of ancestor class names is fixed per class, so compute it once
   # and keep it on the constructor. This is the hottest function in the
@@ -268,9 +356,18 @@ Nodes::instanceof = ->
     return yes if ancestry[arguments[i].prototype.className]
     i++
   no
+# Function · Nodes::r
+# Record the raw spelling on a node and return it so the parser can add position information next.
+# Example    Nodes::r raw
 Nodes::r = (@raw) -> this
+# Function · Nodes::p
+# Record the source location and return the same node for use in a larger expression.
+# Example    Nodes::p line, column, offset
 Nodes::p = (@line, @column, @offset) -> this
 Nodes::generated = no
+# Function · Nodes::g
+# Mark a synthetic node and return it for chaining in compiler transformations.
+# Example    Nodes::g()
 Nodes::g = ->
   @generated = yes
   this
@@ -278,53 +375,73 @@ Nodes::g = ->
 
 ## Nodes that contain primitive properties
 
-handlePrimitives = (ctor, primitives...) ->
+# Function · handlePrimitives
+# Separate scalar fields from traversable children and retain their names for deserialization.
+# Example    handlePrimitives Class, ['boundMembers']
+handlePrimitives = (ctor, primitives) ->
+  # Keep the scalar names available to the inverse operation without exposing
+  # them as enumerable properties to syntax walkers.
+  Object.defineProperty ctor.prototype, 'primitiveFields', {value: primitives}
   ctor::childNodes = difference ctor::childNodes, primitives
+  # Function · ctor::toBasicObject
+  # Attach scalar values such as operator spelling and literal data after recursively serializing child nodes.
+  # Example    ctor::toBasicObject()
   ctor::toBasicObject = ->
     obj = Nodes::toBasicObject.call this
     for primitive in primitives
       obj[primitive] = this[primitive]
     obj
 
-handlePrimitives Class, 'boundMembers'
-handlePrimitives ObjectInitialiserMember, 'computed'
-handlePrimitives Break, 'label'
-handlePrimitives Continue, 'label'
-handlePrimitives CompoundAssignOp, 'op'
-handlePrimitives ForOf, 'isOwn'
-handlePrimitives ForFrom, 'isAwait'
-handlePrimitives Yield, 'isDelegate'
-handlePrimitives Grab, 'isNamespace'
-handlePrimitives Share, 'isAll'
-handlePrimitives HeregExp, 'flags'
-handlePrimitives Identifiers, 'data'
-handlePrimitives Primitives, 'data'
-handlePrimitives Range, 'isInclusive'
-handlePrimitives RegExp, 'data', 'flags'
-handlePrimitives Slice, 'isInclusive'
-handlePrimitives StaticMemberAccessOps, 'memberName'
+handlePrimitives Class, ['boundMembers']
+handlePrimitives ObjectInitialiserMember, ['computed']
+handlePrimitives Break, ['label']
+handlePrimitives Continue, ['label']
+handlePrimitives CompoundAssignOp, ['op']
+handlePrimitives ForOf, ['isOwn']
+handlePrimitives ForFrom, ['isAwait']
+handlePrimitives Yield, ['isDelegate']
+handlePrimitives Grab, ['isNamespace']
+handlePrimitives Share, ['isAll']
+handlePrimitives HeregExp, ['flags']
+handlePrimitives Identifiers, ['data']
+handlePrimitives Primitives, ['data']
+handlePrimitives Range, ['isInclusive']
+handlePrimitives RegExp, ['data', 'flags']
+handlePrimitives Slice, ['isInclusive']
+handlePrimitives StaticMemberAccessOps, ['memberName']
 
 
 ## Nodes that contain list properties
 
-handleLists = (ctor, listProps...) -> ctor::listMembers = listProps
+# Function · handleLists
+# Register list-valued fields so traversal and serialization can visit every element in source order.
+# Example    handleLists Block, ['statements']
+handleLists = (ctor, listProps) -> ctor::listMembers = listProps
 
-handleLists ArrayInitialiser, 'members'
-handleLists TaggedTemplate, 'quasis', 'expressions'
-handleLists Block, 'statements'
-handleLists Functions, 'parameters'
-handleLists FunctionApplications, 'arguments'
-handleLists NewOp, 'arguments'
-handleLists ObjectInitialiser, 'members'
-handleLists Super, 'arguments'
-handleLists Switch, 'cases'
-handleLists SwitchCase, 'conditions'
+handleLists ArrayInitialiser, ['members']
+handleLists TaggedTemplate, ['quasis', 'expressions']
+handleLists Block, ['statements']
+handleLists Functions, ['parameters']
+handleLists FunctionApplications, ['arguments']
+handleLists NewOp, ['arguments']
+handleLists ObjectInitialiser, ['members']
+handleLists Super, ['arguments']
+handleLists Switch, ['cases']
+handleLists SwitchCase, ['conditions']
 
 
 ## Nodes with special behaviours
 
-Block.wrap = (s) -> new Block(if s? then [s] else []).r(s.raw).p(s.line, s.column)
+# Function · Block.wrap
+# Put a statement in a one-element block and preserve its original spelling and position for diagnostics.
+# Example    Block.wrap s
+Block.wrap = (s) ->
+  return make Block [] unless s?
+  (make Block [s]).r(s.raw).p(s.line, s.column)
 
+# Function · Class::initialise
+# Derive a class name from a simple identifier or member target and allocate a generated name for an anonymous definition.
+# Example    Class::initialise()
 Class::initialise = ->
   @boundMembers ?= []
   @name = new GenSym 'class'
@@ -338,10 +455,19 @@ Class::initialise = ->
       else @name
 Class::childNodes.push 'name'
 
-# Spread (`{a...}`) and Rest (`{a, rest...} =`) members have no key; `vals` still yields their expression.
+# Function · ObjectInitialiser::keys
+# Spread (`{a...}`) and Rest (`{a, rest...} =`) members have no key; `vals` still yields their
+# expression.
+# Example    ObjectInitialiser::keys()
 ObjectInitialiser::keys = -> (m.key for m in @members when m.key?)
+# Function · ObjectInitialiser::vals
+# Extract the value expression from each object member in declaration order.
+# Example    ObjectInitialiser::vals()
 ObjectInitialiser::vals = -> map @members, (m) -> m.expression
 
+# Function · RegExps::initialise
+# Index the regular expression's flags so later compiler passes can test them individually.
+# Example    a literal with 'gi' sets flags.g and flags.i on its node.
 RegExps::initialise = (_, flags) ->
   @flags = {}
   for flag in ['g', 'i', 'm', 's', 'u', 'y', 'd', 'v']
@@ -354,16 +480,37 @@ RegExps::initialise = (_, flags) ->
 # Note: This only represents the original syntactic specification as an
 # "unless". The node should be treated in all other ways as a Conditional.
 # NegatedConditional :: Exprs -> Maybe Exprs -> Maybe Exprs -> NegatedConditional
+# Blueprint · exports.NegatedConditional
+# Represent an unless branch while retaining conditional traversal rules. This keeps source intent
+# visible to later passes.
+# Example    make exports.NegatedConditional
 class exports.NegatedConditional extends Conditional
+  # Method · exports.NegatedConditional.constructor
+  # Preserve both conditional branches while marking the node as an unless expression.
+  # Example    make exports.NegatedConditional
   constructor: -> Conditional.apply this, arguments
 
 # Note: This only represents the original syntactic specification as an
 # "until". The node should be treated in all other ways as a While.
 # NegatedWhile :: Exprs -> Maybe Exprs -> NegatedWhile
+# Blueprint · exports.NegatedWhile
+# Represent an until loop with the same body structure as a while loop. The condition has the
+# opposite sense.
+# Example    make exports.NegatedWhile
 class exports.NegatedWhile extends While
+  # Method · exports.NegatedWhile.constructor
+  # Reuse the while node's condition and body fields for a loop with inverted polarity.
+  # Example    make exports.NegatedWhile
   constructor: -> While.apply this, arguments
 # Note: This only represents the original syntactic specification as a "loop".
 # The node should be treated in all other ways as a While.
 # Loop :: Maybe Exprs -> Loop
+# Blueprint · exports.Loop
+# Represent an unconditional loop so the compiler can emit a repeated block even when the author
+# supplied no test.
+# Example    make exports.Loop body
 class exports.Loop extends While
+  # Method · exports.Loop.constructor
+  # Represent an unconditional loop as a while node with a generated true condition.
+  # Example    make exports.Loop body
   constructor: (body) -> While.call this, (new Bool true).g(), body

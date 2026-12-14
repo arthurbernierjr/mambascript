@@ -1,3 +1,8 @@
+# MambaScript · lexer.mamba
+# Split source into positioned tokens. Preserve offsets while handling indentation, interpolation,
+# operators and literals.
+# Entry points and helpers    MambaSyntaxError, isWs, isDecimalDigit, isHexDigit, isOctalDigit, isBinaryDigit
+
 # Hand-written lexer for MambaScript.
 #
 # Produces a flat token stream in parallel typed arrays. Indentation becomes
@@ -64,6 +69,9 @@ CTX_INDENT = 5
 # compiler, where `class X extends Error` does not).
 # ---------------------------------------------------------------------------
 # `extra` carries the diagnostic fields (see src/diagnostics.mamba): code, why, fix, endColumn, related.
+# Function · MambaSyntaxError
+# Preserve the source position and diagnostic text when tokenization cannot continue.
+# Example    MambaSyntaxError message, line, column, offset, found, extra
 MambaSyntaxError = (message, line, column, offset, found, extra) ->
   err = new Error message
   err.name = 'SyntaxError'
@@ -108,6 +116,9 @@ while ci < 128
   ci++
 
 # the grammar's `whitespace` class (without the newline); `\r` is whitespace
+# Function · isWs
+# Classify whitespace code points so scanning can skip spacing without discarding line boundaries.
+# Example    isWs c
 isWs = (c) ->
   c is 32 or c is 9 or c is 11 or c is 12 or c is 13 or c is 160 or c is 0xFEFF or c is 0x1680 or c is 0x180E or (0x2000 <= c <= 0x200A) or c is 0x202F or c is 0x205F or c is 0x3000
 
@@ -118,13 +129,23 @@ for vk in [T.IDENT, T.NUMBER_INT, T.NUMBER_FLOAT, T.NUMBER_BIGINT, T.STRING_END,
   VALUE_KIND[vk] = 1
 
 # keyword lookup without prototype pollution (`constructor`, `toString`, ...)
-KW = Object.create null
-for own kwWord, kwKind of KEYWORD_KIND
-  KW[kwWord] = kwKind
+KW = Object.assign (Object.create nothing), KEYWORD_KIND
 DUNDER = /^__[A-Z][A-Z0-9_]*__$/
+# Function · isDecimalDigit
+# Accept only the ten ASCII decimal digits while scanning a numeric literal.
+# Example    isDecimalDigit ch
 isDecimalDigit = (ch) -> ch < 128 and DIGIT[ch] is 1
+# Function · isHexDigit
+# Accept decimal digits and either case of A through F when scanning a hexadecimal value.
+# Example    isHexDigit ch
 isHexDigit = (ch) -> ch < 128 and HEX[ch] is 1
+# Function · isOctalDigit
+# Accept zero through seven in octal input and leave any other character for the caller.
+# Example    isOctalDigit ch
 isOctalDigit = (ch) -> 48 <= ch <= 55
+# Function · isBinaryDigit
+# Limit binary digits to zero and one so the scanner can flag invalid radix prefixes.
+# Example    isBinaryDigit ch
 isBinaryDigit = (ch) -> ch is 48 or ch is 49
 MACROS = Object.create null
 for macroName in MACRO_NAMES
@@ -132,6 +153,9 @@ for macroName in MACRO_NAMES
 
 # identifier fallback for non-ASCII characters and `\uXXXX` escapes: built from
 # the grammar's own Unicode classes (src/unicode-classes.mamba)
+# Function · alternatives
+# Combine character ranges into a regular expression alternative for the lexer.
+# Example    alternatives UC.UnicodeLetter, '$_'
 alternatives = (cls, extra) ->
   out = "[#{cls.body}#{extra}]"
   for pair in cls.pairs
@@ -141,10 +165,16 @@ IDENT_START_RE_SRC = "(?:#{alternatives UC.UnicodeLetter, '$_'}|\\\\u[0-9a-fA-F]
 IDENT_PART_RE_SRC = "(?:#{alternatives UC.UnicodeLetter, '$_'}|#{alternatives UC.UnicodeCombiningMark, ''}|#{alternatives UC.UnicodeDigit, ''}|#{alternatives UC.UnicodeConnectorPunctuation, ''}|\\u200C|\\u200D|\\\\u[0-9a-fA-F]{4})"
 IDENT_RE = new RegExp "#{IDENT_START_RE_SRC}#{IDENT_PART_RE_SRC}*", 'y'
 
+# Function · growInt32
+# Grow integer token storage while preserving the offsets that have already been recorded.
+# Example    growInt32 @kinds, cap
 growInt32 = (old, cap) ->
   a = new Int32Array cap
   a.set old
   a
+# Function · growUint8
+# Grow byte storage without losing token metadata already written by the lexer.
+# Example    growUint8 @flags, cap
 growUint8 = (old, cap) ->
   a = new Uint8Array cap
   a.set old
@@ -153,7 +183,15 @@ growUint8 = (old, cap) ->
 # ---------------------------------------------------------------------------
 # Lexer
 # ---------------------------------------------------------------------------
+# Blueprint · Lexer
+# Scan one source buffer into parallel arrays of token kinds and positions. Track whitespace
+# separately because an implicit call can depend on a single space.
+# Example    lexer = make Lexer source, options
 class Lexer
+  # Method · Lexer.constructor
+  # Prepare a fresh token stream with its own cursor and indentation state so scanning another file
+  # cannot inherit a prior nesting level.
+  # Example    lexer = make Lexer source, options
   constructor: (src, options) ->
     @src = src
     @options = options or {}
@@ -184,6 +222,10 @@ class Lexer
 
   # ---- errors -------------------------------------------------------------
 
+  # Method · Lexer.positionOf
+  # Map a source offset back to a line and column. Diagnostics use this when the problem starts
+  # before the current scan position.
+  # Example    @positionOf offset
   positionOf: (offset) ->
     src = @src
     line = 1
@@ -196,8 +238,10 @@ class Lexer
       i++
     {line, column: offset - ls + 1}
 
-  # `extra`: {code, why, fix, endColumn, opener} — `opener` is a source offset shown as a second
-  # frame ("opened here"); endColumn defaults to the end of `found` on the same line.
+  # Method · Lexer.fail
+  # `extra`: {code, why, fix, endColumn, opener} — `opener` is a source offset shown as a second frame
+  # ("opened here"); endColumn defaults to the end of `found` on the same line.
+  # Example    @fail message, offset, found, extra
   fail: (message, offset, found, extra = {}) ->
     p = @positionOf offset
     unless extra.endColumn?
@@ -213,6 +257,10 @@ class Lexer
 
   # ---- token buffer -------------------------------------------------------
 
+  # Method · Lexer.grow
+  # Enlarge the parallel token arrays together. An index must keep referring to the same token and
+  # source span after resizing.
+  # Example    @grow()
   grow: ->
     cap = @cap * 2
     @kinds = growInt32 @kinds, cap
@@ -224,6 +272,9 @@ class Lexer
     @pair = growInt32 @pair, cap
     @cap = cap
 
+  # Method · Lexer.push
+  # Append token kind, span and position at the same index so parser lookups stay synchronized.
+  # Example    @push kind, start, end, @line, start - @lineStart + 1
   push: (kind, start, end, line, col) ->
     n = @n
     @grow() if n is @cap
@@ -250,17 +301,26 @@ class Lexer
     n
 
   # a token that starts on the current line
+  # Method · Lexer.pushHere
+  # Store the token range together with its line and one-based column for later diagnostics.
+  # Example    @pushHere INTERP_END, @pos, @pos + 1
   pushHere: (kind, start, end) ->
     @push kind, start, end, @line, start - @lineStart + 1
 
   # ---- entry point --------------------------------------------------------
 
+  # Method · Lexer.tokenize
+  # Produce the complete token sequence for one source buffer, including end-of-input handling.
+  # Example    tokenize src, options
   tokenize: ->
     @lineStartIndent()
     @lexBody no
     @finish()
     this
 
+  # Method · Lexer.finish
+  # Supply the final newline, unwind pending indentation and diagnose any unterminated delimiters.
+  # Example    @finish()
   finish: ->
     pos = @pos
     col = pos - @lineStart + 1
@@ -275,8 +335,6 @@ class Lexer
           @indentEnd.pop()
           @push DEDENT, pos, pos, @line, col
           @push NEWLINE, pos, pos, @line, col
-        when CTX_INTERP
-          @fail "unclosed interpolation: the #{'#{'} on line #{@lines[opener]} is never closed", @starts[opener], null, {code: 'MS1011', why: 'Every #{ inside a string must be closed with } before the string ends.', fix: 'add the missing }, or write \\#{ if the text was not meant to be interpolated.'}
         else
           text = @src.slice @starts[opener], @ends[opener]
           @fail "unclosed #{text}: the #{text} on line #{@lines[opener]}, column #{@cols[opener]} is never closed", @starts[opener], text, {code: (if text is '(' then 'MS1108' else if text is '[' then 'MS1109' else 'MS1110'), why: "Brackets must be balanced; this #{text} is still open when its block or the file ends.", fix: "add the matching #{CLOSER_OF[text]} where the expression ends, or remove this #{text}."}
@@ -284,6 +342,9 @@ class Lexer
 
   # ---- main loop ----------------------------------------------------------
 
+  # Method · Lexer.lexBody
+  # Scan the next part of the program in its current lexical context. Nested expressions reuse the same token stream.
+  # Example    @lexBody no
   lexBody: (inInterp) ->
     src = @src
     len = @len
@@ -324,12 +385,16 @@ class Lexer
           else
             @lexWord()
     if inInterp
-      opener = @ctxTok[@ctxTok.length - 1]
+      # A nested bracket may still be open. Point at the interpolation itself.
+      opener = @ctxTok[@ctx.lastIndexOf CTX_INTERP]
       @fail "unclosed interpolation: the #{'#{'} on line #{@lines[opener]} is never closed", @starts[opener], null, {code: 'MS1011', why: 'Every #{ inside a string must be closed with } before the string ends.', fix: 'add the missing }, or write \\#{ if the text was not meant to be interpolated.'}
     return
 
   # ---- layout -------------------------------------------------------------
 
+  # Method · Lexer.newline
+  # Advance the line counter and record the new line start before measuring indentation.
+  # Example    @newline()
   newline: ->
     if @n > 0 and @kinds[@n - 1] isnt NEWLINE
       @push NEWLINE, @pos, @pos + 1, @line, @pos - @lineStart + 1
@@ -339,6 +404,9 @@ class Lexer
     @pending = FLAG_NEWLINE_BEFORE
     @lineStartIndent()
 
+  # Method · Lexer.matchesAt
+  # Compare a source slice with text at another offset without allocating a substring. A short suffix cannot match.
+  # Example    @matchesAt @baseStart, @baseEnd, @pos
   matchesAt: (from, to, at) ->
     src = @src
     if at + (to - from) > @len then return no
@@ -350,7 +418,9 @@ class Lexer
       j++
     yes
 
+  # Method · Lexer.lineStartIndent
   # Port of Preprocessor::consumeIndentation: called at the start of a line.
+  # Example    @lineStartIndent()
   lineStartIndent: ->
     src = @src
     len = @len
@@ -436,6 +506,10 @@ class Lexer
         @pending |= FLAG_SPACE_BEFORE
     return
 
+  # Method · Lexer.closeIndents
+  # Emit dedents when leaving nested source blocks so the parser can tell which statements are
+  # siblings.
+  # Example    @closeIndents()
   closeIndents: ->
     while @ctx.length > 0 and @ctx[@ctx.length - 1] is CTX_INDENT
       @ctx.pop()
@@ -447,12 +521,18 @@ class Lexer
       @push NEWLINE, @pos, @pos, @line, col
     return
 
+  # Method · Lexer.opener
+  # Remember the opening token and context so a later delimiter can close the correct group.
+  # Example    @opener T.LPAREN, CTX_PAREN
   opener: (kind, ctxKind) ->
     idx = @pushHere kind, @pos, @pos + 1
     @ctx.push ctxKind
     @ctxTok.push idx
     @pos++
 
+  # Method · Lexer.closer
+  # Pair a closing delimiter with the active context so an unmatched closer can be diagnosed at its source.
+  # Example    @closer kind, ctxKind, text
   closer: (kind, ctxKind, text) ->
     @closeIndents()
     unless @ctx.length > 0 and @ctx[@ctx.length - 1] is ctxKind
@@ -470,6 +550,9 @@ class Lexer
 
   # ---- trivia -------------------------------------------------------------
 
+  # Method · Lexer.comment
+  # Consume a comment while keeping its newlines visible to the position tracker.
+  # Example    @comment()
   comment: ->
     src = @src
     p = @pos
@@ -489,6 +572,9 @@ class Lexer
       @pos = if q is -1 then @len else q
     @pending |= FLAG_SPACE_BEFORE
 
+  # Method · Lexer.backslash
+  # Recognize continued lines with either LF or CRLF and update indentation and spacing before scanning resumes.
+  # Example    @backslash()
   backslash: ->
     src = @src
     c1 = src.charCodeAt @pos + 1
@@ -504,11 +590,17 @@ class Lexer
 
   # ---- words --------------------------------------------------------------
 
+  # Method · Lexer.matchIdentRe
+  # Match ident re at the current input position.
+  # Example    @matchIdentRe start
   matchIdentRe: (start) ->
     IDENT_RE.lastIndex = start
     m = IDENT_RE.exec @src
     if m? then start + m[0].length else -1
 
+  # Method · Lexer.lexWord
+  # Read a complete name before classifying it. A keyword prefix alone cannot determine the token kind.
+  # Example    @lexWord()
   lexWord: ->
     src = @src
     len = @len
@@ -546,6 +638,9 @@ class Lexer
   # ---- numbers ------------------------------------------------------------
 
   # digits of one base starting at q; `_` is allowed between two digits (1_000_000)
+  # Method · Lexer.scanDigits
+  # Consume digits accepted by the current radix while validating separators between them.
+  # Example    @scanDigits q, isHexDigit
   scanDigits: (q, isDigit) ->
     src = @src
     len = @len
@@ -559,6 +654,10 @@ class Lexer
       break
     q
 
+  # Method · Lexer.lexNumber
+  # Recognize the radix, fractional part, exponent and integer suffix as appropriate. Preserve the
+  # complete literal until its kind is known.
+  # Example    @lexNumber()
   lexNumber: ->
     src = @src
     len = @len
@@ -608,6 +707,9 @@ class Lexer
 
   # ---- strings ------------------------------------------------------------
 
+  # Method · Lexer.lexString
+  # Scan the quoted value, distinguishing escaped delimiters and interpolation from the closing quote.
+  # Example    @lexString c
   lexString: (q) ->
     src = @src
     len = @len
@@ -646,6 +748,9 @@ class Lexer
           @line++
           @lineStart = @pos
         else
+          # Callback · @escape
+          # Replace the current text with the decoded escape value supplied by the scanner.
+          # Example    val = s
           @pos = @escape c1, val, (s) -> val = s
         chunk = @pos
       else if c is 35 and dq and src.charCodeAt(@pos + 1) is 123
@@ -675,6 +780,10 @@ class Lexer
   # Decodes the escape sequence whose first character after the backslash is
   # `c1` (at @pos + 1). Appends the decoded text through `set` and returns the
   # new position. Mirrors grammar.pegjs stringData.
+  # Method · Lexer.escape
+  # Decodes the escape sequence whose first character after the backslash is `c1` (at @pos + 1). Appends
+  # the decoded text through `set` and returns the new position. Mirrors grammar.pegjs stringData.
+  # Example    @escape c1, val, set
   escape: (c1, val, set) ->
     src = @src
     p = @pos
@@ -712,12 +821,12 @@ class Lexer
       else
         if p + 1 >= src.length
           @fail 'a string cannot end with a lone backslash', p, '\\', {code: 'MS1013', why: 'A backslash escapes the character after it, so a backslash right before the closing quote escapes the quote and the string never ends.', fix: 'write \\\\ for a literal backslash, or remove it.'}
-        if c1 is 10
-          @line++
-          @lineStart = p + 2
         set val + src.charAt(p + 1)
     p + 2
 
+  # Method · Lexer.lexJsLiteral
+  # Consume embedded JavaScript as a single unit. Its internal operators belong to the JavaScript parser.
+  # Example    @lexJsLiteral()
   lexJsLiteral: ->
     src = @src
     start = @pos
@@ -742,6 +851,10 @@ class Lexer
   # not end a value; after a value it is the grammar's implicit-call case:
   # whitespace before the `/`, no whitespace or `=` after it, and a closing
   # `/` later on the same line (Preprocessor::introduceContext).
+  # Method · Lexer.lexSlash
+  # Distinguish a division operator from a regular expression at the same character using the current
+  # lexical context.
+  # Example    @lexSlash()
   lexSlash: ->
     src = @src
     p = @pos
@@ -785,8 +898,16 @@ class Lexer
     return
 
   # g i m s u y d v
+  # Method · Lexer.isRegexFlag
+  # Use c is 103 or c is 105 or c is 109 or c is 115 or c is 117 or c is 121 or c is 100 or c is 118 to
+  # compute the value needed by Lexer.
+  # Example    @isRegexFlag src.charCodeAt q
   isRegexFlag: (c) -> c is 103 or c is 105 or c is 109 or c is 115 or c is 117 or c is 121 or c is 100 or c is 118
 
+  # Method · Lexer.checkFlags
+  # Reject invalid or repeated regular expression flags before the JavaScript printer sees them. For
+  # example, /x/gg repeats g.
+  # Example    @checkFlags flags, end + 1
   checkFlags: (flags, at) ->
     if flags.length > 8
       @fail "'#{flags}' is not a valid set of regular expression flags", at, flags, {code: 'MS1017', why: 'The flags after a regular expression are chosen from g, i, m, s, u, y, d and v.', fix: 'remove the flag that is not one of those, or add a space if the letters were meant as code.'}
@@ -798,6 +919,9 @@ class Lexer
     return
 
   # index of the closing `/` of a regex body starting at `i`, or -1
+  # Method · Lexer.scanRegexBody
+  # Scan regex body at the current input position.
+  # Example    @scanRegexBody p + 1
   scanRegexBody: (i) ->
     src = @src
     len = @len
@@ -823,6 +947,9 @@ class Lexer
       i++
     -1
 
+  # Method · Lexer.lexHeregex
+  # Scan a multiline regular expression without treating a slash inside a character class as its terminator.
+  # Example    @lexHeregex()
   lexHeregex: ->
     src = @src
     len = @len
@@ -888,12 +1015,18 @@ class Lexer
         @pos = p
     return
 
+  # Method · Lexer.heregexPiece
+  # Record a segment of a multiline regular expression so the parser can distinguish literal text from interpolation.
+  # Example    @heregexPiece @pos, @pos + 2, HEREGEX_ESCAPE
   heregexPiece: (from, to, subkind) ->
     idx = @push HEREGEX_PIECE, from, to, @line, from - @lineStart + 1
     @flags[idx] |= subkind
     @vals[idx] = @src.slice from, to
     idx
 
+  # Method · Lexer.heregexInterpolation
+  # Switch from a regular expression body to the embedded expression and resume after the closing brace.
+  # Example    @heregexInterpolation()
   heregexInterpolation: ->
     interp = @pushHere INTERP_START, @pos, @pos + 2
     @pos += 2
@@ -904,8 +1037,10 @@ class Lexer
     @pair[@n - 1] = interp
     return
 
-  # `[ ... ]` inside a heregex: every plain character is its own piece in the
-  # grammar; adjacent pieces merge in the parser, so one piece per run is enough.
+  # Method · Lexer.lexHeregexClass
+  # `[ ... ]` inside a heregex: every plain character is its own piece in the grammar; adjacent pieces
+  # merge in the parser, so one piece per run is enough.
+  # Example    @lexHeregexClass()
   lexHeregexClass: ->
     src = @src
     len = @len
@@ -954,6 +1089,9 @@ class Lexer
 
   # ---- punctuation --------------------------------------------------------
 
+  # Method · Lexer.punct
+  # Classify punctuation and operators, advancing past the characters that belong to this token.
+  # Example    @punct c
   punct: (c) ->
     src = @src
     p = @pos
@@ -1036,9 +1174,17 @@ class Lexer
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+# Function · tokenize
+# @reference lexer
+# Start one scanner per source string so a previous file cannot leave an open quote or
+# indentation level behind. The scanner recognizes tokens and records positions for the parser.
+# The caller gets a token stream and can inspect it before any grouping takes place.
+# Example    tokens = tokenize 'price = 4', {}
 tokenize = (src, options) -> (new Lexer src, options).tokenize()
 
+# Function · dumpTokens
 # Human-readable token dump: one token per line, `line:col KIND text [flags]`.
+# Example    dumpTokens src, options
 dumpTokens = (src, options) ->
   lx = tokenize src, options
   out = []

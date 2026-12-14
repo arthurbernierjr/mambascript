@@ -1,3 +1,8 @@
+# MambaScript · decision.mamba
+# Build React-compatible element trees from tag functions. Each component must collect its own children
+# without leaking sibling state.
+# Entry points and helpers    merge_elements
+
 elements =
   # Valid HTML 5 elements requiring a closing $.
   # Note: the `var` element is out for obvious reasons, please use `$ 'var'`.
@@ -19,29 +24,44 @@ elements =
 
   obsolete_void: 'basefont frame'
 
+# Function · merge_elements
 # Create a unique list of element names merging the desired groups.
-merge_elements = (args...) ->
-  result = []
-  for a in args
-    # the element lists span several lines, so split on any whitespace
-    for element in elements[a].split /\s+/ when element
-      result.push element unless element in result
-  result
+# Example    merge_elements 'regular', 'obsolete', 'void', 'obsolete_void'
+merge_elements = ->
+  tags = make Set
+  forEvery group in arguments
+    tags.add tag forEvery tag in elements[group].match /\S+/g
+  Array.from tags
 
 
+# Blueprint · Decision
+# Pass a React-compatible element factory to the builder. Child callbacks use a separate stack at each nesting level.
+# Example    (make Decision Pragma).tags()
 class Decision
+  # Method · Decision.constructor
+  # Keep the supplied element factory and start outside any parent element.
+  # Example    make Decision Pragma
   constructor: (Pragma) ->
     @stack = null
     @Pragma = Pragma
 
+  # Method · Decision.resetStack
+  # Swap the current child collection and return the old one so a nested renderer can restore it.
+  # Example    @resetStack []
   resetStack: (stack=null) ->
     previous = @stack
     @stack = stack
     return previous
 
+  # Method · Decision.isSelector
+  # Treat an initial #id or .class as a selector. A single punctuation mark stays literal text.
+  # Example    @isSelector(arg)
   isSelector: (string) ->
     string.length > 1 and string.charAt(0) in ['#', '.']
 
+  # Method · Decision.parseSelector
+  # Extract an optional id and the ordered CSS classes from the shorthand selector.
+  # Example    @parseSelector(arg)
   parseSelector: (selector) ->
     id = null
     classes = []
@@ -51,9 +71,13 @@ class Decision
         classes.push token
       else
         [klass, id] = token.split '#'
-        classes.push token unless klass is ''
+        classes.push klass unless klass is ''
     return {id, classes}
 
+  # Method · Decision.normalizeArgs
+  # Separate selector, attributes and children. Copy the attributes before merging classes
+  # and expanding data fields so callers can safely reuse the same props.
+  # Example    @normalizeArgs args
   normalizeArgs: (args) ->
     attrs = {}
     selector = null
@@ -72,6 +96,9 @@ class Decision
         when 'object'
           if arg.constructor == Object and not @Pragma.isValidElement arg
             attrs = Object.keys(arg).reduce(
+              # Callback · Object.keys(arg).reduce
+              # Copy one own property into the new props object. Later selector expansion must leave the caller's object alone.
+              # Example    clone[key] = arg[key]; clone
               (clone, key) -> clone[key] = arg[key]; clone
               {}
             )
@@ -83,7 +110,7 @@ class Decision
     if parsedSelector?
       {id, classes} = parsedSelector
       attrs.id = id if id?
-      if classes?.length
+      if classes.length
         if attrs.className
           classes.push attrs.className
         attrs.className = classes.join(' ')
@@ -97,21 +124,22 @@ class Decision
 
     return {attrs, contents, selector}
 
+  # Method · Decision.$
+  # Collect nested children in a fresh stack, then attach the finished element to its parent.
+  # Restore the parent even when rendering a child fails, so the next sibling has a home.
+  # Example    @$ 'section', 'Introduction'
   $: (tagName, args...) ->
     unless tagName?
-      throw new Error """Element type is invalid big dog:
-      Check this out I expected a string from you or a class/function because thats how I know its a component
-      but instead I got: #{tagName} lets figure this out together? Is #{tagname} as string or class/function
-      If you are certain it is, if its a string then its not one of the built in tags i.e div or section, so it wont work,
-      if its a class or function did you forget to require it? Or maybe did you forget export it from the file you came from?
-      Did you save the file? Just a few suggestions to get the wheels turning. This error shall pass"""
+      panic make Error 'Decision needs a tag name or component. Check the component import and export.'
     {attrs, contents} = @normalizeArgs args
 
     switch typeof contents
       when 'function'
         previous = @resetStack []
-        contents()
-        children = @resetStack previous
+        attempt
+          contents()
+        regardless
+          children = @resetStack previous
       else
         children = contents
 
@@ -123,23 +151,33 @@ class Decision
     @stack?.push el
     return el
 
+  # Method · Decision.pureComponent
+  # Run a component without a parent stack. Only the returned element belongs to the caller.
+  # Example    @pureComponent contents
   pureComponent: (contents) ->
     decision = @
+    # Callback · isolated component
+    # Forward props and restore the caller's stack on success or failure.
+    # Example    element = component props
     return ->
       previous = decision.resetStack null
-      children = contents.apply decision, arguments
-      decision.resetStack previous
-      return children
+      attempt
+        contents.apply decision, arguments
+      regardless
+        decision.resetStack previous
 
+  # Method · Decision.selfClosingTag
+  # Reject nested content on void elements, including zero, which is a valid text child elsewhere.
+  # Example    @selfClosingTag tagName, args...
   selfClosingTag: (tagName, args...) ->
     {attrs, contents} = @normalizeArgs args
-    if contents
-      throw new Error """Decision.Mamba: <#{tagName}/> must not have content big dog because its a self closing tag.
-      It looks like you tried to nest #{contents} no big deal though everyone has errors,
-      if this isn't even what you meant to do look around at your surrounding items and see where you have a curly brace,
-      comma, semicolon, or indent in the wrong spot. You got this, this error shall fade away."""
+    if contents?
+      panic make Error "Decision: <#{tagName}/> cannot contain children. Pass attributes only."
     @$ tagName, attrs
 
+  # Method · Decision.text
+  # Append a string to the active collection without creating an extra element.
+  # Example    @text s
   text: (s) ->
     return s unless s?.toString
     @stack?.push(s.toString())
@@ -148,12 +186,18 @@ class Decision
   #
   # Plugins
   #
+  # Method · Decision.use
+  # Give a plugin access to this builder and pass its result back to the caller.
+  # Example    @use plugin
   use: (plugin) ->
     plugin @
 
   #
   # Binding
   #
+  # Method · Decision.tags
+  # Bind tag helpers to this builder so destructuring a tag function preserves its child stack.
+  # Example    @tags()
   tags: ->
     bound = {}
 
@@ -162,21 +206,46 @@ class Decision
       merge_elements 'regular', 'obsolete', 'void', 'obsolete_void'
     )
     for method in boundMethodNames
+      # Function · do (method)
+      # Capture this method name before the loop advances so every bound helper calls the intended
+      # operation.
+      # Example    do (method) method
       do (method) =>
+        # Function · bound[method]
+        # Forward all arguments to the original method with the element builder as its receiver.
+        # Example    bound[method] args...
         bound[method] = (args...) => @[method].apply @, args
 
     bound.$.text = bound.text
     return bound
 
 for tagName in merge_elements 'regular', 'obsolete'
+  # Callback · do
+  # Capture a regular tag name for its prototype helper, keeping adjacent tag definitions independent.
+  # Example    Decision::[tagName] = (args...) -> @$ tagName, args...
   do (tagName) ->
+    # Function · Decision::[tagName]
+    # Build an element of the captured tag type with the supplied selector, attributes and children.
+    # Example    Decision::[tagName] args...
     Decision::[tagName] = (args...) -> @$ tagName, args...
 
 for tagName in merge_elements 'void', 'obsolete_void'
+  # Callback · do
+  # Capture a void tag name before installing its content-checking helper.
+  # Example    Decision::[tagName] = (args...) -> @selfClosingTag tagName, args...
   do (tagName) ->
+    # Function · Decision::[tagName]
+    # Route the void element through the validator so a child cannot be silently discarded.
+    # Example    Decision::[tagName] args...
     Decision::[tagName] = (args...) -> @selfClosingTag tagName, args...
 
-if module?.exports
+if typeof module isnt 'undefined' and module.exports
+  # Function · module.exports
+  # @reference decision
+  # Give Decision a compatible element library. It creates a fresh builder and returns bound tag
+  # functions that keep that library even when passed around. Each call describes an element. A
+  # renderer supplied by the host application must still display it.
+  # Example    tags = module.exports Pragma
   module.exports = (Pragma) ->
     new Decision(Pragma).tags()
   module.exports.Decision = Decision

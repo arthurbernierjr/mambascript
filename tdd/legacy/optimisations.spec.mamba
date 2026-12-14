@@ -1,49 +1,91 @@
+# MambaScript · optimisations.spec.mamba
+# Exercise optimisations through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/optimisations.spec.mamba
+
 require './_harness'
 
+# Suite · Optimisations
+# Includes Non-optimisations, do not optimise away indirect eval.
+# Example    npm test -- --runInBand tdd/legacy/optimisations.spec.mamba
 suite 'Optimisations', ->
 
   # by definition, anything that is optimised away will not be detectable at
   # runtime, so we will have to do tests on the AST structure
 
+  # Suite · Non-optimisations
+  # Includes do not optimise away indirect eval, do not optimise away declarations in conditionals.
+  # Example    npm test -- --runInBand tdd/legacy/optimisations.spec.mamba
   suite 'Non-optimisations', ->
 
+    # Test · do not optimise away indirect eval
+    # Setup    do -> (1; eval) 'var thisShouldBeInTheGlobalScope = 0'
+    # Example    eq 'number', typeof thisShouldBeInTheGlobalScope
     test 'do not optimise away indirect eval', ->
+      # Function · do -> (1; eval) 'var thisShouldBeInTheGlobalScope
+      # In do not optimise away indirect eval, do -> (1; eval) 'var thisShouldBeInTheGlobalScope
+      # evaluates (1; eval) 'var thisShouldBeInTheGlobalScope = 0'.
+      # Example    (1; eval) 'var thisShouldBeInTheGlobalScope = 0'
       do -> (1; eval) 'var thisShouldBeInTheGlobalScope = 0'
       eq 'number', typeof thisShouldBeInTheGlobalScope
       delete global.thisShouldBeInTheGlobalScope
 
+    # Test · do not optimise away declarations in conditionals
+    # Setup    if 0 then a = 0
+    # Example    eq undefined, a
     test 'do not optimise away declarations in conditionals', ->
       if 0 then a = 0
       eq undefined, a
       if 1 then 0 else b = 0
       eq undefined, b
 
+    # Test · do not optimise away declarations in while loops
+    # Setup    while 0 then a = 0
+    # Example    eq undefined, a
     test 'do not optimise away declarations in while loops', ->
       while 0 then a = 0
       eq undefined, a
 
+    # Test · do not optimise away declarations in for-in loops
+    # Setup    for a in [] then b = 0
+    # Example    eq undefined, a
     test 'do not optimise away declarations in for-in loops', ->
       for a in [] then b = 0
       eq undefined, a
       eq undefined, b
 
+    # Test · do not optimise away declarations in for-of loops
+    # Setup    for own a of {} then b = 0
+    # Example    eq undefined, a
     test 'do not optimise away declarations in for-of loops', ->
       for own a of {} then b = 0
       eq undefined, a
       eq undefined, b
 
+    # Test · do not optimise away declarations in logical not ops
+    # Setup    not (a = 0)
+    # Example    eq 0, a
     test 'do not optimise away declarations in logical not ops', ->
       not (a = 0)
       eq 0, a
 
+    # Test · #71: assume JS literals have side effects, do not eliminate them
+    # Setup    nonce = {}
+    # Example    eq nonce, a
     test '#71: assume JS literals have side effects, do not eliminate them', ->
       nonce = {}
       a = null
       `a = nonce`
       eq nonce, a
 
+    # Test · #223: infinite loop when optimising ineffectful code with declarations followed by code with possible effects
+    # Require optimization to terminate when a declaration precedes an expression with possible side
+    # effects.
+    # Example    b = []
     test '#223: infinite loop when optimising ineffectful code with declarations followed by code with possible effects', ->
       b = []
+      # Function · c
+      # Work with local state in optimisations.spec.
+      # Example    c()
       c = ->
 
       a for a in b

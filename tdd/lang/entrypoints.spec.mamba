@@ -1,0 +1,844 @@
+# MambaScript · entrypoints.spec.mamba
+# Exercise entrypoints through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/entrypoints.spec.mamba
+
+grab fs from 'node:fs'
+grab path from 'node:path'
+grab os from 'node:os'
+grab {pathToFileURL} from 'node:url'
+grab compiler from '../../lib/module'
+grab hooks from '../../lib/esm-hooks'
+
+# Suite · command entry points
+# Includes prints command help and version, and fails on unknown switches, rejects conflicting flags
+# and missing files before consuming stdin.
+# Example    npm test -- --runInBand tdd/lang/entrypoints.spec.mamba
+describe 'command entry points', ->
+  directory = nothing
+  # Fixture · beforeEach
+  # Prepare shared state between cases so results stay independent.
+  # Example    directory = fs.mkdtempSync path.join(os.tmpdir(), 'mamba-command-')
+  beforeEach ->
+    directory = fs.mkdtempSync path.join(os.tmpdir(), 'mamba-command-')
+    return
+  # Fixture · afterEach
+  # Release shared state between cases so results stay independent.
+  # Example    fs.rmSync directory, {recursive: yes, force: yes}
+  afterEach ->
+    fs.rmSync directory, {recursive: yes, force: yes}
+    return
+
+  # Exercise the actual dispatch code while keeping argv, exit and streams local to the test.
+  # Function · invoke
+  # Exercise the actual dispatch code while keeping argv, exit and streams local to the test.
+  # In the body    {status, out: output.join('\n'), err: errors.join('\n')}
+  # Example    invoke(name, ['--version'])
+  invoke = (name, args) ->
+    previous = process.argv
+    output = []
+    errors = []
+    status = 0
+    halt = make Error 'exit'
+    # Function · record
+    # Append the next entry to output in encounter order so invoke can inspect what happened during the
+    # callback.
+    # Example    record text
+    record = (text) -> output.push String(text)
+    # Function · report
+    # Capture stderr separately so a successful help message cannot satisfy a diagnostic assertion.
+    # Example    report text
+    report = (text) -> errors.push String(text)
+    # Function · exit
+    # Save the requested exit status and interrupt dispatch without terminating Jest.
+    # Example    exit value
+    exit = (value) ->
+      status = value
+      panic halt
+    spies = [
+      jest.spyOn(process, 'exit').mockImplementation(exit)
+      jest.spyOn(process.stdout, 'write').mockImplementation(record)
+      jest.spyOn(console, 'log').mockImplementation(record)
+      jest.spyOn(console, 'error').mockImplementation(report)
+    ]
+    attempt
+      process.argv = [process.execPath, name].concat args
+      # Callback · jest.isolateModules
+      # Reload the requested CLI with this test's arguments and stream spies.
+      # Example    require "../../lib/#{name}"
+      jest.isolateModules -> require "../../lib/#{name}"
+    onFail error
+      panic error unless error is halt
+    regardless
+      process.argv = previous
+      spy.mockRestore() forEvery spy in spies
+    {status, out: output.join('\n'), err: errors.join('\n')}
+
+  # Test · Parser selection
+  # The debug view should describe the parser actually selected by the environment.
+  # Example    A PEG default shows indentation markers without --parser.
+  it 'uses the environment for debug output when no parser is explicit', ->
+    old = process.env.MAMBA_PARSER
+    attempt
+      process.env.MAMBA_PARSER = 'peg'
+      expect(invoke('cli',['--js','--debug','--cli','value = 2']).err).toContain 'PREPROCESSED'
+      process.env.MAMBA_PARSER = 'fast'
+      expect(invoke('cli',['--js','--debug','--cli','value = 2']).err).toContain 'TOKENS'
+    regardless
+      if old? then process.env.MAMBA_PARSER = old otherwise thanos process.env.MAMBA_PARSER
+    return
+
+  # Test · Compiler flags and project inputs
+  # Check policy precedence and stderr diagnostics in both command interfaces.
+  # Example    Explicitly disabling type checks takes priority over strict mode.
+  it 'keeps debug output separate and honors negative switches', ->
+    file = path.join directory,'flag.mamba'
+    raw = 'value :: Int = "text"'
+    fs.writeFileSync file,raw
+    expect(invoke('mamba',['--print','--strict','--no-typecheck',file]).err).toBe ''
+    reply = invoke 'cli',['-j','--cli',raw,'--debug','--no-typecheck','--no-optimise']
+    expect(reply.status).toBe 0
+    expect(reply.err).toContain 'PARSED CS-AST'
+    expect(reply.err).not.toContain 'OPTIMISED'
+    expect(reply.err).not.toContain 'TypeError'
+    expect(invoke('cli',['-j','--cli','"unclosed','--debug']).status).toBe 1
+    expect(invoke('mamba',['init']).err).toContain 'name the project'
+    expect(invoke('cli',['-j','-i',directory,'-o',file]).status).toBe 1
+    expect(fs.readFileSync(file,'utf8')).toBe raw
+    return
+
+  # Test · File-local namespace helpers
+  # A namespace declaration needs a helper even when the type walker is off.
+  # A string that merely mentions its name must never acquire the helper.
+  # Example    Compiling two files into a single path initializes the helper once.
+  it 'joins files without an output directory and scopes the namespace runtime', ->
+    first = path.join directory,'first.mamba'
+    second = path.join directory,'second.mamba'
+    target = path.join directory,'bundle.js'
+    fs.writeFileSync first,'module Store\n  @count = 4'
+    fs.writeFileSync second,"name = if yes then '_module_('"
+    result = invoke 'mamba',['-c','--no-typecheck','-j',target,first,second]
+    expect(result.status).toBe 0
+    code = fs.readFileSync target,'utf8'
+    expect(code.match(/var _include_,_module_/g)).toHaveLength 1
+    context = {global:{}}
+    require('node:vm').runInNewContext code,context
+    expect(context.global.Store.count).toBe 4
+    expect(context.name).toBe '_module_('
+    return
+
+  # Test · Diagnostic fallback
+  # An extension may supply a plain error object with no stack, name or file.
+  # Check both terminal output and the machine-readable response.
+  # Example    --json falls back to the supplied filename for a host error.
+  it 'handles stackless printer errors and incomplete editor metadata', ->
+    file = path.join directory,'editor.mamba'
+    fs.writeFileSync file,'score = 1'
+    api = Object.create compiler
+    # Function · reject
+    # Model a plugin that supplies just a message.
+    # Example    A failed printer can omit the native Error stack.
+    reject = -> panic {message:'printer unavailable'}
+    attempt
+      jest.doMock '../../lib/module', -> api
+      forEvery [method,flag] in [['compileTypedToCS','-f'],['compile','-c'],['sourceMap','--source-map'],['jsWithSourceMap','-j']]
+        api[method] = reject
+        expect(invoke('cli',[flag,'--cli','value = 1']).err).toBe 'printer unavailable'
+        thanos api[method]
+      # mamba uses the compiler alone when printing. The legacy CLI above
+      # retains its public runtime facade.
+      jest.doMock '../../lib/light-module', -> api
+      api.parse = reject
+      expect(invoke('mamba',['--debug','-p',file]).err).toContain 'printer unavailable'
+      args = ['--json','-p',file]
+      expect(JSON.parse(invoke('mamba',args).err)).toEqual [{kind:'Error',file,headline:'printer unavailable',severity:'error'}]
+      api.parse = -> panic make Error 'host error'
+      expect(JSON.parse(invoke('mamba',args).err)[0].headline).toBe 'host error'
+      api.parse = -> panic {errors:[]}
+      api.reporter = {toJSON:jest.fn().mockReturnValue []}
+      expect(invoke('mamba',args).status).toBe 1
+      expect(api.reporter.toJSON).toHaveBeenCalledWith {file}
+    regardless
+      jest.dontMock '../../lib/light-module'
+      jest.dontMock '../../lib/module'
+    return
+
+  # Test · Compiler startup isolation
+  # Reject an accidental load of the Node runtime or REPL during compilation.
+  # Example    A strict print must still check annotations and print valid code.
+  it 'compiles without initializing execution hooks or the interactive shell', ->
+    file = path.join directory, 'batch.mamba'
+    fs.writeFileSync file, 'score :: Int = 2'
+    # Function · unexpectedLoad
+    # Raise an error if a dormant command path executes during batch use.
+    # Example    Importing the shell while printing fails the test.
+    unexpectedLoad = -> panic make Error 'Unexpected runtime initialization'
+    attempt
+      jest.doMock '../../lib/module', unexpectedLoad
+      jest.doMock '../../lib/repl', unexpectedLoad
+      expect(invoke('mamba', ['--strict', '-p', file]).out).toContain 'score = 2'
+      jest.doMock '../../lib/light-module', unexpectedLoad
+      expect(invoke('mamba', ['--version']).out).toContain compiler.VERSION
+    regardless
+      jest.dontMock '../../lib/light-module'
+      jest.dontMock '../../lib/repl'
+      jest.dontMock '../../lib/module'
+    return
+
+  # Test · JSON warnings across multiple inputs
+  # Editors parse stderr once. Include both kinds of warning exactly once
+  # and preserve strict errors if another file fails in the same command.
+  # Example    mamba --json -p types.mamba calls.mamba
+  it 'collects editor diagnostics across files without mixing in prose', ->
+    first = path.join directory, 'types.mamba'
+    second = path.join directory, 'calls.mamba'
+    fs.writeFileSync first, "count :: Int = 'bad'"
+    fs.writeFileSync second, "emit name: 'Aya' if ready"
+    reply = invoke 'mamba', ['--json', '-p', first, second]
+    expect(reply.status).toBe 0
+    expect(reply.out).toContain 'count'
+    items = JSON.parse reply.err
+    expect(items).toHaveLength 2
+    expect(items[0]).toMatchObject {code:'MS2001', severity:'warning', file:first}
+    expect(items[1]).toMatchObject {code:'MS2011', severity:'warning', file:second}
+    failure = invoke 'mamba', ['--strict', '--json', '-p', second]
+    expect(failure.status).toBe 1
+    expect(JSON.parse(failure.err)).toEqual [expect.objectContaining {code:'MS2011',severity:'error'}]
+    fs.writeFileSync second, 'x = ('
+    syntax = invoke 'mamba', ['--json', '-p', first, second]
+    expect(JSON.parse(syntax.err).map((entry) -> entry.severity)).toEqual ['warning','error']
+    expect(failure.out).toBe ''
+    return
+
+  # Test · Native module failure
+  # The CLI must register the loader before dispatch and report rejected
+  # imports to stderr. Keep the worker's hooks and process state isolated.
+  # Example    A missing dependency should result in exit status one.
+  it 'reports rejected ES module execution and preserves script arguments', ->
+    file = path.join directory,'rejected.mamba'
+    fs.writeFileSync file,"grab './absent.mamba'"
+    fs.writeFileSync path.join(directory,'package.json'),'{"type":"module"}'
+    api = Object.create compiler
+    api.registerEsm = jest.fn()
+    original = process.argv
+    previousEnv = process.env
+    process.env = Object.assign {}, previousEnv
+    report = jest.spyOn(console,'error').mockImplementation -> nothing
+    stop = jest.spyOn(process,'exit').mockImplementation -> nothing
+    attempt
+      jest.doMock '../../lib/module', -> api
+      process.argv = [process.execPath,'mamba','--parser','peg','--execute',file,'--','--flag']
+      jest.isolateModules -> require '../../lib/mamba'
+      waitForIt make Promise (resolve) -> setImmediate resolve
+      expect(api.registerEsm).toHaveBeenCalledTimes 1
+      expect(process.argv).toEqual [process.execPath,file,'--flag']
+      expect(report).toHaveBeenCalledTimes 1
+      expect(stop).toHaveBeenCalledWith 1
+    regardless
+      stop.mockRestore()
+      report.mockRestore()
+      process.argv = original
+      process.env = previousEnv
+      jest.dontMock '../../lib/module'
+    return
+
+  # Test · Invalid programs at execution time
+  # Running a file directly must fail before any code executes. A type error
+  # should yield a machine-readable diagnostic and a nonzero status.
+  # Example    mamba --strict --json invalid.mamba
+  it 'reports a strict type error when executing a file and skips its statements', ->
+    file = path.join directory,'invalid.mamba'
+    fs.writeFileSync file,'present "unreachable"\namount :: Int = "wrong"'
+    result = invoke 'mamba',['--strict','--json',file]
+    expect(result.status).toBe 1
+    expect(result.out).toBe ''
+    diagnostics = JSON.parse result.err
+    expect(diagnostics[0]).toMatchObject {code:'MS2001',line:2,file}
+    return
+
+  # Test · Inspection output
+  # Both inspection modes should report the requested representation without
+  # executing the input or writing a neighbouring JavaScript file.
+  # Example    --csast includes the variable name in the serialised program.
+  it 'prints a parsed tree or formatted source before file emission', ->
+    entry = path.join directory,'inspect.mamba'
+    fs.writeFileSync entry,'total = 23'
+    tree = invoke 'mamba',['--compile','--csast',entry]
+    expect(tree.out).toContain 'Program'
+    expect(tree.out).toContain 'total'
+    source = invoke 'mamba',['--compile','--mscodegen',entry]
+    expect(source.out).toContain 'total'
+    expect(source.out).toContain '23'
+    expect(fs.readdirSync(directory)).toEqual ['inspect.mamba']
+    return
+
+  # Test · Legacy file compilation
+  # Resolve an input directory to index.mamba, write JS and a relative source
+  # map and surface filesystem failures from every callback. Use synchronous
+  # delivery in this test so invoke can restore process state before returning.
+  # Example    -j -i project -o build/index.js --source-map-file build/index.map
+  it 'writes directory output with a sibling map and propagates file errors', ->
+    entry = path.join directory, 'index.mamba'
+    js = path.join directory, 'index.js'
+    map = path.join directory, 'index.map'
+    fs.writeFileSync entry, 'amount = 3'
+    args = ['-j','-i',directory,'-o',js,'--source-map-file',map]
+    operations = []
+    # Function · stat
+    # Deliver the directory metadata through the CLI callback.
+    # Example    stat directory, done
+    stat = (file, done) -> done nothing, fs.statSync(file)
+    # Function · read
+    # Preserve Node's default Buffer result to catch mistakes in input decoding.
+    # Example    read entry, done
+    read = (file, done) -> done nothing, fs.readFileSync(file)
+    # Function · write
+    # Flush the file before reporting completion so assertions can read the output.
+    # Example    write js, code, done
+    write = (file, data, done) ->
+      fs.writeFileSync file,data
+      done nothing
+    # Function · failed
+    # Simulate an I/O error on the next call to whichever stage is under test.
+    # Example    failed entry, done
+    failed = (args...) -> args[args.length-1] make Error 'fixture I/O error'
+    # Function · build
+    # Run the same command after swapping each individual callback.
+    # Example    expect(build).toThrow /fixture I/
+    build = -> invoke 'cli', args
+    attempt
+      operations.push jest.spyOn(fs,'stat').mockImplementation(stat)
+      operations.push jest.spyOn(fs,'readFile').mockImplementation(read)
+      operations.push jest.spyOn(fs,'writeFile').mockImplementation(write)
+      expect(build().status).toBe 0
+      expect(fs.readFileSync(js,'utf8')).toContain 'amount = 3'
+      expect(fs.readFileSync(js,'utf8')).toContain 'sourceMappingURL=index.map'
+      expect(JSON.parse(fs.readFileSync(map,'utf8')).version).toBe 3
+      # Use the file directly for retries. A directory input refuses to replace an existing file.
+      args[2] = entry
+      forEvery operation in operations
+        operation.mockImplementationOnce failed
+        expect(build).toThrow 'fixture I/O error'
+    regardless
+      operation.mockRestore() forEvery operation in operations
+    return
+
+  # Test · Legacy stdin
+  # Supply two pieces of a declaration and close the stream before checking
+  # the compiled result.
+  # Example    piping two writes must not compile twice.
+  it 'joins stdin chunks before compiling one program', ->
+    {EventEmitter} = require 'node:events'
+    pipe = make EventEmitter
+    pipe.setEncoding = jest.fn()
+    # Function · resume
+    # Deliver both pieces synchronously after the CLI installs its listeners.
+    # Example    pipe.resume() ends a single input stream.
+    pipe.resume = ->
+      pipe.emit 'data', 'total = '
+      pipe.emit 'data', '7'
+      pipe.emit 'end'
+    saved = Object.getOwnPropertyDescriptor process,'stdin'
+    attempt
+      Object.defineProperty process,'stdin',{value: pipe, configurable: yes}
+      reply = invoke 'cli', ['-j']
+      expect(reply.out).toContain 'total = 7'
+      expect(pipe.setEncoding).toHaveBeenCalledWith 'utf8'
+    regardless
+      Object.defineProperty process,'stdin',saved
+    return
+
+  # Test · Legacy evaluation and interactive mode
+  # Stub the final dispatch so the test can check argv without replacing Jest's main module.
+  # Example    mambascript entry.mamba red blue forwards red and blue to entry.mamba.
+  it 'distinguishes an executable source file from an interactive session', ->
+    entry = path.join directory, 'entry.mamba'
+    fs.writeFileSync entry,'count = 4'
+    seen = []
+    start = jest.fn()
+    # Function · runMain
+    # Capture the source, generated program and argv at the point the CLI hands them to Node.
+    # Example    runMain source, code, tree, file
+    runMain = (source,code,tree,file) -> seen.push {code,file,args:process.argv.slice()}
+    # Function · execution
+    # Replace only the final execution boundary so parsing and code generation stay real.
+    # Example    execution().runMain
+    execution = -> {runMain}
+    # Function · interactive
+    # Provide a recording REPL entry so a terminal is never required.
+    # Example    interactive().start()
+    interactive = -> {start}
+    # Function · registration
+    # Leave the test worker's actual Node loaders untouched.
+    # Example    registration() signals first registration.
+    registration = -> yes
+    # Function · stat
+    # Forward file metadata before invoke restores argv.
+    # Example    stat entry, done
+    stat = (file, done) -> done nothing, fs.statSync(file)
+    # Function · read
+    # Deliver the entry's bytes to the CLI during the isolated module load.
+    # Example    read entry, done
+    read = (file, done) -> done nothing, fs.readFileSync(file)
+    inspectFile = jest.spyOn(fs,'stat').mockImplementation(stat)
+    readFile = jest.spyOn(fs,'readFile').mockImplementation(read)
+    attempt
+      jest.doMock '../../lib/run',execution
+      jest.doMock '../../lib/repl',interactive
+      jest.doMock '../../lib/register',registration
+      expect(invoke('cli',[entry,'red','blue']).status).toBe 0
+      expect(seen[0].args).toEqual ['cli',entry,'red','blue']
+      expect(seen[0].file).toBe fs.realpathSync(entry)
+      expect(seen[0].code).toContain 'count = 4'
+      expect(invoke('cli',[]).status).toBe 0
+      expect(start).toHaveBeenCalledTimes 1
+      # The main CLI must also fall back to CommonJS for unreadable package metadata.
+      fs.writeFileSync path.join(directory,'package.json'), '{'
+      expect(invoke('mamba',[entry,'green']).status).toBe 0
+      expect(seen[1].args).toEqual [process.execPath,entry,'green']
+      expect(seen[1].code).toContain 'count = 4'
+      expect(invoke('mamba',['--debug',entry,'--','--red']).err).toContain 'count = 4'
+      expect(seen[2].args).toEqual [process.execPath,entry,'--red']
+      expect(invoke('cli',[entry,'--','--blue']).status).toBe 0
+      expect(seen[3].args).toEqual ['cli',entry,'--blue']
+      forEvery dependency in ['node:path','./lib/lexer']
+        expect(invoke('cli',['-e','--require',dependency,'--cli','1']).status).toBe 0
+      expect(invoke('mamba',[]).status).toBe 0
+      expect(start).toHaveBeenCalledTimes 2
+    regardless
+      inspectFile.mockRestore()
+      readFile.mockRestore()
+      jest.dontMock '../../lib/run'
+      jest.dontMock '../../lib/repl'
+      jest.dontMock '../../lib/register'
+    return
+
+
+  # Test · Terminal syntax errors
+  # A command-line user needs the filename and a readable diagnostic, with no output file.
+  # Example    mamba -c broken.mamba should return status 1 and explain the failing line.
+  it 'identifies a broken file on stderr and stops before writing JavaScript', ->
+    entry = path.join directory, 'broken.mamba'
+    fs.writeFileSync entry, 'amount = ('
+    reply = invoke 'mamba', ['-c',entry]
+    expect(reply.status).toBe 1
+    expect(reply.out).toBe ''
+    expect(reply.err).toContain "Error in #{entry}"
+    expect(reply.err.split('\n').length).toBeGreaterThan 1
+    expect(fs.existsSync(path.join(directory,'broken.js'))).toBe no
+    return
+
+  # Test · prints command help and version, and fails on unknown switches
+  # Setup    forEvery name in ['cli', 'mamba']
+  # Example    expect(invoke(name, ['--version']).out).toContain compiler.VERSION
+  it 'prints command help and version, and fails on unknown switches', ->
+    forEvery name in ['cli', 'mamba']
+      expect(invoke(name, ['--version']).out).toContain compiler.VERSION
+      expect(invoke(name, ['--help']).out).toContain 'Usage'
+      result = invoke name, ['--unknown']
+      expect(result.status).toBe 1
+      expect(result.err).toMatch /unrecognized/
+    return
+
+  # Test · compiles an inline program as tokens, AST, JavaScript and a source map
+  # Setup    source = '\uFEFFx = 2 ** 3'
+  # Example    expect(run('--tokens').out).toContain '1:1'
+  it 'compiles an inline program as tokens, AST, JavaScript and a source map', ->
+    source = '\uFEFFx = 2 ** 3'
+    # Function · run
+    # Pass the same source through each CLI mode so only the requested output format changes.
+    # Example    run('--tokens')
+    run = (mode) -> invoke 'cli', [mode, '--cli', source]
+    expect(run('--tokens').out).toContain '1:1'
+    expect(run('--parse').out).toContain 'Program'
+    expect(run('--compile').out).toContain 'Program'
+    expect(run('--js').out).toContain '2 ** 3'
+    expect(JSON.parse(run('--source-map').out).version).toBe 3
+    broken = invoke 'cli', ['--js', '--strict', '--cli', 'x :: Int = "no"']
+    expect(broken.status).toBe 1
+    expect(broken.err).toMatch /TypeError/
+    return
+
+
+  # Test · Compiler integration failures
+  # Fail one compiler stage at a time after parsing a valid program. The CLI
+  # must never print a partial result or report success for a missing result.
+  # Example    --source-map must report an exception raised by the map generator.
+  it 'stops on failed printers, missing trees and unavailable source maps', ->
+    stages = [
+      ['--parse','parse']
+      ['--mscodegen','compileTypedToCS']
+      ['--compile','compile']
+      ['--source-map','sourceMap']
+      ['--js','jsWithSourceMap']
+    ]
+    forEvery [flag,method] in stages
+      api = Object.create compiler
+      # Function · broken
+      # Simulate the selected unavailable API without patching the real compiler.
+      # Example    broken() throws a message naming the failed stage.
+      broken = -> panic make Error "unavailable #{method}"
+      # Function · replacement
+      # Supply the compiler facade to each isolated CLI invocation.
+      # Example    replacement().compile is the original compiler unless selected.
+      replacement = -> api
+      attempt
+        jest.doMock '../../lib/module', replacement
+        api[method] = broken
+        reply = invoke 'cli', [flag,'--cli','value = 3']
+        expect(reply.status).toBe 1
+        expect(reply.err).toContain "unavailable #{method}"
+        expect(reply.out).toBe ''
+        unless flag is '--js'
+          api[method] = jest.fn().mockReturnValue nothing
+          absent = invoke 'cli', [flag,'--cli','value = 3']
+          expect(absent.status).toBe 1
+          expect(absent.out).toBe ''
+      regardless
+        jest.dontMock '../../lib/module'
+    return
+
+  # Test · diagnostic modes
+  # Confirm that each parser exposes its own input representation and the
+  # compiler prints both syntax trees without mixing debug output into the program.
+  # Example    --debug --parser peg prints the preprocessed source on stderr.
+  it 'keeps debugging traces separate from the compiled JavaScript', ->
+    forEvery name in ['peg', 'fast']
+      reply = invoke 'cli', ['--js', '--debug', '--parser', name, '--cli', 'value = 3']
+      expect(reply.status).toBe 0
+      expect(reply.err).toContain if name is 'peg' then 'PREPROCESSED' otherwise 'TOKENS'
+      expect(reply.err).toContain 'CS-AST'
+      expect(reply.err).toContain 'JS-AST'
+      expect(reply.out).toContain 'value = 3'
+      expect(reply.out).not.toContain '###'
+    return
+
+  # Test · MambaScript printer
+  # The source printer should preserve the binding, leaving JavaScript emission to --js.
+  # Example    --mscodegen --cli 'value = 3'
+  it 'round trips a binding through the source printer', ->
+    reply = invoke 'cli', ['--mscodegen', '--cli', 'value = 3']
+    expect(reply.status).toBe 0
+    expect(reply.out).toContain 'value = 3'
+
+  # Test · rejects conflicting flags and missing files before consuming stdin
+  # Setup    ['-p', '-c']
+  # Example    expect(reply.status).toBe 1
+  it 'rejects conflicting flags and missing files before consuming stdin', ->
+    bad = [
+      ['-p', '-c']
+      ['-i', 'x', '--cli', 'x']
+      ['--require', 'fs', '-j']
+      ['-b', '-p']
+      ['--source-map-file', 'x', '-p']
+      ['-i', path.join(directory, 'absent'), '-p']
+      ['-i', directory, '-j']
+    ]
+    forEvery args in bad
+      reply = invoke 'cli', args
+      expect(reply.status).toBe 1
+      expect(reply.err).toContain 'Error'
+    expect(invoke('mamba', ['--compile']).err).toMatch /no input/
+    expect(invoke('mamba', [path.join(directory, 'absent')]).err).toMatch /file not found/
+    return
+
+  # Test · scaffolds a new project and compiles to disk or stdout without overwriting inputs
+  # Setup    folder = path.join directory, 'sample'
+  # Example    expect(init.status).toBe 0
+  it 'scaffolds a new project and compiles to disk or stdout without overwriting inputs', ->
+    folder = path.join directory, 'sample'
+    init = invoke 'mamba', ['init', folder]
+    expect(init.status).toBe 0
+    expect(invoke('mamba', ['init', folder]).status).toBe 1
+    source = path.join folder, 'src', 'index.mamba'
+    original = fs.readFileSync source, 'utf8'
+    expect(invoke('mamba', ['--esm', '--print', source]).out).toContain 'export'
+    expect(invoke('mamba', ['--cjs', '--print', source]).out).toContain 'exports'
+    reply = invoke 'mamba', ['-c', source, '--out', directory, '--join', 'bundle.js']
+    expect(reply.status).toBe 0
+    expect(fs.readFileSync(path.join(directory, 'bundle.js'), 'utf8')).toContain 'App'
+    expect(fs.readFileSync(source, 'utf8')).toBe original
+    return
+
+  # Test · reports syntax and type errors as structured data for editors
+  # Setup    file = path.join directory, 'bad.mamba'
+  # Example    expect(reply.status).toBe 1
+  it 'reports syntax and type errors as structured data for editors', ->
+    file = path.join directory, 'bad.mamba'
+    forEvery code in ['n = (', 'n :: Int = "no"']
+      fs.writeFileSync file, code
+      reply = invoke 'mamba', ['--compile', '--strict', '--json', file]
+      expect(reply.status).toBe 1
+      expect(JSON.parse(reply.err)[0].line).toBe 1
+    return
+
+  # Test · resolves modules by their nearest package and forwards other requests
+  # Setup    src = path.join directory, 'src'
+  # Example    expect(hooks.resolve('fs', 3, next)).toEqual ['fs', 3]
+  it 'resolves modules by their nearest package and forwards other requests', ->
+    src = path.join directory, 'src'
+    fs.mkdirSync src
+    file = path.join src, 'value.kofu'
+    fs.writeFileSync file, "value = 3\nshare {value}"
+    url = pathToFileURL(file).href
+    # Function · next
+    # In resolves modules by their nearest package and forwards other requests, next evaluates [id,
+    # ctx].
+    # Example    next id, ctx
+    next = (id, ctx) -> [id, ctx]
+    expect(hooks.resolve('fs', 3, next)).toEqual ['fs', 3]
+    expect(hooks.load('node:fs', 4, next)).toEqual ['node:fs', 4]
+    # Function · standalone
+    # Simulate a file with no package.json in any ancestor, even if a test
+    # runner has created one above the temporary directory.
+    # Example    A standalone file defaults to CommonJS.
+    onDisk = fs.existsSync
+    standalone = (candidate) -> path.basename(candidate) isnt 'package.json' and onDisk candidate
+    check = jest.spyOn(fs,'existsSync').mockImplementation standalone
+    attempt
+      expect(hooks.load(url,{},next).format).toBe 'commonjs'
+    regardless
+      check.mockRestore()
+    fs.writeFileSync path.join(directory, 'package.json'), '{"type":"module"}'
+    result = hooks.load url, {}, next
+    expect(result.format).toBe 'module'
+    expect(result.source).toContain 'export'
+    expect(result.source).not.toContain 'var _include_,_module_'
+    fs.writeFileSync file, 'module Cart\n  @size = 3'
+    expect(hooks.load(url, {}, next).source).toContain 'var _include_,_module_'
+    fs.writeFileSync path.join(src, 'package.json'), '{'
+    expect(hooks.load(url, {}, next).format).toBe 'commonjs'
+    return
+
+  # Test · source-map files
+  # An inline compilation should reference its map on stdout and leave a
+  # parseable version-three source map at the requested destination.
+  # Example    mambascript --js --source-map-file result.map --cli 'value = 1'
+  it 'writes the selected map and points emitted code at it', ->
+    target = path.join directory, 'result.map'
+    result = invoke 'cli', ['--js', '--source-map-file', target, '--cli', 'value = 1']
+    expect(result.out).toContain "sourceMappingURL=#{target}"
+    expect(JSON.parse(fs.readFileSync(target, 'utf8')).version).toBe 3
+
+  # Test · separate outputs
+  # Without --join each input should keep its own name and bindings even
+  # when the two sources share a destination directory.
+  # Example    a.mamba and b.mamba create a.js and b.js.
+  it 'compiles several files without joining them', ->
+    paths = []
+    forEvery name in ['alpha', 'beta']
+      file = path.join directory, name + '.mamba'
+      fs.writeFileSync file, name + ' = 3'
+      paths.push file
+    result = invoke 'mamba', ['--compile', '--out', directory].concat(paths)
+    expect(result.status).toBe 0
+    forEvery name in ['alpha', 'beta']
+      expect(fs.readFileSync(path.join(directory, name + '.js'), 'utf8')).toContain name + ' = 3'
+    return
+
+  # Test · human diagnostics
+  # A warning should stay on stderr and leave the executable output intact.
+  # Example    a string assigned to an Int should produce a type diagnostic.
+  it 'keeps type warnings separate on both command entry points', ->
+    file = path.join directory, 'warning.mamba'
+    source = 'count :: Int = "three"'
+    fs.writeFileSync file, source
+    first = invoke 'cli', ['--js', '--cli', source]
+    second = invoke 'mamba', ['--print', file]
+    forEvery result in [first,second]
+      expect(result.err).toMatch /Int/
+      expect(result.out).toContain 'three'
+    return
+
+  # Test · debug topic selection
+  # Only a matching topic or an unqualified debug flag may print a payload.
+  # Restore the process options even if an assertion interrupts the test.
+  # Example    --debug parser must keep walker traces quiet.
+  it 'selects named debug streams and still accepts direct messages', ->
+    helper = require '../../lib/helpers'
+    previous = process.argv
+    messages = []
+    # Function · capture
+    # Collect one diagnostic line at a time.
+    # Example    capture 'start'
+    capture = (line) -> messages.push String(line)
+    spy = jest.spyOn(console, 'error').mockImplementation capture
+    attempt
+      process.argv = ['node', 'mamba']
+      helper.debug 'walker', 'silent'
+      process.argv.push '--debug', 'parser'
+      helper.debug 'walker', 'also silent'
+      expect(messages).toEqual []
+      helper.debug 'parser', 'match'
+      process.argv.pop()
+      helper.debug 'walker', 'unqualified'
+      process.argv.push '--strict'
+      helper.debug 'parser', 'flag follows'
+      helper.debug 'direct'
+      expect(messages.join ' ').toMatch /match.*unqualified.*flag follows.*direct/
+    regardless
+      spy.mockRestore()
+      process.argv = previous
+    return
+
+# Suite · browser script execution
+# Run related cases under the same fixture and compiler options.
+# Example    npm test -- --runInBand tdd/lang/entrypoints.spec.mamba
+describe 'browser script execution', ->
+  # Test · runs inline and fetched sources in order, ignores other tags and reports a failed load
+  # Setup    ready = nothing
+  # Example    expect(global.mambaSequence).toEqual [1, 2, 3]
+  it 'runs inline and fetched sources in order, ignores other tags and reports a failed load', ->
+    ready = nothing
+    previous = {}
+    names = ['document', 'window', 'XMLHttpRequest', 'addEventListener', 'mambaSequence']
+    previous[name] = Object.getOwnPropertyDescriptor(global, name) forEvery name in names
+    # Blueprint · Request
+    # Define Request for the surrounding test fixture.
+    # Methods    onreadystatechange, open, overrideMimeType, send
+    # Example    make Request
+    blueprint Request
+      # Method · Request.onreadystatechange
+      # Supply the fixed value nothing to isolate the behavior of Request from varying input.
+      # Example    @onreadystatechange()
+      onreadystatechange: -> nothing
+      # Method · Request.open
+      # Remember the requested URL and expose the completion constant used by the browser fixture.
+      # In the body    @DONE = 4
+      # Example    @open method, url
+      open: (method, url) ->
+        @url = url
+        @DONE = 4
+      # Method · Request.overrideMimeType
+      # In Request, Request.overrideMimeType evaluates expect(type).toBe 'text/plain'.
+      # Example    @overrideMimeType type
+      overrideMimeType: (type) -> expect(type).toBe 'text/plain'
+      # Method · Request.send
+      # Deliver the simulated response to the script loader through the same completion event as a
+      # browser.
+      # In the body    @onreadystatechange()
+      # Example    @send()
+      send: ->
+        @onreadystatechange()
+        @status = if @url is '/missing' then 404 otherwise 200
+        @responseText = 'globalThis.mambaSequence.push 2'
+        @readyState = @DONE
+        @onreadystatechange()
+    attempt
+      global.window = {}
+      global.XMLHttpRequest = Request
+      # Function · global.addEventListener
+      # Add event listener.
+      # First step    ready = fn
+      # Example    global.addEventListener name, fn
+      global.addEventListener = (name, fn) -> ready = fn
+      global.mambaSequence = []
+      tags = [
+        {type: 'text/mamba', innerHTML: 'globalThis.mambaSequence.push 1'}
+        {type: 'text/javascript', innerHTML: 'throw Error()'}
+        {type: 'text/mamba', src: '/example.mamba'}
+        {type: 'text/mamba', innerHTML: 'globalThis.mambaSequence.push 3'}
+      ]
+      # Function · getElementsByTagName
+      # Get elements by tag name.
+      # In the body    tags
+      # Example    getElementsByTagName()
+      global.document = {getElementsByTagName: -> tags}
+      browser = require '../../lib/browser'
+      ready()
+      expect(global.mambaSequence).toEqual [1, 2, 3]
+      expect(browser.eval('2 + 3')).toBe 5
+      # Callback · expect
+      # Invoke the operation inside the error assertion for “Request” so a missing exception fails the
+      # test.
+      # Example    browser.load '/missing'
+      expect(-> browser.load '/missing').toThrow /Could not load/
+      global.window.ActiveXObject = Request
+      expect(-> browser.load '/missing').toThrow /Could not load/
+    regardless
+      forEvery name in names
+        if previous[name]
+          Object.defineProperty global, name, previous[name]
+        otherwise
+          Reflect.deleteProperty global, name
+    return
+
+# Suite · Child module dispatch
+# Exercise the registration hook using a recording fork so no child processes
+# are created.
+# Example    fork 'worker.kofu' should use the packaged CLI.
+describe 'child module dispatch', ->
+  # Test · fork overloads
+  # Check the two Node calling conventions and preserve an explicit executable.
+  # Example    fork 'worker.mamba', {silent: yes} supplies options without argv.
+  it 'selects the interpreter by extension and preserves caller options on re-registration', ->
+    child = require 'child_process'
+    original = child.fork
+    spy = jest.fn()
+    child.fork = spy
+    # Function · install
+    # Reload the hook in a new module registry as a second dependent package might do.
+    # Example    install() twice should leave a single layer around the original fork.
+    install = -> jest.isolateModules -> require '../../lib/register'
+    attempt
+      install()
+      wrapper = child.fork
+      install()
+      expect(child.fork).toBe wrapper
+      binary = path.resolve __dirname, '../../bin/mamba'
+      forEvery ext in ['mamba','kofu','coffee','litcoffee','tcoffee','typed.coffee']
+        file = 'worker.' + ext
+        child.fork file
+        expect(spy).toHaveBeenLastCalledWith file, [], {execPath: binary}
+        child.fork file, {silent: yes}
+        expect(spy).toHaveBeenLastCalledWith file, [], {silent: yes, execPath: binary}
+      child.fork 'worker.mamba', ['arg'], {execPath: 'custom'}
+      expect(spy).toHaveBeenLastCalledWith 'worker.mamba', ['arg'], {execPath: 'custom'}
+      child.fork 'worker.js', ['arg']
+      expect(spy).toHaveBeenLastCalledWith 'worker.js', ['arg'], {}
+    regardless
+      child.fork = original
+    return
+
+  # Test · CommonJS source loaders
+  # Jest isolates require.extensions per module. Read the loader table from the
+  # registration module itself and capture the JavaScript handed to Node.
+  # Example    Loading a literate file must skip prose and compile only its code.
+  it 'compiles registered extensions and reads the type policy on every load', ->
+    child = require 'child_process'
+    original = child.fork
+    mode = process.env.MAMBA_TYPECHECK
+    folder = fs.mkdtempSync path.join(os.tmpdir(),'mamba-loader-')
+    # Function · execute
+    # Evaluate the generated CommonJS body with a private exports object.
+    # Example    execute 'module.exports = 7', file returns 7.
+    execute = (source,file) ->
+      target = {}
+      require('node:vm').runInNewContext source, {module:target}, {filename:file}
+      target.exports
+    attempt
+      require '../../lib/register'
+      loaders = require.cache[require.resolve('../../lib/register')].require.extensions
+      # Function · load
+      # Pass actual source bytes through the installed loader for the selected suffix.
+      # Example    load '.kofu', 'module.exports = 7'
+      load = (ext,source) ->
+        file = path.join folder, 'sample' + ext
+        fs.writeFileSync file, source
+        loaders[ext] {_compile:execute}, file
+      Reflect.deleteProperty process.env,'MAMBA_TYPECHECK'
+      forEvery ext in ['.mamba','.kofu','.coffee','.tcoffee','.typed.coffee']
+        expect(load(ext,'module.exports = 6 * 7')).toBe 42
+      expect(load('.litcoffee','Example prose.\n\n    module.exports = 21 * 2')).toBe 42
+      invalid = "count :: Number = 'wrong'\nmodule.exports = count"
+      process.env.MAMBA_TYPECHECK = 'error'
+      expect(-> load '.mamba',invalid).toThrow /type/i
+      process.env.MAMBA_TYPECHECK = 'off'
+      expect(load('.mamba',invalid)).toBe 'wrong'
+    regardless
+      child.fork = original
+      if mode?
+        process.env.MAMBA_TYPECHECK = mode
+      otherwise
+        Reflect.deleteProperty process.env,'MAMBA_TYPECHECK'
+      fs.rmSync folder,{recursive:yes,force:yes}
+    return

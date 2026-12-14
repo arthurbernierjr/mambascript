@@ -1,23 +1,65 @@
+# MambaScript · test.spec.mamba
+# Exercise wait for it through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/waitForIt/test.spec.mamba
+
 # waitForIt / waitForAll: await with implicit async functions.
 MambaScript = require '../../lib/module'
+# Function · js
+# Compile the fixture to JavaScript for test so the test can inspect the emitted program.
+# Example    js "x = waitForIt g()\npresent x"
 js = (src) -> MambaScript.cs2js src, {bare: yes, typeCheck: 'off', optimise: no}
 
+# Suite · waitForIt
+# Includes awaits inside a thin arrow function, awaits inside a fat arrow function.
+# Example    npm test -- --runInBand tdd/waitForIt/test.spec.mamba
 describe 'waitForIt', ->
+  # Test · awaits inside a thin arrow function
+  # Setup    f = -> waitForIt Promise.resolve 3
+  # Example    expect(waitForIt f()).toBe 3
   it 'awaits inside a thin arrow function', ->
+    # Function · f
+    # In awaits inside a thin arrow function, f evaluates waitForIt Promise.resolve 3.
+    # Example    f()
     f = -> waitForIt Promise.resolve 3
     expect(waitForIt f()).toBe 3
     return
 
+  # Test · awaits inside a fat arrow function
+  # Setup    obj = {n: 4, get: => waitForIt Promise.resolve @n}
+  # Example    expect(waitForIt g()).toBe 5
   it 'awaits inside a fat arrow function', ->
+    # Function · get
+    # In awaits inside a fat arrow function, get evaluates waitForIt Promise.resolve @n.
+    # Example    get()
     obj = {n: 4, get: => waitForIt Promise.resolve @n}
+    # Function · g
+    # In awaits inside a fat arrow function, g evaluates waitForIt Promise.resolve 5.
+    # Example    g()
     g = => waitForIt Promise.resolve 5
     expect(waitForIt g()).toBe 5
     return
 
+  # Test · works in blueprint methods
+  # Setup    blueprint Fetcher
+  # Example    expect(waitForIt (new Fetcher 21).twice()).toBe 42
   it 'works in blueprint methods', ->
+    # Blueprint · Fetcher
+    # Define Fetcher for the surrounding test fixture.
+    # Methods    fetch, twice
+    # Example    make Fetcher value
     blueprint Fetcher
+      # Method · Fetcher.constructor
+      # Initialize Fetcher with value.
+      # Example    make Fetcher value
       constructor: (@value) ->
+      # Method · Fetcher.fetch
+      # In Fetcher, Fetcher.fetch evaluates waitForIt Promise.resolve @value.
+      # Example    @fetch()
       fetch: -> waitForIt Promise.resolve @value
+      # Method · Fetcher.twice
+      # Exercise an asynchronous instance method to verify that the receiver survives suspension.
+      # In the body    a + b
+      # Example    @twice()
       twice: ->
         a = waitForIt @fetch()
         b = waitForIt @fetch()
@@ -25,19 +67,40 @@ describe 'waitForIt', ->
     expect(waitForIt (new Fetcher 21).twice()).toBe 42
     return
 
+  # Test · awaits inside comprehensions
+  # Setup    rs = (waitForIt Promise.resolve x * 2 for x in [1, 2, 3])
+  # Example    expect(waitForIt f()).toEqual [2, 4, 6]
   it 'awaits inside comprehensions', ->
+    # Function · f
+    # Await a doubled value in each iteration and preserve the original iteration order.
+    # In the body    rs
+    # Example    f()
     f = ->
       rs = (waitForIt Promise.resolve x * 2 for x in [1, 2, 3])
       rs
     expect(waitForIt f()).toEqual [2, 4, 6]
     return
 
+  # Test · waitForAll awaits Promise.all
+  # Setup    f = -> waitForAll [Promise.resolve(1), Promise.resolve(2)]
+  # Example    expect(waitForIt f()).toEqual [1, 2]
   it 'waitForAll awaits Promise.all', ->
+    # Function · f
+    # In waitForAll awaits Promise.all, f evaluates waitForAll [Promise.resolve(1),
+    # Promise.resolve(2)].
+    # Example    f()
     f = -> waitForAll [Promise.resolve(1), Promise.resolve(2)]
     expect(waitForIt f()).toEqual [1, 2]
     return
 
+  # Test · rejections become exceptions
+  # Setup    attempt
+  # Example    expect(waitForIt f()).toBe 'caught nope'
   it 'rejections become exceptions', ->
+    # Function · f
+    # Return a rejected promise so the awaiting caller can test its exception handler.
+    # In the body    "caught #{e.message}"
+    # Example    f()
     f = ->
       attempt
         waitForIt Promise.reject new Error 'nope'
@@ -47,44 +110,74 @@ describe 'waitForIt', ->
     expect(waitForIt f()).toBe 'caught nope'
     return
 
+# Suite · waitForIt compiled output
+# Includes marks the enclosing function async, does not mark unrelated functions async.
+# Example    npm test -- --runInBand tdd/waitForIt/test.spec.mamba
 describe 'waitForIt compiled output', ->
+  # Test · marks the enclosing function async
+  # Setup    out = js "f = -> waitForIt g()"
+  # Example    expect(out).toMatch /async function/
   it 'marks the enclosing function async', ->
     out = js "f = -> waitForIt g()"
     expect(out).toMatch /async function/
     expect(out).toMatch /await g\(\)/
     return
 
+  # Test · does not mark unrelated functions async
+  # Setup    out = js "f = -> waitForIt g()\nh = -> 1"
+  # Example    expect(out.match(/async function/g).length).toBe 1
   it 'does not mark unrelated functions async', ->
     out = js "f = -> waitForIt g()\nh = -> 1"
     expect(out.match(/async function/g).length).toBe 1
     return
 
+  # Test · compiles implicit call arguments
+  # Check that waitForIt consumes the nested call before its result is passed to present.
+  # Example    expect(js "f = -> present waitForIt fetchThing()").toMatch /present\(await fetchThing\(\)\)/
   it 'compiles implicit call arguments', ->
     expect(js "f = -> present waitForIt fetchThing()").toMatch /present\(await fetchThing\(\)\)/
     return
 
+  # Test · compiles assignment and return
+  # Setup    out = js "f = ->\n  x = waitForIt g()\n  return waitForIt h x"
+  # Example    expect(out).toMatch /x = await g\(\)/
   it 'compiles assignment and return', ->
     out = js "f = ->\n  x = waitForIt g()\n  return waitForIt h x"
     expect(out).toMatch /x = await g\(\)/
     expect(out).toMatch /return await h\(x\)/
     return
 
+  # Test · wraps top-level waitForIt in an async IIFE
+  # Setup    out = js "x = waitForIt g()\npresent x"
+  # Example    expect(out).toMatch /async function/
   it 'wraps top-level waitForIt in an async IIFE', ->
     out = js "x = waitForIt g()\npresent x"
     expect(out).toMatch /async function/
     expect(out).toMatch /\.call\(this\)/
     return
 
+  # Test · parenthesises correctly
+  # Require parentheses around an awaited receiver so property access uses the resolved value.
+  # Example    expect(js "f = -> (waitForIt p).name").toMatch /\(await p\)\.name/
   it 'parenthesises correctly', ->
     expect(js "f = -> (waitForIt p).name").toMatch /\(await p\)\.name/
     expect(js "f = -> waitForIt a + b").toMatch /await a \+ b/
     expect(js "f = -> make Thing waitForIt cfg()").toMatch /new Thing\(await cfg\(\)\)/
     return
 
+  # Test · rejects waitForIt in a blueprint constructor
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(-> js "blueprint A\n  constructor: -> waitForIt x()").toThrow /constructor/
   it 'rejects waitForIt in a blueprint constructor', ->
+    # Callback · expect
+    # Reject a constructor that tries to suspend before an instance can be returned.
+    # Example    js "blueprint A\n  constructor: -> waitForIt x()"
     expect(-> js "blueprint A\n  constructor: -> waitForIt x()").toThrow /constructor/
     return
 
+  # Test · waitForAll compiles to Promise.all
+  # Verify that concurrent work is joined into one result through the runtime promise combinator.
+  # Example    npm test -- --runInBand tdd/waitForIt/test.spec.mamba
   it 'waitForAll compiles to Promise.all', ->
     expect(js "f = -> waitForAll [a, b]").toMatch /await Promise\.all\(\[/
     return

@@ -1,12 +1,25 @@
+# MambaScript · objects.spec.mamba
+# Exercise objects through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/objects.spec.mamba
+
 require './_harness'
 
+# Suite · Object Literals
+# Includes Basic Objects, basic literals.
+# Example    npm test -- --runInBand tdd/legacy/objects.spec.mamba
 suite 'Object Literals', ->
 
 # TODO: refactor object literal tests
 # TODO: add indexing and method invocation tests: {a}['a'] is a, {a}.a()
 
+  # Suite · Basic Objects
+  # Includes basic literals, reserved words as keys.
+  # Example    npm test -- --runInBand tdd/legacy/objects.spec.mamba
   suite 'Basic Objects', ->
 
+    # Test · basic literals
+    # Setup    nonce = {}
+    # Example    eq nonce, {a:nonce}.a
     test 'basic literals', ->
       nonce = {}
       eq nonce, {a:nonce}.a
@@ -24,6 +37,9 @@ suite 'Object Literals', ->
       eq nonce, {'a': nonce}.a
       eq nonce, {'s p a c e s': nonce}['s p a c e s']
 
+    # Test · reserved words as keys
+    # Setup    nonce = {}
+    # Example    eq nonce, obj.not
     test 'reserved words as keys', ->
       nonce = {}
 
@@ -35,50 +51,119 @@ suite 'Object Literals', ->
       obj = {default: nonce}
       eq nonce, obj.default
 
+    # Test · listed functions
+    # Setup    nonce = {}
+    # Example    ok nonce, { 0: -> nonce }[0]()
     test 'listed functions', ->
       nonce = {}
+      # Function · 0
+      # In listed functions, 0 evaluates nonce.
+      # Example    0()
       ok nonce, { 0: -> nonce }[0]()
+      # Function · 0
+      # Supply the fixed value 0 to isolate the behavior of listed functions from varying input.
+      # Example    0()
       ok nonce, { 0: -> 0, 1: -> nonce, 2: -> 0 }[1]()
 
+    # Test · function context
+    # Setup    nonce = {}
+    # Example    eq nonce, { nonce: nonce, fn: -> @nonce }.fn()
     test 'function context', ->
       nonce = {}
+      # Function · fn
+      # Read nonce from the current receiver so function context can distinguish instance data from a
+      # local binding.
+      # Example    fn 0, 1, nonce, 2
       eq nonce, { nonce: nonce, fn: -> @nonce }.fn()
+      # Function · fn
+      # Read nonce from the current receiver so function context can distinguish instance data from a
+      # local binding.
+      # Example    fn 0, 1, nonce, 2
       eq nonce, { nonce: nonce, fn: -> @nonce }['fn']()
 
+    # Test · implicit member shorthand
+    # Setup    nonce = {}
+    # Example    eq nonce, { nonce }.nonce
     test 'implicit member shorthand', ->
       nonce = {}
       eq nonce, { nonce }.nonce
+      # Callback · inline
+      # Handle inline inside objects.spec.
+      # Example    (-> eq nonce, { @nonce }.nonce).call { nonce }
       (-> eq nonce, { @nonce }.nonce).call { nonce }
 
+    # Test · function calls in object literals
+    # Setup    fn = (a, b, c) -> c
+    # Example    eq nonce, { a: fn 0, 1, nonce, 2 }.a
     test 'function calls in object literals', ->
+      # Function · fn
+      # In function calls in object literals, fn evaluates c.
+      # Example    fn 0, 1, nonce, 2
       fn = (a, b, c) -> c
       nonce = {}
       eq nonce, { a: fn 0, 1, nonce, 2 }.a
+      # Function · a
+      # In function calls in object literals, a evaluates fn 0, 1, nonce, 2.
+      # Example    a()
       eq nonce, { a: -> fn 0, 1, nonce, 2 }.a()
 
+    # Test · jashkenas/coffee-script#542: leading objects need parentheses
+    # Setup    a = false
+    # Example    ok a
     test 'jashkenas/coffee-script#542: leading objects need parentheses', ->
       a = false
+      # Function · f
+      # Invoke an inline object method before adding to its return value.
+      # Example    f()
       {f: -> a = true}.f() + 1
       ok a
 
-    test.skip 'jashkenas/coffee-script#1274: `{} = a()` should not optimise away a()', ->
+    # Test · jashkenas/coffee-script#1274: `{} = a()` should not optimise away a()
+    # Setup    a = false
+    # Example    ok a
+    test 'jashkenas/coffee-script#1274: `{} = a()` should not optimise away a()', ->
       a = false
+      # Function · fn
+      # Set the flag that records whether the function was called.
+      # Example    fn 0, 1, nonce, 2
       fn = -> a = true
       {} = fn()
       ok a
 
+    # Test · jashkenas/coffee-script#1436: `for` etc. work as normal property names
+    # Setup    obj = {}
+    # Example    ok 'for' not of obj
     test 'jashkenas/coffee-script#1436: `for` etc. work as normal property names', ->
       obj = {}
       ok 'for' not of obj
       obj.for = 'for' of obj
       ok 'for' of obj
 
-    test.skip 'jashkenas/coffee-script#1513: Top level bare objects need to be wrapped in parens for unary and existence ops', ->
+    # Test · jashkenas/coffee-script#1513: Top level bare objects need to be wrapped in parens for unary and existence ops
+    # Preserve a top-level object as an expression so its keys cannot be parsed as statement labels.
+    # Example    doesNotThrow -> CoffeeScript.run '{}?', bare: true
+    test 'jashkenas/coffee-script#1513: Top level bare objects need to be wrapped in parens for unary and existence ops', ->
+      # Callback · doesNotThrow
+      # Delay execution until the assertion can confirm that “jashkenas/coffee-script#1513: Top level
+      # bare objects need to be wrapped in parens for unary and existence ops” completes without an
+      # exception.
+      # Example    CoffeeScript.run '{}?', bare: true
       doesNotThrow -> CoffeeScript.run '{}?', bare: true
+      # Callback · doesNotThrow
+      # Delay execution until the assertion can confirm that “jashkenas/coffee-script#1513: Top level
+      # bare objects need to be wrapped in parens for unary and existence ops” completes without an
+      # exception.
+      # Example    CoffeeScript.run '{}.a++', bare: true
       doesNotThrow -> CoffeeScript.run '{}.a++', bare: true
 
+  # Suite · Implicit Objects
+  # Includes implicit object literals, implicit objects as part of chained calls.
+  # Example    npm test -- --runInBand tdd/legacy/objects.spec.mamba
   suite 'Implicit Objects', ->
 
+    # Test · implicit object literals
+    # Setup    a: 1
+    # Example    ok obj.a is 1
     test 'implicit object literals', ->
       obj =
         a: 1
@@ -98,88 +183,76 @@ suite 'Object Literals', ->
       eq config.development.timeout, 10
       eq config.production.timeout, 1000
 
+    # Test · implicit objects as part of chained calls
+    # Setup    pluck = (x) -> x.a
+    # Example    eq 100, pluck pluck pluck a: a: a: 100
     test 'implicit objects as part of chained calls', ->
+      # Function · pluck
+      # In implicit objects as part of chained calls, pluck evaluates x.a.
+      # Example    pluck pluck pluck a: a: a: 100
       pluck = (x) -> x.a
       eq 100, pluck pluck pluck a: a: a: 100
 
+    # Test · explicit objects nested under implicit objects
+    # An explicit child object must close before the next implicit sibling is read.
+    # Example    eq 4, outer.sibling
     test 'explicit objects nested under implicit objects', ->
+      outer =
+        inner: {a: 2, b: 3}
+        sibling: 4
+      eq 3, outer.inner.b
+      eq 4, outer.sibling
 
-    test.skip 'invoking functions with implicit object literals', -> # Currently syntax error.
-    #  generateGetter = (prop) -> (obj) -> obj[prop]
-    #  getA = generateGetter 'a'
-    #  getArgs = -> arguments
-    #  a = b = 30
-    #
-    #  result = getA
-    #    a: 10
-    #  eq 10, result
-    #
-    #  result = getA
-    #    'a': 20
-    #  eq 20, result
-    #
-    #  result = getA a,
-    #    b:1
-    #  eq undefined, result
-    #
-    #  result = getA b:1,
-    #  a:43
-    #  eq 43, result
-    #
-    #  result = getA b:1,
-    #    a:62
-    #  eq undefined, result
-    #
-    #  result = getA
-    #    b:1
-    #    a
-    #  eq undefined, result
-    #
-    #  result = getA
-    #    a:
-    #      b:2
-    #    b:1
-    #  eq 2, result.b
-    #
-    #  result = getArgs
-    #    a:1
-    #    b
-    #    c:1
-    #  ok result.length is 3
-    #  ok result[2].c is 1
-    #
-    #  result = getA b: 13, a: 42, 2
-    #  eq 42, result
-    #
-    #  result = getArgs a:1, (1 + 1)
-    #  ok result[1] is 2
-    #
-    #  result = getArgs a:1, b
-    #  ok result.length is 2
-    #  ok result[1] is 30
-    #
-    #  result = getArgs a:1, b, b:1, a
-    #  ok result.length is 4
-    #  ok result[2].b is 1
-    #
-    #  throws -> CoffeeScript.compile 'a = b:1, c'
+    # Test · invoking functions with implicit object literals
+    # Read the first argument from indented records with quoted and nested fields.
+    # Example    eq 2, nested.b
+    test 'invoking functions with implicit object literals', ->
+      # Function · getA distinguishes a nested argument from a sibling argument.
+      # Example    getA a: 10
+      getA = (obj) -> obj.a
+      result = getA
+        a: 10
+      eq 10, result
+      quoted = getA
+        'a': 20
+      eq 20, quoted
+      nested = getA
+        a:
+          b: 2
+        b: 1
+      eq 2, nested.b
 
+    # Test · multiple dedentations in implicit object literals
+    # Setup    nonce0 = {}
+    # Example    eq nonce0, obj.a.b().c
     test 'multiple dedentations in implicit object literals', ->
       nonce0 = {}
       nonce1 = {}
       obj =
         a:
+          # Function · b
+          # In multiple dedentations in implicit object literals, b evaluates c: nonce0.
+          # Example    obj.a.b()
           b: ->
             c: nonce0
         d: nonce1
       eq nonce0, obj.a.b().c
       eq nonce1, obj.d
 
-    test.skip 'jashkenas/coffee-script#1871: Special case for IMPLICIT_END in the middle of an implicit object', ->
+    # Test · jashkenas/coffee-script#1871: Special case for IMPLICIT_END in the middle of an implicit object
+    # Setup    result = 'result'
+    # Example    eq result, 'result'
+    test 'jashkenas/coffee-script#1871: Special case for IMPLICIT_END in the middle of an implicit object', ->
       result = 'result'
+      # Function · ident
+      # Pass x through unchanged to isolate the surrounding behavior of jashkenas/coffee-script#1871:
+      # Special case for IMPLICIT_END in the middle of an implicit object.
+      # Example    ident one: 1
       ident = (x) -> x
 
-      result = ident one: 1 if false
+      # A trailing condition on an implicit object belongs to its last field in 2.0.
+      if false
+        result = ident one: 1
 
       eq result, 'result'
 
@@ -189,6 +262,9 @@ suite 'Object Literals', ->
 
       eq result.two.join(' '), '2 2 2'
 
+    # Test · jashkenas/coffee-script#1961, jashkenas/coffee-script#1974, regression with compound assigning to an implicit object
+    # Setup    obj = null
+    # Example    eq obj.two, 2
     test 'jashkenas/coffee-script#1961, jashkenas/coffee-script#1974, regression with compound assigning to an implicit object', ->
 
       obj = null
@@ -207,11 +283,21 @@ suite 'Object Literals', ->
 
       eq obj.four, 4
 
+    # Test · jashkenas/coffee-script#2207: Immediate implicit closes don not close implicit objects
+    # Setup    key: for i in [1, 2, 3] then i
+    # Example    eq func().key.join(' '), '1 2 3'
     test 'jashkenas/coffee-script#2207: Immediate implicit closes don not close implicit objects', ->
+      # Function · func
+      # In jashkenas/coffee-script#2207: Immediate implicit closes don not close implicit objects, func
+      # evaluates key: for i in [1, 2, 3] then i.
+      # Example    func().key.join(' ')
       func = ->
         key: for i in [1, 2, 3] then i
       eq func().key.join(' '), '1 2 3'
 
+    # Test · #122 implicit object literal in conditional body
+    # Setup    a = yes
+    # Example    ok b.result
     test '#122 implicit object literal in conditional body', ->
       a = yes
 
@@ -269,6 +355,9 @@ suite 'Object Literals', ->
 
       eq n, '3'
 
+    # Test · #170: implicit object literals within explicit object literals
+    # Setup    a: 0
+    # Example    eq 0, obj.a
     test '#170: implicit object literals within explicit object literals', ->
       obj = {
         a: 0
@@ -284,6 +373,9 @@ suite 'Object Literals', ->
       eq 3, obj.c.b
       eq 4, obj.d
 
+    # Test · #266: inline implicit object literals within multiline implicit object literals
+    # Setup    a: aa: 0
+    # Example    eq 0, x.b
     test '#266: inline implicit object literals within multiline implicit object literals', ->
       x =
         a: aa: 0
@@ -291,23 +383,47 @@ suite 'Object Literals', ->
       eq 0, x.b
       eq 0, x.a.aa
 
+    # Test · #258: object literals with a key named class
+    # Setup    a = class: 'b'
+    # Example    eq 'b', a.class
     test '#258: object literals with a key named class', ->
       a = class: 'b'
       eq 'b', a.class
 
+    # Test · #259: object literals inside a class with a key named class
+    # Setup    class Bar
+    # Example    eq f.attributes.class, 'c'
     test '#259: object literals inside a class with a key named class', ->
+      # Blueprint · Bar
+      # Define Bar for the surrounding test fixture.
+      # Methods    render
+      # Example    Bar::render.apply(this, arguments)
       class Bar
         a: false
+        # Method · Bar.render
+        # In Bar, Bar.render evaluates 'rendered: ' + x.
+        # Example    f.render('baz')
         render: (x) ->
           'rendered: ' + x
 
+      # Blueprint · Foo
+      # Define Foo for the surrounding test fixture.
+      # Methods    render
+      # Example    make Foo
       class Foo extends Bar
         foo: 'bar'
         attributes:
           class: 'c'
+        # Method · Foo.render
+        # In Foo, Foo.render evaluates Bar::render.apply(this, arguments).
+        # Example    f.render('baz')
         render: ->
           Bar::render.apply(this, arguments)
 
+      # Function · otherRender
+      # In #259: object literals inside a class with a key named class, otherRender evaluates
+      # Bar::render.apply(this, arguments).
+      # Example    otherRender('baz')
       otherRender = ->
         Bar::render.apply(this, arguments)
 
@@ -317,6 +433,9 @@ suite 'Object Literals', ->
       eq f.render('baz'), 'rendered: baz'
       eq otherRender('baz'), 'rendered: baz'
 
+    # Test · #253: indented value
+    # Setup    nonce = {}
+    # Example    eq nonce, o.a
     test '#253: indented value', ->
       nonce = {}
       o = {

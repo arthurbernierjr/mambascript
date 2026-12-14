@@ -1,6 +1,14 @@
+# MambaScript · module.spec.mamba
+# Exercise module through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/module.spec.mamba
+
 require './_harness'
 
 root = window ? global ? this
+# Function · root._module_
+# Build the requested namespace one segment at a time and invoke its definition in the final scope.
+# In the body    f.apply context, hist
+# Example    root._module_ ns, f, context
 root._module_ = (ns, f, context = root) =>
   context ?= root
   hist = []
@@ -11,12 +19,21 @@ root._module_ = (ns, f, context = root) =>
     hist.push context
   f.apply context, hist
 
+# Suite · Module
+# Includes module, nested module.
+# Example    npm test -- --runInBand tdd/legacy/module.spec.mamba
 suite 'Module', ->
+  # Test · module
+  # Setup    module X
+  # Example    eq X.x, 3
   test 'module', ->
     module X
       @x = 3
     eq X.x, 3
 
+  # Test · nested module
+  # Setup    module X.Y
+  # Example    eq X.Y.x, 3
   test 'nested module', ->
     module X.Y
       @x = 3

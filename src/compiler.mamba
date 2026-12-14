@@ -1,8 +1,13 @@
-{find, any, concat, concatMap, difference, divMod, foldl1, intersect, map, nub, owns, partition, span, union, extendScope} = require './functional-helpers'
-{beingDeclared, usedAsExpression, envEnrichments} = require './helpers'
+# MambaScript · compiler.mamba
+# Lower MambaScript syntax trees into JavaScript syntax trees. Preserve evaluation order, lexical scope
+# and implicit return values.
+# Entry points and helpers    genSym, stmt, expr, makeReturn, generateMutatingWalker, isNode
+
+{find, any, concat, concatMap, difference, divMod, foldl1, intersect, map, nub, owns, partition, span, extendScope} = require './functional-helpers'
+{beingDeclared, usedAsExpression, envEnrichments, scopeAfter} = require './helpers'
 CS = require './nodes'
 JS = require './js-nodes'
-exports = module?.exports ? this
+exports = module.exports
 
 # TODO: this whole file could use a general cleanup
 
@@ -16,16 +21,32 @@ jsReserved = [
 ]
 
 
+# Function · genSym
+# Allocate a unique placeholder for a temporary binding. The final scope pass chooses a name that
+# cannot collide with user variables.
+# Example    genSym 'cache'
 genSym = do ->
   genSymCounter = 0
+  # Callback · pre
+  # Combine the readable prefix with a fresh counter so separate temporaries cannot share an identity.
+  # Example    new JS.GenSym pre, ++genSymCounter
   (pre) -> new JS.GenSym pre, ++genSymCounter
 
 
+# Function · stmt
+# Convert a JavaScript AST expression into statement form so it can be placed in a block.
+# Example    stmt e
 stmt = (e) ->
   return e unless e?
   if e.isStatement then e
   else if e.instanceof JS.SequenceExpression
+    # Function · walk
+    # Flatten nested sequences in evaluation order before lowering their statements.
+    # Example    walk e
     walk = (seq) ->
+      # Callback · concatMap
+      # Expand a nested sequence in place and keep each ordinary expression as one entry.
+      # Example    concatMap seq.expressions, (e) -> …
       concatMap seq.expressions, (e) ->
         if e.instanceof JS.SequenceExpression then walk e
         else [stmt e]
@@ -35,6 +56,10 @@ stmt = (e) ->
     new JS.IfStatement (expr e.test), (stmt e.consequent), stmt e.alternate
   else new JS.ExpressionStatement e
 
+# Function · expr
+# Turn a statement into a value-producing expression while preserving branch evaluation and side
+# effects.
+# Example    expr s.body[0]
 expr = (s) ->
   return s unless s?
   # pattern markers ({param, default}, {rest, expression}, {spread, expression}) are not JS nodes
@@ -59,6 +84,9 @@ expr = (s) ->
   else if s.instanceof JS.ForInStatement, JS.ForOfStatement, JS.ForStatement, JS.WhileStatement
     accum = genSym 'accum'
     # TODO: remove accidental mutation like this in these helpers
+    # Function · push
+    # Emit a push into the comprehension accumulator for one completed iteration.
+    # Example    push expr lastExpression
     push = (x) -> stmt new JS.CallExpression (memberAccess accum, 'push'), [x]
     s.body = forceBlock s.body
     if s.body.body.length
@@ -86,8 +114,24 @@ expr = (s) ->
     new JS.CallExpression (memberAccess iife.g(), 'call'), [new JS.ThisExpression]
   else
     # TODO: comprehensive
-    throw new Error "expr: Cannot use a #{s.type} as a value. no big deal take a look at your code. Are you sure you are following the KOFU principles of writing Unfancy Typed JavaScript If you think that you found a bug in the language this error is generated from src/compiler.mamba help me improve it"
+    throw new Error "expr: Cannot use a #{s.type} as a value. Check the MambaScript expression and its surrounding block."
 
+# Function · endsCase
+# Only an unconditional jump prevents execution of the next case. An if
+# can finish without taking its return branch, as can a nested switch
+# without a default. Keep a generated break for those paths.
+# Example    endsCase (make JS.ReturnStatement)    is true.
+endsCase = (node) ->
+  if node.instanceof JS.IfStatement
+    return node.alternate? and endsCase(node.consequent) and endsCase(node.alternate)
+  if node.instanceof JS.BlockStatement
+    return node.body.length > 0 and endsCase(node.body[node.body.length - 1])
+  node.instanceof JS.ReturnStatement, JS.ThrowStatement, JS.BreakStatement, JS.ContinueStatement
+
+# Function · makeReturn
+# Convert a function's final expression into a return, including values produced by conditional
+# branches.
+# Example    makeReturn s
 makeReturn = (node) ->
   return new JS.ReturnStatement unless node?
   if node.instanceof JS.BlockStatement
@@ -100,8 +144,15 @@ makeReturn = (node) ->
     new JS.SwitchStatement node.discriminant, map node.cases, makeReturn
   else if node.instanceof JS.SwitchCase
     return node unless node.consequent.length
-    stmts = if node.consequent[-1..][0].instanceof JS.BreakStatement then node.consequent[...-1] else node.consequent
-    new JS.SwitchCase node.test, [stmts[...-1]..., makeReturn stmts[-1..][0]]
+    tail = node.consequent[node.consequent.length - 1]
+    # Convert the last user statement, leaving grouped labels untouched.
+    # A synthetic break still protects paths that produce no return value.
+    generatedBreak = tail.generated and (tail.instanceof JS.BreakStatement)
+    stmts = if generatedBreak then node.consequent[...-1] otherwise node.consequent
+    result = makeReturn stmts[-1..][0]
+    body = [stmts[...-1]..., result]
+    body.push tail if generatedBreak and not endsCase result
+    new JS.SwitchCase node.test, body
   else if node.instanceof JS.TryStatement
     # the value of attempt comes from the body or the onFail; regardless only runs
     new JS.TryStatement (makeReturn node.block), (map node.handlers, makeReturn), node.finalizer ? null
@@ -113,35 +164,50 @@ makeReturn = (node) ->
   else new JS.ReturnStatement expr node
 
 
-generateMutatingWalker = (fn) -> (node, args...) ->
+# Function · generateMutatingWalker
+# Visit child nodes and write replacements back into their original positions during a transformation.
+# Example    generateMutatingWalker fn
+generateMutatingWalker = (fn) -> (node, state) ->
   for childName in node.childNodes
     continue unless node[childName]?
     node[childName] =
       if childName in node.listMembers
         for n in node[childName]
-          fn.apply n, args
+          if n? then fn.call n, state otherwise n
       else
-        fn.apply node[childName], args
+        fn.call node[childName], state
   node
 
 # --- async (waitForIt) support -------------------------------------------------
 
-# Does this JS subtree contain an AwaitExpression, without descending into
-# nested (non-generated) functions?
+# Function · isNode
+# Recognize traversable JavaScript nodes and ignore missing or primitive slots.
+# Example    isNode node
 isNode = (node) -> node? and typeof node.instanceof is 'function'
 
-containsAwaitShallow = (node) ->
+# Function · containsShallow
+# Search the current lexical scope, including compiler-created wrappers.
+# User functions own their own yields, returns and arguments. Missing
+# children include optional fields and sparse array slots from plugins.
+# Example    containsShallow body, JS.YieldExpression
+containsShallow = (node, kind) ->
   return no unless isNode node
-  return yes if node.instanceof JS.AwaitExpression
-  return yes if (node.instanceof JS.ForOfStatement) and node.await
-  return no if (node.instanceof JS.FunctionExpression, JS.FunctionDeclaration) and not node.generated
-  any node.childNodes, (childName) ->
-    child = node[childName]
-    return no unless child?
-    if childName in node.listMembers then any child, containsAwaitShallow
-    else containsAwaitShallow child
-
+  return yes if node.instanceof kind
+  return no if node.instanceof(JS.FunctionExpression, JS.FunctionDeclaration) and not node.generated
+  # Callback · visit
+  # Preserve the requested kind as we descend through lists and single slots.
+  # Example    visit node.body
+  visit = (child) -> containsShallow child, kind
+  # Callback · inspect
+  # Search only fields documented as children of this node.
+  # Example    inspect 'arguments' searches every call argument.
+  inspect = (name) ->
+    child = node[name]
+    if child? and name in node.listMembers then any child, visit otherwise visit child
+  any node.childNodes, inspect
+# Function · iifeFunction
 # The function behind an IIFE callee: `fn`, `fn.call` or `fn.apply`.
+# Example    iifeFunction node.callee
 iifeFunction = (callee) ->
   return callee if callee.instanceof JS.FunctionExpression
   return null unless callee.instanceof JS.MemberExpression
@@ -150,38 +216,11 @@ iifeFunction = (callee) ->
   return callee.object if callee.property.name in ['call', 'apply']
   null
 
-# Bottom-up pass: any function whose own body awaits becomes `async`; calls of
-# generated IIFEs (comprehensions, switch/try used as values) that became async
-# are awaited so the enclosing function picks them up; a program that awaits at
-# the top level is wrapped in an async IIFE.
-# Does this JS subtree contain a YieldExpression, without descending into nested
-# (non-generated) functions?
-containsYieldShallow = (node) ->
-  return no unless isNode node
-  return yes if node.instanceof JS.YieldExpression
-  return no if (node.instanceof JS.FunctionExpression, JS.FunctionDeclaration) and not node.generated
-  any node.childNodes, (childName) ->
-    child = node[childName]
-    return no unless child?
-    if childName in node.listMembers then any child, containsYieldShallow
-    else containsYieldShallow child
-
-# A `return` in this subtree, not one that belongs to a nested function.
-containsReturnShallow = (node) ->
-  return no unless isNode node
-  return yes if node.instanceof JS.ReturnStatement
-  return no if (node.instanceof JS.FunctionExpression, JS.FunctionDeclaration) and not node.generated
-  any node.childNodes, (childName) ->
-    child = node[childName]
-    return no unless child?
-    if childName in node.listMembers then any child, containsReturnShallow
-    else containsReturnShallow child
-
+# Function · tailStatement
 # The statement a function would return: the last statement of a block, unwrapped.
+# Example    tailStatement node.body[node.body.length - 1]
 tailStatement = (node) ->
-  return null unless isNode node
-  if node.instanceof JS.BlockStatement
-    return null unless node.body.length
+  if node.instanceof(JS.BlockStatement) and node.body.length
     return tailStatement node.body[node.body.length - 1]
   return tailStatement node.expression if node.instanceof JS.ExpressionStatement
   node
@@ -189,43 +228,58 @@ tailStatement = (node) ->
 # A tail loop in a generator is collected with `yield*` only when it yields and
 # does not return. A `return` cannot be turned into a collected value, and a
 # loop that never yields is not the generator's result, so both stay statements.
+# Function · generatorTailStays
+# Decide whether the last expression in a generator must retain its original control flow.
+# Example    generatorTailStays body
 generatorTailStays = (body) ->
-  return no unless containsYieldShallow body
+  return no unless containsShallow body, JS.YieldExpression
   tail = tailStatement body
-  return no unless tail?.instanceof JS.ForInStatement, JS.ForOfStatement, JS.ForStatement, JS.WhileStatement
-  containsReturnShallow(tail) or not containsYieldShallow(tail)
+  return no unless tail.instanceof JS.ForInStatement, JS.ForOfStatement, JS.ForStatement, JS.WhileStatement
+  containsShallow(tail, JS.ReturnStatement) or not containsShallow(tail, JS.YieldExpression)
 
-# Bottom-up pass, run before asyncify: any function whose own body yields becomes a
-# generator; a generated IIFE (comprehension, consider/attempt used as a value) that
-# yields is delegated to with `yield*`, which forwards its yields and keeps its value.
-generatorifyChildren = generateMutatingWalker -> generatorify this
-generatorify = (node) ->
-  return node unless isNode node
-  generatorifyChildren node
-  if node.instanceof JS.FunctionExpression, JS.FunctionDeclaration
-    node.generator = yes if containsYieldShallow node.body
-    node
-  else if (node.instanceof JS.CallExpression) and (fn = iifeFunction node.callee)? and fn.generated and fn.generator
-    y = new JS.YieldExpression node
-    y.delegate = yes
-    y
-  else node
+# Function · resolveEffects
+# Discover yield and await together while lowering generated calls. An ordinary
+# function owns its effects. A compiler-created wrapper represents an expression
+# in its caller, so its effects must also reach the surrounding scope.
+# Example    a collected loop with waitForIt becomes an awaited async call.
+resolveEffects = (node, scope = {}) ->
+  return node unless isNode(node) and node.childNodes.length
+  if node.instanceof JS.YieldExpression
+    scope.yields = yes
+  otherwise if (node.instanceof JS.AwaitExpression) or ((node.instanceof JS.ForOfStatement) and node.await)
+    scope.awaits = yes
 
-asyncifyChildren = generateMutatingWalker -> asyncify this
-asyncify = (node) ->
-  return node unless isNode node
-  asyncifyChildren node
-  if node.instanceof JS.FunctionExpression, JS.FunctionDeclaration
-    node.async = yes if containsAwaitShallow node.body
-    node
-  else if (node.instanceof JS.CallExpression) and (fn = iifeFunction node.callee)? and fn.generated and fn.async and not fn.generator
-    new JS.AwaitExpression node
-  else if (node.instanceof JS.Program) and not node.esm and containsAwaitShallow node
-    wrapper = (new JS.FunctionExpression null, [], new JS.BlockStatement node.body).g()
+  isFunction = node.instanceof JS.FunctionExpression, JS.FunctionDeclaration
+  if isFunction
+    local = {}
+  forEvery field in node.childNodes when node[field]?
+    child = node[field]
+    target = if isFunction and field is 'body' then local otherwise scope
+    if field in node.listMembers
+      # Keep the input array intact when a compiler rule shares a child list.
+      node[field] = (resolveEffects member, target forEvery member in child)
+    otherwise
+      node[field] = resolveEffects child, target
+
+  if isFunction
+    if local.yields
+      node.generator = yes
+      scope.yields = yes if node.generated
+    if local.awaits
+      node.async = yes
+      scope.awaits = yes if node.generated
+  otherwise if (node.instanceof JS.CallExpression) and (fn = iifeFunction node.callee)? and fn.generated
+    # An async generator delegates via yield* rather than awaiting its iterator.
+    if fn.generator
+      delegated = make JS.YieldExpression node
+      delegated.delegate = yes
+      return delegated
+    return make JS.AwaitExpression node if fn.async
+  otherwise if (node.instanceof JS.Program) and not node.esm and scope.awaits
+    wrapper = (make JS.FunctionExpression nothing, [], make JS.BlockStatement node.body).g()
     wrapper.async = yes
-    node.body = [stmt new JS.CallExpression (memberAccess wrapper, 'call'), [new JS.ThisExpression]]
-    node
-  else node
+    node.body = [stmt make JS.CallExpression (memberAccess wrapper, 'call'), [make JS.ThisExpression]]
+  node
 
 # --- built-in globals ----------------------------------------------------------
 
@@ -233,161 +287,224 @@ asyncify = (node) ->
 # program references one of these as a free variable, the compiler prepends the
 # matching declaration (this replaces the old `var present = console.log`
 # comment hack).
+# Function · builtinGlobals
+# Build the table of lazy declarations for the standard library and output helpers so the compiler can insert them on demand.
+# Example    builtinGlobals options
 builtinGlobals = (options) ->
   stdlibPath = options.stdlibPath ? 'mambascript/stdlib'
+  # Function · present
+  # Generate the local alias for console.log when the source uses present.
+  # Example    declaration = builtinGlobals(options).present()
   present: -> new JS.VariableDeclarator (new JS.Identifier 'present'), memberAccess (new JS.Identifier 'console'), 'log'
+  # Function · complain
+  # Bind complain to the warning channel to keep diagnostics separate from normal output.
+  # Example    declaration = builtinGlobals(options).complain()
   complain: -> new JS.VariableDeclarator (new JS.Identifier 'complain'), memberAccess (new JS.Identifier 'console'), 'warn'
+  # Function · _
+  # Require the configured standard library under its reserved namespace.
+  # Example    declaration = builtinGlobals(options)._()
   _: -> new JS.VariableDeclarator (new JS.Identifier '_'), new JS.CallExpression (new JS.Identifier 'require'), [new JS.Literal stdlibPath]
 
-# All identifier names referenced as values (not member names or object keys).
-referencedIdentifiers = (node) ->
-  return [] unless isNode node
-  if node.instanceof JS.Identifier then return [node.name]
-  concatMap node.childNodes, (childName) ->
-    child = node[childName]
-    return [] unless child?
-    return [] if (node.instanceof JS.MemberExpression) and childName is 'property' and not node.computed
-    return [] if (node.instanceof JS.Property) and childName is 'key'
-    if childName in node.listMembers then concatMap child, referencedIdentifiers
-    else referencedIdentifiers child
+# Function · scanBuiltins
+# Gather value references and declarations together before injecting built-ins.
+# A member name or object key does not read a variable. Still inspect bindings
+# below those keys so a user declaration always takes precedence.
+# Example    scanBuiltins expression, reads, bindings   # obj.present reads only obj
+scanBuiltins = (node, reads, bindings, asValue = yes) ->
+  return unless isNode node
+  if node.instanceof JS.Identifier
+    reads.add node.name if asValue
+    return
+  return unless node.childNodes.length
+  if node.instanceof JS.VariableDeclarator, JS.FunctionDeclaration
+    bindings.add node.id.name
+  otherwise if ((node.instanceof JS.AssignmentExpression) and node.operator is '=') or (node.instanceof JS.ForInStatement, JS.ForOfStatement)
+    bindings.add node.left.name if node.left.instanceof JS.Identifier
+  if node.instanceof JS.FunctionExpression, JS.FunctionDeclaration
+    forEvery param in node.params
+      bindings.add name forEvery name in collectIdentifiers param
+  forEvery field in node.childNodes when node[field]?
+    readChild = asValue and not (
+      (field is 'property' and (node.instanceof JS.MemberExpression) and not node.computed) or
+      (field is 'key' and (node.instanceof JS.Property))
+    )
+    if field in node.listMembers
+      scanBuiltins child, reads, bindings, readChild forEvery child in node[field]
+    otherwise
+      scanBuiltins node[field], reads, bindings, readChild
+  return
 
-# All names declared anywhere in the tree (any scope).
-declaredIdentifiersDeep = (node) ->
-  return [] unless isNode node
-  own = switch
-    when node.instanceof JS.VariableDeclarator then [node.id.name]
-    when node.instanceof JS.FunctionDeclaration then [node.id.name]
-    when (node.instanceof JS.AssignmentExpression) and node.operator is '=' and node.left.instanceof JS.Identifier then [node.left.name]
-    when (node.instanceof JS.ForInStatement, JS.ForOfStatement) and node.left.instanceof JS.Identifier then [node.left.name]
-    else []
-  params = if node.instanceof JS.FunctionExpression, JS.FunctionDeclaration then concatMap node.params, collectIdentifiers else []
-  union own, union params, concatMap node.childNodes, (childName) ->
-    child = node[childName]
-    return [] unless child?
-    if childName in node.listMembers then concatMap child, declaredIdentifiersDeep
-    else declaredIdentifiersDeep child
-
+# Function · builtinDeclarations
+# Provide bindings for the built-ins used by this program. Collecting names first keeps unused
+# helpers out of the emitted file.
+# Example    builtinDeclarations block, inScope, options
 builtinDeclarations = (block, inScope, options) ->
   builtins = builtinGlobals options
-  referenced = nub concatMap block, referencedIdentifiers
-  declared = union inScope, concatMap block, declaredIdentifiersDeep
+  referenced = make Set
+  declared = make Set inScope
+  scanBuiltins statement, referenced, declared forEvery statement in block
   imports = []
-  decls = for own name, declare of builtins when name in referenced and name not in declared
+  decls = []
+  forEvery name in Object.keys(builtins) when referenced.has(name) and not declared.has(name)
     if options.modules is 'esm' and name is '_'
-      # the stdlib is imported, not required, in ES module output
       imports.push new JS.ImportDeclaration [new JS.ImportDefaultSpecifier new JS.Identifier '_'], new JS.Literal(options.stdlibPath ? 'mambascript/stdlib')
-      continue
-    declare()
-  decls = (d for d in decls when d?)
+    otherwise
+      decls.push builtins[name]()
   imports.concat (if decls.length then [new JS.VariableDeclaration 'var', decls] else [])
 
-declarationsNeeded = (node) ->
-  return [] unless node? and typeof node.instanceof is 'function'
-  if (node.instanceof JS.AssignmentExpression) and node.operator is '=' and node.left.instanceof JS.Identifier then [node.left]
-  else if (node.instanceof JS.ForInStatement, JS.ForOfStatement) and node.left.instanceof JS.Identifier then [node.left]
-  else []
+# Function · assignmentTarget
+# A direct assignment or loop may introduce a variable. Property writes
+# and compound updates never introduce a new binding in this scope.
+# Example    total = 2 yields its identifier, cart.total = 2 does not.
+assignmentTarget = (node) ->
+  if (node.type is 'AssignmentExpression' and node.operator is '=') or node.type is 'ForInStatement' or node.type is 'ForOfStatement'
+    node.left
 
-declarationsNeededRecursive = (node) ->
-  return [] unless node?
-  # don't cross scope boundaries
-  if (node.instanceof JS.FunctionExpression, JS.FunctionDeclaration) and not node.generated then []
-  else union (declarationsNeeded node), concatMap node.childNodes, (childName) ->
-    # TODO: this should make use of an fmap method
-    return [] unless node[childName]?
-    if childName in node.listMembers then concatMap node[childName], declarationsNeededRecursive
-    else declarationsNeededRecursive node[childName]
+# Function · assignedIdentifiers
+# Gather targets into one list in source order. A generated wrapper can
+# write an outer binding, but a user function owns its declarations.
+# Example    Two assignments to total contribute two identifier references.
+assignedIdentifiers = (node, result) ->
+  return unless node?.childNodes.length
+  return if (node.instanceof JS.FunctionExpression, JS.FunctionDeclaration) and not node.generated
+  target = assignmentTarget node
+  result.push target if target and target.instanceof JS.Identifier
+  forEvery field in node.childNodes when node[field]?
+    if field in node.listMembers
+      assignedIdentifiers child, result forEvery child in node[field]
+    otherwise
+      assignedIdentifiers node[field], result
+  return
 
-# The same, cached per node, for generateSymbols only: it asks on every
-# finished subtree (generated symbols already renamed, children final), and a
-# finished subtree only ever gains var declarations, which do not count here.
-# Not for the compile walk, where generated symbols are still unnamed.
-declarationsNeededCache = new WeakMap
-declarationsNeededRecursiveMemo = (node) ->
-  return [] unless node?
-  cached = declarationsNeededCache.get node
-  return cached if cached?
-  result = if (node.instanceof JS.FunctionExpression, JS.FunctionDeclaration) and not node.generated then []
-  else union (declarationsNeeded node), concatMap node.childNodes, (childName) ->
-    return [] unless node[childName]?
-    if childName in node.listMembers then concatMap node[childName], declarationsNeededRecursiveMemo
-    else declarationsNeededRecursiveMemo node[childName]
-  declarationsNeededCache.set node, result
-  result
+# Function · requiredNames
+# Query a finished lexical scope once after its generated targets have
+# names. Deduplicate by spelling while keeping first-assignment order.
+# Example    Repeated assignments to total need one var declaration.
+requiredNames = (node) ->
+  targets = []
+  assignedIdentifiers node, targets
+  Array.from make Set (target.name forEvery target in targets)
 
 # `inner`: below a generated IIFE (a blueprint's wrapper, a collected loop) a function declaration
 # belongs to that IIFE, not to the scope being declared (the blueprint's name still needs its var)
-variableDeclarations = (node, inner = no) ->
-  return [] unless node?
-  # don't cross scope boundaries
-  if node.instanceof JS.FunctionDeclaration then (if inner then [] else [node.id])
-  else if (node.instanceof JS.FunctionExpression) and not node.generated then []
-  else if node.instanceof JS.VariableDeclarator then [node.id]
-  else
-    inner = inner or node.instanceof JS.FunctionExpression
-    concatMap node.childNodes, (childName) ->
-      # TODO: this should make use of an fmap method
-      return [] unless node[childName]?
-      if childName in node.listMembers then concatMap node[childName], (c) -> variableDeclarations c, inner
-      else variableDeclarations node[childName], inner
+# Function · declaredNames
+# Accumulate declared spellings in source order. A user function owns its
+# body, while generated wrappers can contain declarations for this scope.
+# Example    declaredNames block returns ['count'] for a local count binding.
+declaredNames = (node, names = [], inner = no) ->
+  return names unless node?.childNodes.length
+  if node.instanceof JS.FunctionDeclaration
+    names.push node.id.name unless inner
+  otherwise if node.instanceof JS.VariableDeclarator
+    names.push node.id.name
+  otherwise
+    if node.instanceof JS.FunctionExpression
+      return names unless node.generated
+      inner = yes
+    forEvery field in node.childNodes when node[field]?
+      if field in node.listMembers
+        declaredNames child, names, inner forEvery child in node[field]
+      otherwise
+        declaredNames node[field], names, inner
+  names
 
-collectIdentifiers = (node) -> nub switch
-  when !node? then []
-  # pattern markers ({spread, expression}, {param, default}) ride along in child lists
-  when typeof node.instanceof isnt 'function' then []
-  when node.instanceof JS.Identifier then [node.name]
-  when (node.instanceof JS.MemberExpression) and not node.computed
-    collectIdentifiers node.object
-  else concatMap node.childNodes, (childName) ->
-    return [] unless node[childName]?
-    if childName in node.listMembers
-      concatMap node[childName], collectIdentifiers
-    else
-      collectIdentifiers node[childName]
+# Function · collectIdentifiers
+# Reserve each spelling once in encounter order. A shared accumulator avoids
+# flattening and deduplicating all descendants again at every parent.
+# Example    collectIdentifiers on cart[sku].total returns ['cart', 'sku'].
+collectIdentifiers = (node) ->
+  names = make Set
+  # Function · reserve
+  # Visit the object of a static member, but skip its literal property name.
+  # Example    reserve on cart.total only records cart.
+  reserve = (part) ->
+    return unless part?
+    if part.instanceof JS.Identifier
+      names.add part.name
+    otherwise if (part.instanceof JS.MemberExpression) and not part.computed
+      reserve part.object
+    otherwise
+      forEvery field in part.childNodes when part[field]?
+        if field in part.listMembers
+          reserve child forEvery child in part[field]
+        otherwise
+          reserve part[field]
+    return
+  reserve node
+  Array.from names
 
 # TODO: something like Optimiser.mayHaveSideEffects
 # the value of an integer literal, possibly negated; undefined for anything else
+# Function · staticIntValue
+# Recognize a compile-time integer value so lowering can specialize an operation without evaluating user code.
+# Example    staticIntValue @step
 staticIntValue = (node) ->
-  return undefined unless node?
   return node.data if node.instanceof CS.Int
   return -node.expression.data if node.instanceof(CS.UnaryNegateOp) and node.expression.instanceof CS.Int
   return node.expression.data if node.instanceof(CS.UnaryPlusOp) and node.expression.instanceof CS.Int
   undefined
 
+# Function · usesArguments
 # does this JS subtree read `arguments` (not counting the user's own nested functions)?
+# Example    usesArguments s
 usesArguments = (node) ->
   return no unless node? and typeof node.instanceof is 'function'
   return yes if node.instanceof(JS.Identifier) and node.name is 'arguments'
   return no if node.instanceof(JS.FunctionExpression, JS.FunctionDeclaration) and not node.generated
+  # Callback · any
+  # Check whether this part of the body needs access to the enclosing arguments object.
+  # Example    any node.childNodes, (childName) -> …
   any node.childNodes, (childName) ->
     child = node[childName]
     return no unless child?
     if childName in node.listMembers then any child, usesArguments else usesArguments child
 
 # replace every `arguments` in the subtree (same scope rule) by the given identifier
+# Function · renameArguments
+# Preserve access to the caller's arguments when introducing a function wrapper.
+# Example    renameArguments s, args
 renameArguments = (node, sym) ->
-  return node unless node? and typeof node.instanceof is 'function'
+  return node unless isNode node
+  return sym if node.instanceof(JS.Identifier) and node.name is 'arguments'
   return node if node.instanceof(JS.FunctionExpression, JS.FunctionDeclaration) and not node.generated
-  for childName in node.childNodes when node[childName]?
+  forEvery childName in node.childNodes when node[childName]?
     if childName in node.listMembers
-      node[childName] = for child in node[childName]
-        if child?.instanceof?(JS.Identifier) and child.name is 'arguments' then sym else renameArguments child, sym
-    else
-      child = node[childName]
-      node[childName] = if child.instanceof?(JS.Identifier) and child.name is 'arguments' then sym else renameArguments child, sym
+      node[childName] = (renameArguments child, sym forEvery child in node[childName])
+    otherwise
+      node[childName] = renameArguments node[childName], sym
   node
 
 # `!e`, folding a double negation (`when not x` filters compile to `if (x) continue`)
+# Function · negate
+# Negate a condition, removing a leading logical negation when it already supplies the inverse.
+# Example    negate e
 negate = (e) ->
   if e.instanceof(JS.UnaryExpression) and e.operator is '!' then e.argument
   else new JS.UnaryExpression '!', e
 
+# Function · needsCaching
+# Decide whether a reused expression needs a temporary. Calling a function twice to implement one
+# source-level access would repeat side effects.
+# Example    needsCaching node[n]
 needsCaching = (node) ->
   return no unless node?
+  # A property can be a getter. Evaluating it twice can change both the
+  # value of the expression and the receiver of an assignment.
+  (node.instanceof CS.MemberAccessOps) or
   (envEnrichments node, []).length > 0 or
-  (node.instanceof CS.FunctionApplications, CS.DoOp, CS.NewOp, CS.ArrayInitialiser, CS.ObjectInitialiser, CS.RegExp, CS.HeregExp, CS.PreIncrementOp, CS.PostIncrementOp, CS.PreDecrementOp, CS.PostDecrementOp, CS.Range) or
+  (node.instanceof CS.FunctionApplications, CS.TaggedTemplate, CS.Super, CS.DynamicImport, CS.AwaitOp, CS.Yield, CS.DoOp, CS.NewOp, CS.ArrayInitialiser, CS.ObjectInitialiser, CS.RegExp, CS.HeregExp, CS.PreIncrementOp, CS.PostIncrementOp, CS.PreDecrementOp, CS.PostDecrementOp, CS.Range) or
+  # Callback · any
+  # Check scalar child expressions for effects that make repeated evaluation unsafe.
+  # Example    needsCaching node[n]
   (any (difference node.childNodes, node.listMembers), (n) -> needsCaching node[n]) or
+  # Callback · any
+  # Inspect list entries as well as scalar children before deciding to reuse a computed value.
+  # Example    any node[n], needsCaching
   any node.listMembers, (n) -> any node[n], needsCaching
 
+# Function · forceBlock
+# Normalize a missing body, one statement or an existing block into a JavaScript block suitable for control flow.
+# Example    forceBlock s
 forceBlock = (node) ->
   return new JS.BlockStatement [] unless node?
   node = stmt node
@@ -397,23 +514,41 @@ forceBlock = (node) ->
 # a bare program has no function wrapper, so the generated temporaries its top level uses (cache$
 # from a destructuring assignment, step$ from a loop) are declared here, once they have their names;
 # otherwise they would be implicit globals, and a ReferenceError in strict code such as an ES module
+# Function · declareTopLevelTemporaries
+# Declare generated variables used by a bare program, which has no wrapper function to hold local declarations.
+# Example    declareTopLevelTemporaries jsAST, inScope
 declareTopLevelTemporaries = (program, inScope) ->
   return program unless program.instanceof JS.Program
-  declared = map (variableDeclarations program), (id) -> id.name
-  needed = nub map (declarationsNeededRecursive program), (id) -> id.name
+  declared = declaredNames program
+  needed = requiredNames program
   undeclaredNames = difference (difference needed, declared), inScope
   return program unless undeclaredNames.length
+  # Callback · map
+  # Turn each undeclared binding name into an identifier for the top-level declaration.
+  # Example    new JS.Identifier name
   decls = map undeclaredNames, (name) -> new JS.Identifier name
+  # Callback · find
+  # Find an existing variable declaration in the program body so generated bindings can share it.
+  # Example    s.instanceof(JS.VariableDeclaration) and not any s.declarations, (d) -> d.init?
   existing = find program.body, (s) -> s.instanceof(JS.VariableDeclaration) and not any s.declarations, (d) -> d.init?
   if existing?
+    # Callback · map
+    # Keep existing binding names when adding the newly generated variables to a declaration.
+    # Example    d.id
     existing.declarations = (makeVarDeclaration (map existing.declarations, (d) -> d.id).concat decls).declarations
   else
     at = 0
-    at++ while program.body[at]?.instanceof JS.ImportDeclaration
+    at++ while program.body[at].instanceof JS.ImportDeclaration
     program.body.splice at, 0, makeVarDeclaration decls
   program
 
+# Function · makeVarDeclaration
+# Order local variables consistently before assembling their JavaScript declaration.
+# Example    makeVarDeclaration decls
 makeVarDeclaration = (vars) ->
+  # Callback · vars.sort
+  # Compare lowercased names to give generated declarations a stable, readable order.
+  # Example    vars.sort (a, b) -> …
   vars.sort (a, b) ->
     a = a.name.toLowerCase()
     b = b.name.toLowerCase()
@@ -423,27 +558,39 @@ makeVarDeclaration = (vars) ->
   new JS.VariableDeclaration 'var', decls
 
 # tests for the ES3 equivalent of ES5's IdentifierName
+# Function · isIdentifierName
+# Check whether a property can use dot notation or needs an indexed access in the generated
+# program.
+# Example    isIdentifierName member
 isIdentifierName = (name) ->
   # this regex can be made more permissive, allowing non-whitespace unicode characters
   name not in jsReserved and /^[$_a-z][$_a-z0-9]*$/i.test name
 
+# Function · memberAccess
+# Choose the JavaScript property access form that preserves the requested member name.
+# Example    memberAccess (new JS.Identifier 'console'), 'log'
 memberAccess = (e, member) ->
   if isIdentifierName member
   then new JS.MemberExpression no, (expr e), new JS.Identifier member
   else new JS.MemberExpression yes, (expr e), new JS.Literal member
 
+# Function · dynamicMemberAccess
+# Construct a computed access so the property expression is evaluated at runtime.
+# Example    dynamicMemberAccess expression, indexingExpr
 dynamicMemberAccess = (e, index) ->
   if (index.instanceof JS.Literal) and typeof index.value is 'string'
   then memberAccess e, index.value
   else new JS.MemberExpression yes, (expr e), expr index
 
+# Function · compileError
 # A compile-stage error with a position; light-module.compile turns it into a rendered diagnostic.
-compileError = (node, headline, extra = {}) ->
+# Example    compileError node, headline, extra
+compileError = (node, headline, extra) ->
   err = new Error headline
   err.name = 'SyntaxError'
-  err.line = node?.line
-  err.column = node?.column
-  if node?.column? and typeof node.raw is 'string' and node.raw.indexOf('\n') < 0
+  err.line = node.line
+  err.column = node.column
+  if node.column? and typeof node.raw is 'string' and node.raw.indexOf('\n') < 0
     err.endColumn = node.column + Math.max 1, node.raw.length
   err.code = extra.code
   err.why = extra.why
@@ -454,7 +601,13 @@ compileError = (node, headline, extra = {}) ->
 # `outer: forEvery row in grid` on its own line parses as an implicit object with one member whose
 # value is a loop. In statement position (its value unused) it is a labeled loop; as a value it stays
 # an object, exactly as CoffeeScript reads it.
+# Function · loopLike
+# Recognize statements that can supply the enclosing loop for a continue operation.
+# Example    loopLike m.expression
 loopLike = (node) -> node?.instanceof CS.ForIn, CS.ForOf, CS.ForFrom, CS.While
+# Function · labelOf
+# Recognize a single uncomputed identifier naming a loop in statement position. Ordinary object values have no jump label.
+# Example    labelOf a, ancestry[i + 1..]
 labelOf = (node, ancestry) ->
   return null unless node.instanceof(CS.ObjectInitialiser) and node.members.length is 1
   m = node.members[0]
@@ -463,6 +616,9 @@ labelOf = (node, ancestry) ->
   m.key.data
 
 # `bail outer`: an enclosing statement-position object `outer: <loop>` must carry the label
+# Function · checkLoopLabel
+# Validate the requested control-flow target before emitting a labeled jump.
+# Example    checkLoopLabel this, ancestry, 'bail'
 checkLoopLabel = (node, ancestry, word) ->
   labels = []
   for a, i in ancestry when a.instanceof CS.ObjectInitialiser
@@ -480,13 +636,18 @@ checkLoopLabel = (node, ancestry, word) ->
   compileError node, "no loop is labeled #{node.label} here", {code: 'MS1131', why, fix}
 
 # the statements of the top level, looking through the SeqOps the optimiser makes of a Block
+# Function · topLevelStatements
+# Expose the statements of a program body as a list even when it contains a single node.
+# Example    topLevelStatements node.right
 topLevelStatements = (node) ->
-  return [] unless node?
   if node.instanceof CS.Block then concatMap node.statements, topLevelStatements
   else if node.instanceof CS.SeqOp then (topLevelStatements node.left).concat topLevelStatements node.right
   else [node]
 
 # ES module imports and exports must be top-level statements
+# Function · atTopLevel
+# Check the surrounding syntax before applying a transformation that is valid only at program level.
+# Example    atTopLevel this, ancestry, 'grab'
 atTopLevel = (node, ancestry, word) ->
   ok = yes
   for a in ancestry
@@ -500,6 +661,9 @@ atTopLevel = (node, ancestry, word) ->
 # Is this ObjectInitialiser/ArrayInitialiser a destructuring pattern? Walk out of enclosing
 # pattern nodes, then look at what holds the outermost one: an assignment's left side, a
 # parameter list, a loop variable or a catch variable.
+# Function · inPatternPosition
+# Distinguish a destructuring target from an ordinary expression before lowering rest or spread syntax.
+# Example    inPatternPosition this, ancestry
 inPatternPosition = (node, ancestry) ->
   i = 0
   while ancestry[i]? and ancestry[i].instanceof CS.ObjectInitialiser, CS.ObjectInitialiserMember, CS.ArrayInitialiser, CS.DefaultParam, CS.Rest
@@ -515,11 +679,15 @@ inPatternPosition = (node, ancestry) ->
   no
 
 # TODO: rewrite this whole thing using the CS AST nodes
+# Function · assignment
+# Emit the writes for a binding or destructuring pattern. Cache repeated reads and preserve evaluation
+# of empty patterns.
+# Example    assignment m, (dynamicMemberAccess e, new JS.Literal i), valueUsed
 assignment = (assignee, expression, valueUsed = no) ->
   assignments = []
   expression = expr expression
   switch
-    when assignee.rest then # do nothing for right now
+    when assignee.rest then panic make Error 'A rest binding needs an enclosing pattern.'
     when assignee.param? and assignee.default?
       # `{a = 1}` / `[a = 1]`: the default applies when the value is null or undefined
       ref = genSym 'ref'
@@ -548,6 +716,9 @@ assignment = (assignee, expression, valueUsed = no) ->
           consequent = helpers.slice e, new JS.Literal (numElements - 1)
           alternate = new JS.ArrayExpression []
           assignments.push stmt new JS.AssignmentExpression '=', restName, new JS.ConditionalExpression test, consequent, alternate
+        # Callback · any
+        # Select the positional rest path when an array pattern must capture multiple values.
+        # Example    p.rest
         else if any elements, (p) -> p.rest
           restName = index = null
           for p, i in elements when p.rest
@@ -563,8 +734,11 @@ assignment = (assignee, expression, valueUsed = no) ->
           assignments.push new JS.AssignmentExpression '=', restName, new JS.ConditionalExpression test, consequent, new JS.ArrayExpression []
           for p, i in elements[index...]
             assignments.push stmt new JS.AssignmentExpression '=', p, new JS.MemberExpression yes, e, new JS.BinaryExpression '-', size, new JS.Literal numElements - index - i
+        # Callback · any
+        # Reject a second rest target because two variable-length slices have no unambiguous boundary.
+        # Example    p.rest
         if any elements, (p) -> p.rest
-          throw new Error 'Positional destructuring assignments may not have more than one rest operator no big deal take a look at your code. Are you sure you are following the KOFU principles of writing Unfancy Typed JavaScript. If you think that you found a bug in the language this error is generated from src/helpers.mamba help me improve it'
+          panic make Error 'Positional destructuring assignments may not have more than one rest operator.'
 
     when assignee.instanceof JS.ObjectExpression
       e = expression
@@ -574,6 +748,9 @@ assignment = (assignee, expression, valueUsed = no) ->
         e = genSym 'cache'
         assignments.push new JS.AssignmentExpression '=', e, expression
 
+      # Callback · partition
+      # Separate the rest binding from named properties so the remainder can exclude consumed keys.
+      # Example    p.rest
       [rests, props] = partition assignee.properties, (p) -> p.rest
       for m in props
         propName = if m.computed then m.key else if m.key.instanceof JS.Identifier then new JS.Literal m.key.name else m.key
@@ -587,12 +764,17 @@ assignment = (assignee, expression, valueUsed = no) ->
     when assignee.instanceof JS.Identifier, JS.GenSym, JS.MemberExpression
       assignments.push new JS.AssignmentExpression '=', assignee, expr expression
     else
-      throw new Error "compile: assignment: unassignable assignee: #{assignee.type} no big deal take a look at your code. Are you sure you are following the KOFU principles of writing Unfancy Typed JavaScript. If you think that you found a bug in the language this error is generated from src/helpers.mamba help me improve it"
+      throw new Error "compile: assignment: unassignable assignee: #{assignee.type}. Check the MambaScript expression and its surrounding block."
   switch assignments.length
-    when 0 then if e is expression then helpers.undef() else expression
+    # Empty patterns still evaluate the right-hand side exactly once.
+    when 0 then expression
     when 1 then assignments[0]
     else new JS.SequenceExpression if valueUsed then [assignments..., e] else assignments
 
+# Function · hasSoak
+# Detect optional links in a chain before emitting guards. Ordinary member access should avoid that
+# extra work.
+# Example    hasSoak node.function
 hasSoak = (node) -> switch
   when node.instanceof CS.SoakedFunctionApplication, CS.SoakedMemberAccessOp, CS.SoakedProtoMemberAccessOp, CS.SoakedDynamicMemberAccessOp, CS.SoakedDynamicProtoMemberAccessOp
     yes
@@ -603,10 +785,17 @@ hasSoak = (node) -> switch
   else
     no
 
+# Function · generateSoak
+# Guard the remaining access chain against a missing receiver. Cache effectful expressions so each
+# is evaluated once.
+# Example    generateSoak this
 generateSoak = do ->
   # this function builds a tuple containing
   # * a list of conjuncts for the conditional's test
   # * the expression to be used as the consequent
+  # Function · fn
+  # Decompose a guarded access chain into its prerequisite checks and the final expression.
+  # Example    fn node.expression
   fn = (node) -> switch
     when node.instanceof CS.MemberAccessOp, CS.ProtoMemberAccessOp
       [tests, e] = fn node.expression
@@ -619,8 +808,29 @@ generateSoak = do ->
       [tests, new CS.FunctionApplication e, node.arguments]
     when node.instanceof CS.SoakedFunctionApplication
       [tests, e] = fn node.function
+      # Function · typeofTest
+      # Generate a function-type guard before attempting an optional call.
+      # Example    typeofTest new CS.AssignOp method, lookup
       typeofTest = (e) -> new CS.EQOp (new CS.String 'function'), new CS.TypeofOp e
-      if needsCaching e
+      # Save the receiver before computing the key. Only read the method
+      # once, and keep all argument evaluation inside the guarded call.
+      if e.instanceof CS.MemberAccessOps
+        receiver = new CS.GenSym 'receiver'
+        method = new CS.GenSym 'method'
+        owner = e.expression
+        if e.instanceof CS.ProtoMemberAccessOp, CS.DynamicProtoMemberAccessOp
+          owner = new CS.MemberAccessOp owner, 'prototype'
+        saved = new CS.AssignOp receiver, owner
+        lookup = if e.instanceof CS.DynamicMemberAccessOps
+          new CS.DynamicMemberAccessOp saved, e.indexingExpr
+        otherwise
+          new CS.MemberAccessOp saved, e.memberName
+        # A function can override its own call property.
+        call = new CS.MemberAccessOp (new CS.Function [], null), 'call'
+        invoke = new CS.MemberAccessOp call, 'call'
+        args = [method, receiver, node.arguments...]
+        [[tests..., typeofTest new CS.AssignOp method, lookup], new CS.FunctionApplication invoke, args]
+      otherwise if needsCaching e
         sym = new CS.GenSym 'cache'
         [[tests..., typeofTest new CS.AssignOp sym, e], new CS.FunctionApplication sym, node.arguments]
       else
@@ -635,6 +845,8 @@ generateSoak = do ->
         when node.instanceof CS.SoakedDynamicMemberAccessOp then CS.DynamicMemberAccessOp
         when node.instanceof CS.SoakedDynamicProtoMemberAccessOp then CS.DynamicProtoMemberAccessOp
       [tests, e] = fn node.expression
+      # Reading a property can run a getter. Reuse the value tested for
+      # existence, even when the receiver and key look side-effect free.
       if needsCaching e
         sym = new CS.GenSym 'cache'
         [[tests..., new CS.UnaryExistsOp new CS.AssignOp sym, e], new ctor sym, node[memberName]]
@@ -643,22 +855,42 @@ generateSoak = do ->
     else
       [[], node]
 
+  # Callback · node
+  # Emit the guarded expression only when its entire chain of prerequisite checks passes.
+  # Example    [tests, e] = fn node
   (node) ->
     [tests, e] = fn node
+    # Callback · foldl1
+    # Join successive checks with short-circuit AND so a failed guard prevents deeper access.
+    # Example    new CS.LogicalAndOp memo, t
     new CS.Conditional (foldl1 tests, (memo, t) -> new CS.LogicalAndOp memo, t), e
 
 
+# Function · ownsProperty
+# Build a receiver-independent own-key check. Inheritance uses this directly
+# so a blueprint needs no extra function just to copy a parent's static fields.
+# Example    ownsProperty parent, key emits {}.hasOwnProperty.call(parent, key).
+ownsProperty = (target, key) ->
+  hop = memberAccess (make JS.ObjectExpression []), 'hasOwnProperty'
+  make JS.CallExpression (memberAccess hop, 'call'), [target, key]
+
 helperNames = {}
 helpers =
+  # Function · extends
+  # Build the inheritance helper that connects a child constructor to its parent and prototype.
+  # Example    helpers.extends name, parentRef
   extends: ->
+    # Function · protoAccess
+    # Access the prototype property of a constructor expression without duplicating the lookup logic.
+    # Example    protoAccess parent
     protoAccess = (e) -> memberAccess e, 'prototype'
     child = new JS.Identifier 'child'
     parent = new JS.Identifier 'parent'
     ctor = new JS.Identifier 'ctor'
     key = new JS.Identifier 'key'
+    copyStatic = stmt make JS.AssignmentExpression '=', (make JS.MemberExpression yes, child, key), make JS.MemberExpression yes, parent, key
     block = [
-      new JS.ForInStatement (new JS.VariableDeclaration 'var', [new JS.VariableDeclarator key, null]), parent, new JS.IfStatement (helpers.isOwn parent, key), f = # TODO: figure out how we can allow this
-        stmt new JS.AssignmentExpression '=', (new JS.MemberExpression yes, child, key), new JS.MemberExpression yes, parent, key
+      new JS.ForInStatement (new JS.VariableDeclaration 'var', [new JS.VariableDeclarator key, null]), parent, new JS.IfStatement (ownsProperty parent, key), copyStatic
       new JS.FunctionDeclaration ctor, [], new JS.BlockStatement [
         stmt new JS.AssignmentExpression '=', (memberAccess new JS.ThisExpression, 'constructor'), child
       ]
@@ -668,6 +900,10 @@ helpers =
       new JS.ReturnStatement child
     ]
     new JS.FunctionDeclaration helperNames.extends, [child, parent], new JS.BlockStatement map block, stmt
+  # Function · construct
+  # Construct an instance from a runtime argument list when spread prevents a fixed-arity constructor
+  # call.
+  # Example    helpers.construct ctor, compile new CS.ArrayInitialiser @arguments
   construct: ->
     child = new JS.Identifier 'child'
     ctor = new JS.Identifier 'ctor'
@@ -686,11 +922,17 @@ helpers =
       new JS.ReturnStatement new JS.ConditionalExpression (new JS.BinaryExpression '===', result, new JS.CallExpression (new JS.Identifier 'Object'), [result]), result, child
     ]
     new JS.FunctionDeclaration helperNames.construct, [ctor, args], new JS.BlockStatement map block, stmt
+  # Function · isOwn
+  # Emit a safe own-property check that works even if the input shadows hasOwnProperty.
+  # Example    helpers.isOwn e, keyAssignee
   isOwn: ->
-    hop = memberAccess (new JS.ObjectExpression []), 'hasOwnProperty'
-    params = args = [(new JS.Identifier 'o'), new JS.Identifier 'p']
-    functionBody = [new JS.CallExpression (memberAccess hop, 'call'), args]
-    new JS.FunctionDeclaration helperNames.isOwn, params, makeReturn new JS.BlockStatement map functionBody, stmt
+    obj = make JS.Identifier 'o'
+    key = make JS.Identifier 'p'
+    body = make JS.BlockStatement [make JS.ReturnStatement ownsProperty(obj, key)]
+    make JS.FunctionDeclaration helperNames.isOwn, [obj, key], body
+  # Function · objectWithoutKeys
+  # Build the object-rest helper that copies fields other than those already bound by the pattern.
+  # Example    objectWithoutKeys()
   objectWithoutKeys: ->
     obj = new JS.Identifier 'obj'
     keys = new JS.Identifier 'keys'
@@ -705,6 +947,9 @@ helpers =
       new JS.ReturnStatement result
     ]
     new JS.FunctionDeclaration helperNames.objectWithoutKeys, [obj, keys], new JS.BlockStatement map functionBody, stmt
+  # Function · in
+  # Generate a membership search over present array entries using strict equality.
+  # Example    helpers.in (expr left), expr right
   in: ->
     member = new JS.Identifier 'member'
     list = new JS.Identifier 'list'
@@ -725,46 +970,67 @@ helpers =
 # every `compile` so helpers never leak between programs.
 enabledHelpers = []
 usedHelpers = {}
-for own h, fn of helpers
+forEvery h in Object.keys helpers
+  fn = helpers[h]
   helperNames[h] = genSym h
+  # Function · helpers[h]
+  # Capture one helper name and implementation so repeated requests emit only one declaration per
+  # program.
+  # Example    helpers[h] h, fn
   helpers[h] = do (h, fn) -> ->
     unless usedHelpers[h]
       usedHelpers[h] = yes
       enabledHelpers.push fn()
     new JS.CallExpression helperNames[h], arguments
 esmState = {defaultShared: no}
+# Function · resetHelpers
+# Clear helper state between compilation units so one file cannot leak its generated bindings into
+# another.
+# Example    resetHelpers()
 resetHelpers = ->
   enabledHelpers.length = 0
   esmState.defaultShared = no
   usedHelpers = {}
 
 inlineHelpers =
-  exp: -> new JS.CallExpression (memberAccess (new JS.Identifier 'Math'), 'pow'), arguments
+  # Function · undef
+  # Emit void 0 for an absent value even when a local variable shadows undefined.
+  # Example    helpers.undef()
   undef: -> new JS.UnaryExpression 'void', new JS.Literal 0
+  # Function · slice
+  # Emit Array.prototype.slice.call for array-like inputs that lack their own slice method.
+  # Example    helpers.slice e, new JS.Literal (numElements - 1)
   slice: -> new JS.CallExpression (memberAccess (memberAccess (new JS.ArrayExpression []), 'slice'), 'call'), arguments
   # a spread value (`list...`) may be any iterable or array-like: a Map's values(), a Set, a string, arguments
+  # Function · toArray
+  # Use new JS.CallExpression (memberAccess (new JS.Identifier 'Array'), 'from'), [e] to compute the
+  # value needed by compiler.
+  # Example    helpers.toArray zs[0].expression
   toArray: (e) -> new JS.CallExpression (memberAccess (new JS.Identifier 'Array'), 'from'), [e]
-  super: (className, functionName, args) ->
-    if args.length is 0
-      new JS.CallExpression (memberAccess (memberAccess (memberAccess (new JS.Identifier className) , '__super__'), functionName), 'apply'), [
-        new JS.ThisExpression
-        new JS.Identifier 'arguments'
-      ]
-    else
-      calledExprs = [new JS.ThisExpression].concat (map args, expr)
-      new JS.CallExpression (memberAccess (memberAccess (memberAccess (new JS.Identifier className) , '__super__'), functionName), 'call'), calledExprs
 
-for own h, fn of inlineHelpers
-  helpers[h] = fn
+Object.assign helpers, inlineHelpers
 
 
+# Blueprint · exports.Compiler
+# Dispatch syntax nodes to lowering rules and track surrounding scope. Rules construct the
+# JavaScript tree before the printer adds formatting.
+# Example    make exports.Compiler
 class exports.Compiler
 
+  # Function · @compile
+  # @reference internals
+  # Create a fresh compiler instance for each translation. Its rules turn a MambaScript syntax tree
+  # into a JavaScript tree and keep temporary names local to that compilation. A separate printer
+  # turns that tree into text, allowing tools to inspect the intermediate structure.
+  # Example    target = Compiler.compile parsed, {bare: yes}
   @compile = => (new this).compile arguments...
 
   # TODO: none of the default rules should need to use `compile`; fix it with functions
   defaultRules = [
     # control flow structures
+    # Function · CS.Program
+    # Lower the Program syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    return new JS.Program [] unless body?
     [CS.Program, ({body, inScope, options}) ->
       return new JS.Program [] unless body?
       block = stmt body
@@ -772,6 +1038,9 @@ class exports.Compiler
         if block.instanceof JS.BlockStatement then block.body
         else [block]
       # a statement that lowers to several (a named share) comes back as a block: splice it in
+      # Function · flattenBlocks
+      # Remove redundant block nesting while preserving the order of emitted statements.
+      # Example    flattenBlocks s.body
       flattenBlocks = (stmts) -> concatMap stmts, (s) ->
         if s.instanceof JS.BlockStatement then flattenBlocks s.body
         else if s.instanceof JS.EmptyStatement then []
@@ -779,6 +1048,9 @@ class exports.Compiler
       block = flattenBlocks block
 
       # Push function declaration helpers, unshift all other types (VariableDeclarations, etc.)
+      # Callback · partition
+      # Separate hoisted function helpers from initializers whose execution order matters.
+      # Example    helper.instanceof JS.FunctionDeclaration
       [fnDeclHelpers, otherHelpers] = partition enabledHelpers, (helper) -> helper.instanceof JS.FunctionDeclaration
       [].push.apply block, fnDeclHelpers
       [].unshift.apply block, otherHelpers
@@ -787,9 +1059,10 @@ class exports.Compiler
       # one declaration per name: a variable assigned twice at the top level is declared once
       decls = []
       seenNames = {}
-      for d in nub concatMap block, declarationsNeededRecursive
-        if d.instanceof JS.GenSym then decls.push d
-        else unless owns seenNames, d.name
+      targets = []
+      assignedIdentifiers statement, targets forEvery statement in block
+      forEvery d in targets
+        unless owns seenNames, d.name
           seenNames[d.name] = yes
           decls.push d
       if decls.length > 0
@@ -801,6 +1074,9 @@ class exports.Compiler
       # generate node
       if options.modules is 'esm'
         # imports first, in source order; everything else keeps its order
+        # Callback · partition
+        # Move static imports out of the body before introducing a program wrapper.
+        # Example    s.instanceof JS.ImportDeclaration
         [imports, rest] = partition block, (s) -> s.instanceof JS.ImportDeclaration
         block = imports.concat rest
       pkg = require './../package.json'
@@ -808,7 +1084,7 @@ class exports.Compiler
         # CommonJS: `share X` after `share {a}` would clobber the named exports
         seenNamed = no
         for st in topLevelStatements(@body) when st.instanceof CS.Share
-          if st.isAll or (st.expression instanceof CS.ObjectInitialiser and st.expression.members.length and (st.expression.members.every (m) -> m.key instanceof CS.Identifier or m.key instanceof CS.String))
+          if st.isAll or CS.isNamedShare st.expression
             seenNamed = yes
           else if seenNamed
             compileError st, 'share X would overwrite the named shares above it', {code: 'MS3003', why: 'In CommonJS output share X becomes module.exports = X, which replaces the object the named shares were written to.', fix: 'put share X first, or make it a named share too: share {X}.'}
@@ -820,25 +1096,42 @@ class exports.Compiler
       ]
       program
     ]
+    # Function · CS.Block
+    # Lower the Block syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    switch statements.length
     [CS.Block, ({statements}) ->
       switch statements.length
         when 0 then new JS.EmptyStatement
         when 1 then new stmt statements[0]
+        # Callback · concatMap
+        # Discard empty statements while flattening nested statements into a JavaScript block.
+        # Example    else new JS.BlockStatement concatMap statements, (s) -> …
         else new JS.BlockStatement concatMap statements, (s) ->
           if s.instanceof JS.EmptyStatement then []
           else if s.instanceof JS.BlockStatement then map s.body, stmt
           else if s.instanceof JS.SequenceExpression then map s.expressions, stmt
           else [stmt s]
     ]
+    # Function · CS.SeqOp
+    # Lower the SeqOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.SequenceExpression [left, right]
     [CS.SeqOp, ({left, right}) -> new JS.SequenceExpression [left, right]]
+    # Function · CS.Conditional
+    # Lower the Conditional syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    alternate = forceBlock alternate unless alternate.instanceof JS.IfStatement
     [CS.Conditional, ({condition, consequent, alternate, ancestry}) ->
       if alternate?
-        throw new Error 'Conditional with non-null alternate requires non-null consequent no big deal take a look at your code. Are you sure you are following the KOFU principles of writing Unfancy Typed JavaScript. If you think that you found a bug in the language this error is generated from src/compiler.mamba help me improve it' unless consequent?
+        # An empty then arm represents a missing value. forceBlock below
+        # keeps that arm empty without running the alternate unconditionally.
         alternate = forceBlock alternate unless alternate.instanceof JS.IfStatement
       if alternate? or ancestry[0]?.instanceof CS.Conditional
         consequent = forceBlock consequent
       new JS.IfStatement (expr condition), (stmt consequent), alternate
     ]
+    # Function · CS.ForIn
+    # Lower the ForIn syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    target = expr target
     [CS.ForIn, ({valAssignee, keyAssignee, target, step, filter, body, compile}) ->
       # the iterable, step and filter may themselves be statements compiled from
       # expressions (a comprehension inside a comprehension): make them expressions
@@ -863,6 +1156,9 @@ class exports.Compiler
         # a non-literal step is read once, before the loop
         stepVar = genSym 'step'
         stepDecls.push new JS.VariableDeclarator stepVar, step
+      # Function · increment
+      # Check stepIsOne then new JS.UpdateExpression '++', yes, x before continuing in CS.ForIn.
+      # Example    increment i
       increment = (x) ->
         if stepIsOne then new JS.UpdateExpression '++', yes, x
         else new JS.AssignmentExpression '+=', x, stepVar
@@ -877,15 +1173,14 @@ class exports.Compiler
         toVar = rightJs
         decls = []
         unless from?
-          if needsCaching @target.left
-            fromVar = genSym 'from'
-            decls.push new JS.VariableDeclarator fromVar, leftJs
+          # Evaluate the start before the end, even when reading a getter or
+          # a variable the end expression can change.
+          fromVar = genSym "from"
+          decls.push new JS.VariableDeclarator fromVar, leftJs
         unless to?
-          # the upper bound is read once, before the loop (a body that grows the list it counts
-          # over must not move the finish line), as the old array-building loop did
-          unless @target.right.instanceof CS.Identifier
-            toVar = genSym 'to'
-            decls.push new JS.VariableDeclarator toVar, rightJs
+          # The loop body may reassign the source variable. Keep the original bound.
+          toVar = genSym "to"
+          decls.push new JS.VariableDeclarator toVar, rightJs
         decls.push stepDecls...
         decls.push new JS.VariableDeclarator i, fromVar
         varDeclaration = new JS.VariableDeclaration 'var', decls
@@ -954,12 +1249,18 @@ class exports.Compiler
         block.body.unshift stmt assignment valAssignee, new JS.MemberExpression yes, e, i
       new JS.ForStatement varDeclaration, condition, (increment i), block
     ]
+    # Function · CS.ForOf
+    # Lower the ForOf syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    target = expr target
     [CS.ForOf, ({keyAssignee, valAssignee, target, filter, body}) ->
       target = expr target
       filter = expr filter
       block = forceBlock body
       block.body.push stmt helpers.undef() unless block.body.length
-      e = if @isOwn and needsCaching @target then genSym 'cache' else expr target
+      # Enumerate the same object we read values from. A factory or getter
+      # can return a different object on each access, even without own.
+      reuse = @isOwn or valAssignee?
+      e = if reuse and not (@target.instanceof CS.Identifier, CS.This) then genSym 'cache' otherwise target
       if @filter?
         # TODO: if block only has a single statement, wrap it instead of continuing
         block.body.unshift stmt new JS.IfStatement (negate filter), new JS.ContinueStatement
@@ -970,7 +1271,13 @@ class exports.Compiler
       right = if e is target then e else new JS.AssignmentExpression '=', e, target
       new JS.ForInStatement keyAssignee, right, block
     ]
+    # Function · CS.While
+    # Lower the While syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.WhileStatement (expr condition), forceBlock body
     [CS.While, ({condition, body}) -> new JS.WhileStatement (expr condition), forceBlock body]
+    # Function · CS.Switch
+    # Lower the Switch syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    cases = concat cases
     [CS.Switch, ({expression, cases, alternate}) ->
       cases = concat cases
       unless expression?
@@ -979,13 +1286,27 @@ class exports.Compiler
           c.test = new JS.UnaryExpression '!', c.test
       if alternate?
         cases.push new JS.SwitchCase null, [stmt alternate]
-      for c in cases[...-1] when c.consequent?.length > 0
-        c.consequent.push new JS.BreakStatement
-      new JS.SwitchStatement expression, cases
+      for c in cases[...-1] when c.consequent.length > 0
+        # A terminal statement cannot fall through. Preserve grouped labels
+        # and leave ordinary cases with an explicit, synthetic break.
+        tail = c.consequent[c.consequent.length - 1]
+        unless endsCase tail
+          stop = make JS.BreakStatement
+          stop.generated = yes
+          c.consequent.push stop
+      # Both the selector and each label must be JavaScript expressions.
+      # Example    consider if ready then 1 otherwise 2 evaluates ready once.
+      new JS.SwitchStatement (expr expression), cases
     ]
+    # Function · CS.SwitchCase
+    # Lower the SwitchCase syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.SwitchCase c, []
     [CS.SwitchCase, ({conditions, consequent}) ->
+      # Callback · map
+      # Allocate one switch label for each condition so several conditions can share the same body.
+      # Example    cases = map conditions, (c) -> …
       cases = map conditions, (c) ->
-        new JS.SwitchCase c, []
+        new JS.SwitchCase (expr c), []
       block = stmt consequent
       block = if block?
         if block.instanceof JS.BlockStatement then block.body else [block]
@@ -993,6 +1314,9 @@ class exports.Compiler
       cases[cases.length - 1].consequent = block
       cases
     ]
+    # Function · CS.Try
+    # Lower the Try syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    e = genSym 'e'
     [CS.Try, ({body, catchAssignee, catchBody, finallyBody}) ->
       finallyBlock = if @finallyBody? then forceBlock finallyBody else null
       if @catchBody? or not @finallyBody?
@@ -1005,9 +1329,15 @@ class exports.Compiler
         handlers = []
       new JS.TryStatement (forceBlock body), handlers, finallyBlock
     ]
+    # Function · CS.Throw
+    # Lower the Throw syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.ThrowStatement expression
     [CS.Throw, ({expression}) -> new JS.ThrowStatement expression]
 
     # data structures
+    # Function · CS.Range
+    # Lower the Range syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    rawLeft = if @left.instanceof CS.UnaryNegateOp then -@left.expression.data else @left.data
     [CS.Range, ({left: left_, right: right_, ancestry}) ->
       # enumerate small integral ranges
       if ((@left.instanceof CS.Int) or  ((@left.instanceof CS.UnaryNegateOp) and  @left.expression.instanceof CS.Int)) and
@@ -1016,16 +1346,22 @@ class exports.Compiler
         rawRight = if @right.instanceof CS.UnaryNegateOp then -@right.expression.data else @right.data
         if (Math.abs rawLeft - rawRight) <= 20
           range = if @isInclusive then [rawLeft..rawRight] else [rawLeft...rawRight]
+          # Callback · map
+          # Check n < 0 then new JS.UnaryExpression '-', new JS.Literal -n else new JS.Literal n before
+          # continuing in CS.Range.
+          # Example    (n) -> if n < 0 then new JS.UnaryExpression '-', new JS.Literal -n else new JS.Literal n
           return new JS.ArrayExpression map range, (n) -> if n < 0 then new JS.UnaryExpression '-', new JS.Literal -n else new JS.Literal n
 
       accum = genSym 'accum'
       body = [stmt new JS.AssignmentExpression '=', accum, new JS.ArrayExpression []]
 
-      if needsCaching left_
+      # Snapshot dynamic bounds in source order. The lowered JS nodes no longer
+      # carry MambaScript effect information and even a property read can call a getter.
+      unless (staticIntValue @left)?
         left = genSym 'from'
         body.push stmt new JS.AssignmentExpression '=', left, left_
       else left = left_
-      if needsCaching right_
+      unless (staticIntValue @right)?
         right = genSym 'to'
         body.push stmt new JS.AssignmentExpression '=', right, right_
       else right = right_
@@ -1042,22 +1378,44 @@ class exports.Compiler
 
       body.push new JS.ForStatement vars, condition, update, stmt new JS.CallExpression (memberAccess accum, 'push'), [i]
       body.push new JS.ReturnStatement accum
+      # Callback · any
+      # Detect whether range expansion runs inside a function before choosing how to invoke the
+      # generated wrapper.
+      # Example    ancestor.instanceof CS.Functions
       if any ancestry, (ancestor) -> ancestor.instanceof CS.Functions
         new JS.CallExpression (memberAccess (new JS.FunctionExpression null, [], new JS.BlockStatement body), 'apply'), [new JS.ThisExpression, new JS.Identifier 'arguments']
       else
         new JS.CallExpression (memberAccess (new JS.FunctionExpression null, [], new JS.BlockStatement body), 'call'), [new JS.ThisExpression]
     ]
+    # Callback · CS.ArrayInitialiser
+    # Lower the ArrayInitialiser syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    [ys, zs] = span members, (x) -> not x.spread
     [CS.ArrayInitialiser, do ->
+      # Function · groupMembers
+      # Split an array into ordinary runs and individual spreads without changing their evaluation
+      # order.
+      # Example    groupMembers zs
       groupMembers = (members) ->
         if members.length is 0 then []
         else
+          # Callback · span
+          # Take the longest prefix of plain elements before processing the next spread.
+          # Example    not x.spread
           [ys, zs] = span members, (x) -> not x.spread
           if ys.length is 0
             sliced = helpers.toArray zs[0].expression
             [ys, zs] = [sliced, zs[1..]]
           else ys = new JS.ArrayExpression map ys, expr
           [ys].concat groupMembers zs
+      # Callback · members
+      # Emit an array literal directly for plain elements and combine groups when a spread supplies
+      # values at runtime.
+      # Example    grouped = map (groupMembers members), expr
       ({members, compile}) ->
+        # Callback · any
+        # Detect the first array spread that requires combining multiple groups.
+        # Example    m.spread
         if any members, (m) -> m.spread
           grouped = map (groupMembers members), expr
           if grouped.length <= 1 then grouped[0]
@@ -1065,7 +1423,14 @@ class exports.Compiler
         else
           new JS.ArrayExpression map members, expr
     ]
+    # Function · CS.Spread
+    # Lower the Spread syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    {spread: yes, expression: expr expression}
     [CS.Spread, ({expression}) -> {spread: yes, expression: expr expression}]
+    # Function · CS.ObjectInitialiser
+    # Lower the ObjectInitialiser syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    return new JS.LabeledStatement (new JS.Identifier label), members[0].labelBody
     [CS.ObjectInitialiser, ({members, ancestry}) ->
       if (label = labelOf this, ancestry)?
         return new JS.LabeledStatement (new JS.Identifier label), members[0].labelBody
@@ -1074,8 +1439,11 @@ class exports.Compiler
         if rests.length > 1
           compileError @members[rests[1]], 'a pattern can collect the rest only once', {code: 'MS1302', why: 'rest... gathers every key that the other members did not name; a second rest... would have nothing left to gather.', fix: 'keep one rest... member, e.g. {id, rest...} = user.'}
       else
-        for m, i in members when m.value?.param? and m.value?.default?
+        for m, i in members when m.value?.param? and m.value.default?
           compileError @members[i].expression, "a default value (= …) only belongs in a destructuring pattern", {code: 'MS1301', why: 'This object is used as a value, so each member must be key: value or a shorthand name; a default only makes sense where values are taken apart.', fix: "write key: value here, or move the default into the pattern that reads this object: {name = 'x'} = obj."}
+        # Callback · any
+        # Choose the temporary-object path for keys whose names must be evaluated at runtime.
+        # Example    m.computed
         if any members, (m) -> m.computed
           # `{[k]: v, a: 1}` -> (ref$ = {}, ref$[k] = v, ref$.a = 1, ref$): insertion order as written
           ref = genSym 'cache'
@@ -1090,6 +1458,9 @@ class exports.Compiler
               seq.push new JS.AssignmentExpression '=', target, m.value
           seq.push ref
           return new JS.SequenceExpression seq
+        # Callback · any
+        # Split object construction around spreads so later properties retain their override order.
+        # Example    m.spread
         if any members, (m) -> m.spread
           # `{defaults..., options..., version: 2}` -> Object.assign({}, defaults, options, {version: 2})
           groups = []
@@ -1105,6 +1476,10 @@ class exports.Compiler
           return new JS.CallExpression (memberAccess (new JS.Identifier 'Object'), 'assign'), [new JS.ObjectExpression []].concat groups
       new JS.ObjectExpression members
     ]
+    # Function · CS.ObjectInitialiserMember
+    # Lower the ObjectInitialiserMember syntax node into JavaScript while preserving the surrounding
+    # expression context.
+    # Example    return {labelBody: stmt expression}
     [CS.ObjectInitialiserMember, ({key, expression, ancestry}) ->
       # the one member of a labeled loop keeps its loop as a statement
       if ancestry[0]?.instanceof(CS.ObjectInitialiser) and labelOf(ancestry[0], ancestry[1..])?
@@ -1116,14 +1491,27 @@ class exports.Compiler
       key = if isIdentifierName keyName then new JS.Identifier keyName else new JS.Literal keyName
       new JS.Property key, value
     ]
+    # Function · CS.DefaultParam
+    # Lower the DefaultParam syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    {param, default: d}
     [CS.DefaultParam, ({param, default: d}) -> {param, default: d}]
+    # Callback · CS.Function
+    # Lower the Function syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    handleParam = (param, original, block, inScope) -> switch
     [CS.Function, CS.BoundFunction, do ->
 
+      # Function · handleParam
+      # Lower a parameter's destructuring or default assignment into the function's entry code.
+      # Example    handleParam param, original, block, inScope
       handleParam = (param, original, block, inScope) -> switch
         when original.instanceof CS.Rest then param # keep these for special processing later
         when original.instanceof CS.Identifier then param
         when original.instanceof CS.MemberAccessOps, CS.ObjectInitialiser, CS.ArrayInitialiser
           p = genSym 'param'
+          # Callback · map
+          # Declare local bindings that would otherwise overwrite names from the enclosing scope.
+          # Example    new JS.Identifier i
           decls = map (intersect inScope, beingDeclared original), (i) -> new JS.Identifier i
           block.body.unshift stmt assignment param, p
           block.body.unshift makeVarDeclaration decls if decls.length
@@ -1134,6 +1522,10 @@ class exports.Compiler
           p
         else throw new Error "Unsupported parameter type: #{original.className} No worries big dog. If you read below you should see why this is the case. If you think that you found a bug in the language this error is generated from src/compiler.mamba help me improve it."
 
+      # Callback · parameters
+      # Prepare formal parameters and function entry statements before lowering the body and its
+      # implicit return.
+      # Example    body = makeReturn body unless generatorTailStays body
       ({parameters, body, ancestry, inScope}) ->
         unless ancestry[0]?.instanceof CS.Constructor
           body = makeReturn body unless generatorTailStays body
@@ -1160,6 +1552,9 @@ class exports.Compiler
             if (paramName.instanceof JS.Identifier) and paramName.name in inScope
               block.body.unshift makeVarDeclaration [paramName]
             block.body.unshift stmt new JS.AssignmentExpression '=', paramName, new JS.ConditionalExpression test, consequent, alternate
+          # Callback · any
+          # Locate a rest parameter so the compiler can assign the remaining arguments to it.
+          # Example    p.rest
           else if any parameters, (p) -> p.rest
             paramName = index = null
             for p, i in parameters when p.rest
@@ -1177,12 +1572,18 @@ class exports.Compiler
             if (paramName.instanceof JS.Identifier) and paramName.name in inScope
               block.body.unshift makeVarDeclaration [paramName]
             block.body.unshift reassignments
+          # Callback · any
+          # Reject multiple rest parameters before computing the argument bounds.
+          # Example    p.rest
           if any parameters, (p) -> p.rest
-            throw new Error 'Parameter lists may not have more than one rest operator .... Give it a rest LOL Couldnt resist. If you think that you found a bug in the language this error is generated from src/compiler.mamba help me improve it'
+            panic make Error 'Parameter lists may not have more than one rest operator.'
 
         performedRewrite = no
         if @instanceof CS.BoundFunction
           newThis = genSym 'this'
+          # Callback · generateMutatingWalker
+          # Build a traversal that can replace child nodes in place while keeping their enclosing structure intact.
+          # Example    rewriteThis = generateMutatingWalker -> …
           rewriteThis = generateMutatingWalker ->
             if @instanceof JS.ThisExpression
               performedRewrite = yes
@@ -1198,9 +1599,15 @@ class exports.Compiler
           ]), [new JS.ThisExpression]
         else fn
     ]
+    # Function · CS.Rest
+    # Lower the Rest syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    {rest: yes, expression, isExpression: yes, isStatement: yes}
     [CS.Rest, ({expression}) -> {rest: yes, expression, isExpression: yes, isStatement: yes}]
 
     # TODO: comment
+    # Function · CS.Class
+    # Lower the Class syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    args = []
     [CS.Class, ({nameAssignee, parent, name, ctor, body, compile}) ->
       args = []
       params = []
@@ -1250,6 +1657,9 @@ class exports.Compiler
         block.body.unshift stmt helpers.extends name, parentRef
       block.body.push new JS.ReturnStatement new JS.ThisExpression
 
+      # Callback · generateMutatingWalker
+      # Build a traversal that can replace child nodes in place while keeping their enclosing structure intact.
+      # Example    rewriteThis = generateMutatingWalker -> …
       rewriteThis = generateMutatingWalker ->
         if @instanceof JS.ThisExpression then name
         else if @instanceof JS.FunctionExpression, JS.FunctionDeclaration then this
@@ -1259,6 +1669,10 @@ class exports.Compiler
       iife = new JS.CallExpression (new JS.FunctionExpression null, params, block).g(), args
       if nameAssignee? then assignment nameAssignee, iife else iife
     ]
+    # Function · CS.Constructor
+    # Lower the Constructor syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    tmpName = genSym 'class'
     [CS.Constructor, ({expression}) ->
       tmpName = genSym 'class'
       if @expression.instanceof CS.Functions
@@ -1266,6 +1680,10 @@ class exports.Compiler
       else
         new JS.FunctionDeclaration tmpName, [], new JS.BlockStatement []
     ]
+    # Function · CS.ClassProtoAssignOp
+    # Lower the ClassProtoAssignOp syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    protoMember = memberAccess (memberAccess new JS.ThisExpression, 'prototype'), @assignee.data
     [CS.ClassProtoAssignOp, ({assignee, expression, compile}) ->
       if @expression.instanceof CS.BoundFunction
         compile new CS.ClassProtoAssignOp @assignee, new CS.Function @expression.parameters, @expression.body
@@ -1275,9 +1693,16 @@ class exports.Compiler
     ]
 
     # more complex operations
+    # Function · CS.AssignOp
+    # Lower the AssignOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    assignment assignee, expression, usedAsExpression this, ancestry
     [CS.AssignOp, ({assignee, expression, ancestry}) ->
       assignment assignee, expression, usedAsExpression this, ancestry
     ]
+    # Function · CS.CompoundAssignOp
+    # Lower the CompoundAssignOp syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    op = switch @op
     [CS.CompoundAssignOp, ({assignee, expression, inScope}) ->
       op = switch @op
         when CS.LogicalAndOp::className         then '&&'
@@ -1317,18 +1742,29 @@ class exports.Compiler
           pre.push new JS.AssignmentExpression '=', c, prop
           prop = c
         assignee = new JS.MemberExpression assignee.computed, obj, prop if pre.length
-      once = (node) -> if pre.length then new JS.SequenceExpression pre.concat [node] else node
+      # Function · once
+      # Evaluate receiver and key temporaries before the conditional write.
+      # Example    getRow()[key()] or= value evaluates each call once.
+      once = (node) -> if pre.length then new JS.SequenceExpression pre.concat [node] otherwise node
 
       switch op
         when '&&', '||'
           once new JS.LogicalExpression op, assignee, new JS.AssignmentExpression '=', assignee, expr expression
         when '?'
-          condition = new JS.BinaryExpression '!=', (new JS.Literal null), assignee
-          once new JS.ConditionalExpression condition, assignee, new JS.AssignmentExpression '=', assignee, expr expression
-        when '**'
-          new JS.AssignmentExpression '=', assignee, helpers.exp assignee, expr expression
+          # Keep the value tested for existence. A getter can return something
+          # different on the next read, even if the receiver was cached.
+          current = assignee
+          if assignee.instanceof JS.MemberExpression
+            current = genSym 'value'
+            pre.push make JS.AssignmentExpression '=', current, assignee
+          condition = make JS.BinaryExpression '!=', (make JS.Literal nothing), current
+          once make JS.ConditionalExpression condition, current, make JS.AssignmentExpression '=', assignee, expr expression
         else new JS.AssignmentExpression "#{op}=", assignee, expr expression
     ]
+    # Function · CS.ChainedComparisonOp
+    # Lower the ChainedComparisonOp syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    return expression unless @expression.left.instanceof CS.ComparisonOps
     [CS.ChainedComparisonOp, ({expression, compile}) ->
       return expression unless @expression.left.instanceof CS.ComparisonOps
       left = expression.left.right
@@ -1342,75 +1778,69 @@ class exports.Compiler
       new JS.LogicalExpression '&&', lhs, new JS.BinaryExpression expression.operator, left, expression.right
     ]
 
+    # Function · CS.Super
+    # Lower the Super syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    superNode = this
     [CS.Super, ({arguments: args, compile, inScope, ancestry}) ->
       superNode = this
       # `super a, b` -> parent.call(this, a, b); `super args...` -> parent.apply(this, [a].concat(args))
+      # Function · superCall
+      # Invoke an inherited implementation with the current instance as its receiver.
+      # Example    superCall target
       superCall = (target) ->
+        # Callback · any
+        # Use an argument array for a call containing a runtime spread.
+        # Example    m.spread
         if any args, (m) -> m.spread
           new JS.CallExpression (memberAccess target, 'apply'), [new JS.ThisExpression, compile new CS.ArrayInitialiser superNode.arguments]
         else
           new JS.CallExpression (memberAccess target, 'call'), [new JS.ThisExpression].concat (map args, expr)
+      # Callback · find
+      # Use (node instanceof CS.Class) or (node.assignee instanceof CS.ProtoMemberAccessOp) to compute the
+      # value needed by CS.Super.
+      # Example    classNode = find ancestry, (node) => …
       classNode = find ancestry, (node) =>
         (node instanceof CS.Class) or (node.assignee instanceof CS.ProtoMemberAccessOp)
 
       classPositionInAncestry = ancestry.indexOf(classNode)
-      classAssignNode = ancestry[ ancestry.indexOf(classNode) - 1]
+      # Resolve the class binding once. Anonymous blueprints use a generated
+      # identifier shared with the constructor. Re-reading the parent would
+      # evaluate an expression twice and loses the receiver for inheritsFrom this.
+      isStatic = no
+      if classNode instanceof CS.Class
+        binding = compile classNode.name
+        functionName = 'constructor'
+        forEvery ancestor in ancestry[0...classPositionInAncestry].reverse()
+          if ancestor.assignee?
+            key = ancestor.assignee
+            if key instanceof CS.MemberAccessOp
+              isStatic = yes
+              functionName = key.memberName
+            otherwise
+              # Preserve numeric zero and non-identifier keys such as 'read-all'.
+              # memberAccess selects bracket notation for both forms.
+              functionName = key.data
+            break
+      otherwise
+        binding = new JS.Identifier classNode.assignee.expression.data
+        functionName = classNode.assignee.memberName
 
-      className = null
-      functionName = null
-      isStatic = false
-      isProtoMemberAccess = classNode.assignee instanceof CS.ProtoMemberAccessOp
-
-      switch
-        when classNode instanceof CS.Class
-          className = classNode.name.data
-          functionName = do ->
-            searchableNodes = [];
-            for i, n in ancestry
-              break if n is classPositionInAncestry
-              searchableNodes.unshift i
-            assignableNode = find searchableNodes, (node) => node.assignee?
-            return 'constructor' unless assignableNode?
-
-            switch
-              when assignableNode.assignee instanceof CS.MemberAccessOp
-                isStatic = true
-                assignableNode.assignee.memberName
-              when assignableNode.assignee instanceof CS.Identifier
-                assignableNode.assignee.data
-
-        when classNode instanceof CS.AssignOp
-          isStatic = false
-          className = classNode.assignee.expression.data
-          functionName = classNode.assignee.memberName
-
-      if className is 'class'
-        if args.length > 0
-          return superCall (memberAccess (memberAccess (new JS.Identifier classNode.parent.data) , 'prototype'), functionName)
-        else
-          return new JS.CallExpression (memberAccess (memberAccess (memberAccess (new JS.Identifier classNode.parent.data) , 'prototype'), functionName), 'apply'), [
-            new JS.ThisExpression
-            new JS.Identifier 'arguments'
-          ]
-
+      parent = memberAccess binding, '__super__'
       if isStatic
-        if args.length is 0
-          new JS.CallExpression (memberAccess (memberAccess (memberAccess (memberAccess (new JS.Identifier className) , '__super__'), 'constructor'),  functionName), 'apply'), [
-            new JS.ThisExpression
-            new JS.Identifier 'arguments'
-          ]
-        else
-          superCall (memberAccess (memberAccess (memberAccess (new JS.Identifier className) , '__super__'), 'constructor'), functionName)
-      else
-        if args.length is 0
-          new JS.CallExpression (memberAccess (memberAccess (memberAccess (new JS.Identifier className) , '__super__'), functionName), 'apply'), [
-            new JS.ThisExpression
-            new JS.Identifier 'arguments'
-          ]
-        else
-          superCall (memberAccess (memberAccess (new JS.Identifier className) , '__super__'), functionName)
+        parent = memberAccess parent, 'constructor'
+      target = memberAccess parent, functionName
+      if args.length is 0
+        new JS.CallExpression (memberAccess target, 'apply'), [
+          new JS.ThisExpression
+          new JS.Identifier 'arguments'
+        ]
+      otherwise
+        superCall target
     ]
 
+    # Function · CS.Module
+    # Lower the Module syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.FunctionExpression null, [new JS.Identifier(ident.name)], body
     [CS.Module, ({ident, body}) ->
       if ident.name?
         new JS.CallExpression new JS.Identifier('_module_'), [
@@ -1427,6 +1857,9 @@ class exports.Compiler
           args.unshift cur.property.name
           cur = cur.object
         literalName = args.join '.'
+        # Callback · args.map
+        # Convert the argument names to identifier nodes while preserving their call order.
+        # Example    new JS.Identifier i
         argsLiteral = args.map (i) -> new JS.Identifier i
 
         new JS.CallExpression new JS.Identifier('_module_'), [
@@ -1435,19 +1868,26 @@ class exports.Compiler
         ]
     ]
 
+    # Function · CS.FunctionApplication
+    # Lower the FunctionApplication syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    lhs = @function
     [CS.FunctionApplication, ({function: fn, arguments: args, compile}) ->
+      # Callback · any
+      # Choose the spread-call path that retains the receiver of a method call.
+      # Example    m.spread
       if any args, (m) -> m.spread
         lhs = @function
-        context = new CS.Null
-        if needsCaching @function
-          context = new CS.GenSym 'cache'
-          lhs = if @function.instanceof CS.StaticMemberAccessOps
-            new @function.constructor (new CS.AssignOp context, lhs.expression), @function.memberName
-          else if @function.instanceof CS.DynamicMemberAccessOps
-            new @function.constructor (new CS.AssignOp context, lhs.expression), @function.indexingExpr
-          else new CS.AssignOp context, lhs
-        else if lhs.instanceof CS.MemberAccessOps
+        # Standalone calls have no receiver. A method call must instead reuse
+        # its owner without re-evaluating a factory or a computed index.
+        # Example    factory()[name](args...) invokes factory exactly once.
+        context = new CS.Undefined
+        if lhs.instanceof CS.MemberAccessOps
           context = lhs.expression
+          if needsCaching context
+            context = new CS.GenSym 'cache'
+            key = if lhs.instanceof CS.StaticMemberAccessOps then lhs.memberName otherwise lhs.indexingExpr
+            lhs = new lhs.constructor (new CS.AssignOp context, lhs.expression), key
         if @function.instanceof CS.ProtoMemberAccessOp, CS.DynamicProtoMemberAccessOp
           context = new CS.MemberAccessOp context, 'prototype'
         else if @function.instanceof CS.SoakedProtoMemberAccessOp, CS.SoakedDynamicProtoMemberAccessOp
@@ -1456,33 +1896,56 @@ class exports.Compiler
       else if hasSoak this then compile generateSoak this
       else new JS.CallExpression (expr fn), map args, expr
     ]
+    # Function · CS.SoakedFunctionApplication
+    # Lower the SoakedFunctionApplication syntax node into JavaScript while preserving the surrounding
+    # expression context.
+    # Example    compile generateSoak this
     [CS.SoakedFunctionApplication, ({compile}) -> compile generateSoak this]
+    # Function · CS.NewOp
+    # Lower the NewOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    helpers.construct ctor, compile new CS.ArrayInitialiser @arguments
     [CS.NewOp, ({ctor, arguments: args, compile}) ->
+      # Callback · any
+      # Use the construction helper when the number of constructor arguments is determined at runtime.
+      # Example    m.spread
       if any args, (m) -> m.spread
         helpers.construct ctor, compile new CS.ArrayInitialiser @arguments
       else new JS.NewExpression ctor, map args, expr
     ]
+    # Function · CS.HeregExp
+    # Lower the HeregExp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    args = [expression]
     [CS.HeregExp, ({expression}) ->
       args = [expression]
       if flags = (flag for flag in ['g', 'i', 'm', 's', 'u', 'y', 'd', 'v'] when @flags[flag]).join ''
         args.push new JS.Literal flags
       new JS.NewExpression (new JS.Identifier 'RegExp'), args
     ]
+    # Function · CS.RegExp
+    # Lower the RegExp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    flags = (flag for flag in ['g', 'i', 'm', 's', 'u', 'y', 'd', 'v'] when @flags[flag]).join ''
     [CS.RegExp, ->
       flags = (flag for flag in ['g', 'i', 'm', 's', 'u', 'y', 'd', 'v'] when @flags[flag]).join ''
       # TODO: try/catch for invalid regexps
       re = new RegExp @data, flags
       new JS.Literal re
     ]
+    # Function · CS.ConcatOp
+    # Lower the ConcatOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    plusOp = new JS.BinaryExpression '+', (expr left), expr right
     [CS.ConcatOp, ({left, right, ancestry}) ->
       plusOp = new JS.BinaryExpression '+', (expr left), expr right
       unless ancestry[0].instanceof CS.ConcatOp
         leftmost = plusOp
-        leftmost = leftmost.left while leftmost.left?.left?
+        leftmost = leftmost.left while leftmost.left.left?
         unless (leftmost.left.instanceof JS.Literal) and 'string' is typeof leftmost.left.value
           leftmost.left = new JS.BinaryExpression '+', (new JS.Literal ''), leftmost.left
       plusOp
     ]
+    # Function · CS.MemberAccessOp
+    # Lower the MemberAccessOp syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    access = memberAccess expression, @memberName
     [CS.MemberAccessOp, CS.SoakedMemberAccessOp, ({expression, compile}) ->
       if hasSoak this then expr compile generateSoak this
       else
@@ -1500,28 +1963,49 @@ class exports.Compiler
           @offset += @expression.raw.length
         access
     ]
+    # Function · CS.ProtoMemberAccessOp
+    # Lower the ProtoMemberAccessOp syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    compile node
     [CS.ProtoMemberAccessOp, CS.SoakedProtoMemberAccessOp, ({expression, compile}) ->
       if hasSoak this then expr compile generateSoak this
       else memberAccess (memberAccess expression, 'prototype'), @memberName
     ]
+    # Function · CS.DynamicMemberAccessOp
+    # Lower the DynamicMemberAccessOp syntax node into JavaScript while preserving the surrounding
+    # expression context.
+    # Example    compile node
     [CS.DynamicMemberAccessOp, CS.SoakedDynamicMemberAccessOp, ({expression, indexingExpr, compile}) ->
       if hasSoak this then expr compile generateSoak this
       else dynamicMemberAccess expression, indexingExpr
     ]
+    # Function · CS.DynamicProtoMemberAccessOp
+    # Lower the DynamicProtoMemberAccessOp syntax node into JavaScript while preserving the surrounding
+    # expression context.
+    # Example    compile node
     [CS.DynamicProtoMemberAccessOp, CS.SoakedDynamicProtoMemberAccessOp, ({expression, indexingExpr, compile}) ->
       if hasSoak this then expr compile generateSoak this
       else dynamicMemberAccess (memberAccess expression, 'prototype'), indexingExpr
     ]
+    # Function · CS.Slice
+    # Convert each supplied bound to an expression before passing it to slice.
+    # Conditional bounds can arrive as statements. The inclusive end also needs
+    # to move one place to the right because JavaScript excludes the end index.
+    # Example    items[..(if short then 1 otherwise 3)] returns two or four items.
     [CS.Slice, ({expression, left, right}) ->
-      args = if left? then [left] else if right? then [new JS.Literal 0] else []
+      args = if left? then [expr left] else if right? then [new JS.Literal 0] else []
       if right?
+        right = expr right
         args.push if @isInclusive
-          if (right.instanceof JS.Literal) and typeof right.data is 'number'
-          then new JS.Literal right.data + 1
+          if (right.instanceof JS.Literal) and typeof right.value is 'number' and right.value >= 0
+          then new JS.Literal right.value + 1
           else new JS.LogicalExpression '||', (new JS.BinaryExpression '+', (new JS.UnaryExpression '+', right), new JS.Literal 1), new JS.Literal 9e9
         else right
       new JS.CallExpression (memberAccess expression, 'slice'), args
     ]
+    # Function · CS.ExistsOp
+    # Lower the ExistsOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    left = expr left
     [CS.ExistsOp, ({left, right, ancestry, inScope}) ->
       left = expr left
       right = expr right
@@ -1533,6 +2017,10 @@ class exports.Compiler
       if e is left then node
       else new JS.SequenceExpression [(new JS.AssignmentExpression '=', e, left), node]
     ]
+    # Function · CS.UnaryExistsOp
+    # Lower the UnaryExistsOp syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    nullTest = new JS.BinaryExpression '!=', (new JS.Literal null), expression
     [CS.UnaryExistsOp, ({expression, inScope}) ->
       nullTest = new JS.BinaryExpression '!=', (new JS.Literal null), expression
       if (expression.instanceof JS.Identifier) and expression.name not in inScope
@@ -1540,15 +2028,32 @@ class exports.Compiler
         new JS.LogicalExpression '&&', typeofTest, nullTest
       else nullTest
     ]
+    # Callback · CS.DoOp
+    # Lower the DoOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    args = for param, index in params
     [CS.DoOp, do ->
+      # Function · deriveArgsFromParams
+      # Resolve implicit arguments before lowering the call. A rest binding
+      # consumes remaining arguments and contributes none of its own. A bare
+      # pattern starts empty so its own field defaults can run.
+      # Example    do (items...) -> items.length yields zero.
       deriveArgsFromParams = (params) ->
-        args = for param, index in params
-          switch
-            when param.instanceof CS.DefaultParam
-              params[index] = param.param
-              param.default
-            when param.instanceof CS.Identifier, CS.MemberAccessOp then param
-            else helpers.undef()
+        args = []
+        forEvery param, index in params when not param.instanceof CS.Rest
+          if param.instanceof CS.DefaultParam
+            params[index] = param.param
+            args.push param.default
+          otherwise if param.instanceof CS.ArrayInitialiser
+            args.push make CS.ArrayInitialiser []
+          otherwise if param.instanceof CS.ObjectInitialiser
+            args.push make CS.ObjectInitialiser []
+          otherwise
+            args.push param
+        args
+      # Callback · expression
+      # Lower an immediate invocation, retaining the binding when the function expression is assigned a
+      # name.
+      # Example    args = []
       ({expression, compile}) ->
         args = []
         if (@expression.instanceof CS.AssignOp) and @expression.expression.instanceof CS.Functions
@@ -1557,76 +2062,217 @@ class exports.Compiler
           args = deriveArgsFromParams @expression.parameters
         compile new CS.FunctionApplication @expression, args
     ]
+    # Function · CS.Return
+    # Lower the Return syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.ReturnStatement expr e
     [CS.Return, ({expression: e}) -> new JS.ReturnStatement expr e]
+    # Function · CS.Break
+    # Lower the Break syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    checkLoopLabel this, ancestry, 'bail' if @label
     [CS.Break, ({ancestry}) ->
       checkLoopLabel this, ancestry, 'bail' if @label
       new JS.BreakStatement (if @label then new JS.Identifier @label else null)
     ]
+    # Function · CS.Continue
+    # Lower the Continue syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    checkLoopLabel this, ancestry, 'keepGoing' if @label
     [CS.Continue, ({ancestry}) ->
       checkLoopLabel this, ancestry, 'keepGoing' if @label
       new JS.ContinueStatement (if @label then new JS.Identifier @label else null)
     ]
+    # Function · CS.Debugger
+    # Lower the Debugger syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.DebuggerStatement
     [CS.Debugger, -> new JS.DebuggerStatement]
 
     # straightforward operators
+    # Function · CS.ExpOp
+    # Lower the ExpOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.BinaryExpression '**', (expr left), expr right
     [CS.ExpOp, ({left, right}) ->
-      helpers.exp (expr left), expr right
+      new JS.BinaryExpression '**', (expr left), expr right
     ]
+    # Function · CS.DivideOp
+    # Lower the DivideOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.BinaryExpression '/', (expr left), expr right
     [CS.DivideOp, ({left, right}) -> new JS.BinaryExpression '/', (expr left), expr right]
+    # Function · CS.MultiplyOp
+    # Lower the MultiplyOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.BinaryExpression '*', (expr left), expr right
     [CS.MultiplyOp, ({left, right}) -> new JS.BinaryExpression '*', (expr left), expr right]
+    # Function · CS.RemOp
+    # Lower the RemOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.BinaryExpression '%', (expr left), expr right
     [CS.RemOp, ({left, right}) -> new JS.BinaryExpression '%', (expr left), expr right]
+    # Function · CS.PlusOp
+    # Lower the PlusOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.BinaryExpression '+', (expr left), expr right
     [CS.PlusOp, ({left, right}) -> new JS.BinaryExpression '+', (expr left), expr right]
+    # Function · CS.SubtractOp
+    # Lower the SubtractOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.BinaryExpression '-', (expr left), expr right
     [CS.SubtractOp, ({left, right}) -> new JS.BinaryExpression '-', (expr left), expr right]
 
+    # Function · CS.OfOp
+    # Lower the OfOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.BinaryExpression 'in', (expr left), expr right
     [CS.OfOp, ({left, right}) -> new JS.BinaryExpression 'in', (expr left), expr right]
+    # Function · CS.InOp
+    # Lower the InOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    switch right.elements.length
     [CS.InOp, ({left, right}) ->
+      # Short lists compare values directly. Normalize control flow before
+      # selecting a strategy so a consider expression can appear here too.
+      left = expr left
       if (right.instanceof JS.ArrayExpression) and right.elements.length < 5
         switch right.elements.length
           when 0
             if needsCaching @left
-              # TODO: only necessary if value is used, which is almost always
               new JS.SequenceExpression [left, new JS.Literal false]
             else new JS.Literal false
           when 1
             new JS.BinaryExpression '===', left, right.elements[0]
           else
-            if needsCaching @left
-              helpers.in (expr left), expr right
+            # Only inline literal candidates. Evaluating an array can call
+            # getters or functions after the first matching element.
+            # Callback · isDynamic
+            # Non-literal values must be read before membership is decided.
+            # Example    1 in [1, notify()] still calls notify.
+            isDynamic = (element) -> not (element.instanceof JS.Literal)
+            if needsCaching(@left) or any right.elements, isDynamic
+              helpers.in left, expr right
             else
+              # Callback · map
+              # Test one candidate with strict equality before combining the individual membership checks.
+              # Example    new JS.BinaryExpression '===', left, e
               comparisons = map right.elements, (e) -> new JS.BinaryExpression '===', left, e
+              # Callback · foldl1
+              # Join membership tests with short-circuit OR so later comparisons stop after a match.
+              # Example    new JS.LogicalExpression '||', l, r
               foldl1 comparisons, (l, r) -> new JS.LogicalExpression '||', l, r
       else
-        helpers.in (expr left), expr right
+        helpers.in left, expr right
     ]
+    # Function · CS.ExtendsOp
+    # Lower the ExtendsOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    helpers.extends (expr left), expr right
     [CS.ExtendsOp, ({left, right}) -> helpers.extends (expr left), expr right]
+    # Function · CS.InstanceofOp
+    # Lower the InstanceofOp syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    new JS.BinaryExpression 'instanceof', (expr left), expr right
     [CS.InstanceofOp, ({left, right}) -> new JS.BinaryExpression 'instanceof', (expr left), expr right]
 
+    # Function · CS.LogicalAndOp
+    # Lower the LogicalAndOp syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    new JS.LogicalExpression '&&', (expr left), expr right
     [CS.LogicalAndOp, ({left, right}) -> new JS.LogicalExpression '&&', (expr left), expr right]
+    # Function · CS.LogicalOrOp
+    # Lower the LogicalOrOp syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    new JS.LogicalExpression '||', (expr left), expr right
     [CS.LogicalOrOp, ({left, right}) -> new JS.LogicalExpression '||', (expr left), expr right]
 
+    # Function · CS.EQOp
+    # Lower the EQOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.BinaryExpression '===', (expr left), expr right
     [CS.EQOp , ({left, right}) -> new JS.BinaryExpression '===', (expr left), expr right]
+    # Function · CS.NEQOp
+    # Lower the NEQOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.BinaryExpression '!==', (expr left), expr right
     [CS.NEQOp , ({left, right}) -> new JS.BinaryExpression '!==', (expr left), expr right]
+    # Function · CS.GTEOp
+    # Lower the GTEOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.BinaryExpression '>=', (expr left), expr right
     [CS.GTEOp , ({left, right}) -> new JS.BinaryExpression '>=', (expr left), expr right]
+    # Function · CS.GTOp
+    # Lower the GTOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.BinaryExpression '>', (expr left), expr right
     [CS.GTOp , ({left, right}) -> new JS.BinaryExpression '>', (expr left), expr right]
+    # Function · CS.LTEOp
+    # Lower the LTEOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.BinaryExpression '<=', (expr left), expr right
     [CS.LTEOp , ({left, right}) -> new JS.BinaryExpression '<=', (expr left), expr right]
+    # Function · CS.LTOp
+    # Lower the LTOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.BinaryExpression '<', (expr left), expr right
     [CS.LTOp , ({left, right}) -> new JS.BinaryExpression '<', (expr left), expr right]
 
+    # Function · CS.BitAndOp
+    # Lower the BitAndOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.BinaryExpression '&', (expr left), expr right
     [CS.BitAndOp , ({left, right}) -> new JS.BinaryExpression '&', (expr left), expr right]
+    # Function · CS.BitOrOp
+    # Lower the BitOrOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.BinaryExpression '|', (expr left), expr right
     [CS.BitOrOp , ({left, right}) -> new JS.BinaryExpression '|', (expr left), expr right]
+    # Function · CS.BitXorOp
+    # Lower the BitXorOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.BinaryExpression '^', (expr left), expr right
     [CS.BitXorOp , ({left, right}) -> new JS.BinaryExpression '^', (expr left), expr right]
+    # Function · CS.LeftShiftOp
+    # Lower the LeftShiftOp syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    new JS.BinaryExpression '<<', (expr left), expr right
     [CS.LeftShiftOp , ({left, right}) -> new JS.BinaryExpression '<<', (expr left), expr right]
+    # Function · CS.SignedRightShiftOp
+    # Lower the SignedRightShiftOp syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    new JS.BinaryExpression '>>', (expr left), expr right
     [CS.SignedRightShiftOp , ({left, right}) -> new JS.BinaryExpression '>>', (expr left), expr right]
+    # Function · CS.UnsignedRightShiftOp
+    # Lower the UnsignedRightShiftOp syntax node into JavaScript while preserving the surrounding
+    # expression context.
+    # Example    new JS.BinaryExpression '>>>', (expr left), expr right
     [CS.UnsignedRightShiftOp , ({left, right}) -> new JS.BinaryExpression '>>>', (expr left), expr right]
 
+    # Function · CS.PreDecrementOp
+    # Lower the PreDecrementOp syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    new JS.UpdateExpression '--', yes, expr e
     [CS.PreDecrementOp, ({expression: e}) -> new JS.UpdateExpression '--', yes, expr e]
+    # Function · CS.PreIncrementOp
+    # Lower the PreIncrementOp syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    new JS.UpdateExpression '++', yes, expr e
     [CS.PreIncrementOp, ({expression: e}) -> new JS.UpdateExpression '++', yes, expr e]
+    # Function · CS.PostDecrementOp
+    # Lower the PostDecrementOp syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    new JS.UpdateExpression '--', no, expr e
     [CS.PostDecrementOp, ({expression: e}) -> new JS.UpdateExpression '--', no, expr e]
+    # Function · CS.PostIncrementOp
+    # Lower the PostIncrementOp syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    new JS.UpdateExpression '++', no, expr e
     [CS.PostIncrementOp, ({expression: e}) -> new JS.UpdateExpression '++', no, expr e]
+    # Function · CS.UnaryPlusOp
+    # Lower the UnaryPlusOp syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    new JS.UnaryExpression '+', expr e
     [CS.UnaryPlusOp, ({expression: e}) -> new JS.UnaryExpression '+', expr e]
+    # Function · CS.UnaryNegateOp
+    # Lower the UnaryNegateOp syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    new JS.UnaryExpression '-', expr e
     [CS.UnaryNegateOp, ({expression: e}) -> new JS.UnaryExpression '-', expr e]
+    # Function · CS.LogicalNotOp
+    # Lower the LogicalNotOp syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    new JS.UnaryExpression '!', expr e
     [CS.LogicalNotOp, ({expression: e}) -> new JS.UnaryExpression '!', expr e]
+    # Function · CS.BitNotOp
+    # Lower the BitNotOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.UnaryExpression '~', expr e
     [CS.BitNotOp, ({expression: e}) -> new JS.UnaryExpression '~', expr e]
+    # Function · CS.TypeofOp
+    # Lower the TypeofOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.UnaryExpression 'typeof', expr e
     [CS.TypeofOp, ({expression: e}) -> new JS.UnaryExpression 'typeof', expr e]
+    # Function · CS.Grab
+    # Lower the Grab syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    return compile @cjs unless options.modules is 'esm'
     [CS.Grab, ({compile, options, ancestry}) ->
       return compile @cjs unless options.modules is 'esm'
       atTopLevel this, ancestry, 'grab'
@@ -1644,13 +2290,16 @@ class exports.Compiler
           compileError this, 'grab cannot destructure deeper than one level', {code: 'MS3001', why: 'An import binds names, not patterns.', fix: "grab a name or {names} from 'm'."}
       new JS.ImportDeclaration specifiers, src
     ]
+    # Function · CS.Share
+    # Lower the Share syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    return compile @cjs unless options.modules is 'esm'
     [CS.Share, ({compile, options, ancestry, expression}) ->
       return compile @cjs unless options.modules is 'esm'
       atTopLevel this, ancestry, 'share'
       if @isAll
         return new JS.ExportAllDeclaration new JS.Literal @source.data
       e = @expression
-      named = e instanceof CS.ObjectInitialiser and e.members.length > 0 and (e.members.every (m) -> (m.key instanceof CS.Identifier or m.key instanceof CS.String) and not m.computed)
+      named = CS.isNamedShare e
       unless named
         if esmState.defaultShared
           compileError this, 'a file has one default share', {code: 'MS3003', why: 'share X is the default export; an ES module has exactly one.', fix: 'share the others by name: share {helper, other}.'}
@@ -1671,9 +2320,21 @@ class exports.Compiler
       decl = new JS.ExportNamedDeclaration null, specifiers, null
       if pre.length then new JS.BlockStatement pre.concat [decl] else decl
     ]
+    # Function · CS.DynamicImport
+    # Lower the DynamicImport syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    new JS.ImportExpression expr expression
     [CS.DynamicImport, ({expression}) -> new JS.ImportExpression expr expression]
+    # Function · CS.TaggedTemplate
+    # Lower the TaggedTemplate syntax node into JavaScript while preserving the surrounding expression
+    # context.
+    # Example    elements = for q, i in quasis
     [CS.TaggedTemplate, ({tag, quasis, expressions}) ->
       # the raw text is rebuilt from the cooked value (the build compiles without source raw)
+      # Function · escapeRaw
+      # Escape backslashes, backticks and interpolation openings before embedding text in a template
+      # literal.
+      # Example    escapeRaw q.value
       escapeRaw = (s) -> s.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${')
       elements = for q, i in quasis
         el = new JS.TemplateElement
@@ -1682,6 +2343,9 @@ class exports.Compiler
         el
       new JS.TaggedTemplateExpression (expr tag), new JS.TemplateLiteral elements, map expressions, expr
     ]
+    # Function · CS.Yield
+    # Lower the Yield syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    enclosing = null
     [CS.Yield, ({expression: e, ancestry}) ->
       # yield: the enclosing function becomes a generator; constructors and class bodies cannot yield
       enclosing = null
@@ -1699,6 +2363,9 @@ class exports.Compiler
       y.delegate = @isDelegate
       y
     ]
+    # Function · CS.ForFrom
+    # Lower the ForFrom syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    target = expr target
     [CS.ForFrom, ({valAssignee, target, filter, body}) ->
       target = expr target
       filter = expr filter
@@ -1715,6 +2382,9 @@ class exports.Compiler
       loop_.await = @isAwait
       loop_
     ]
+    # Function · CS.AwaitOp
+    # Lower the AwaitOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    for node, i in ancestry
     [CS.AwaitOp, ({expression: e, ancestry}) ->
       # waitForIt: find the enclosing function; constructors and class bodies may not await
       for node, i in ancestry
@@ -1726,13 +2396,25 @@ class exports.Compiler
           throw new Error "waitForIt cannot be used directly in a blueprint body; put it in a method (line #{@line}, column #{@column})"
       new JS.AwaitExpression expr e
     ]
+    # Function · CS.DeleteOp
+    # Lower the DeleteOp syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.UnaryExpression 'delete', expr e
     [CS.DeleteOp, ({expression: e}) -> new JS.UnaryExpression 'delete', expr e]
 
     # primitives
+    # Function · CS.Identifier
+    # Lower the Identifier syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.Identifier @data
     [CS.Identifier, -> new JS.Identifier @data]
+    # Callback · CS.GenSym
+    # Lower the GenSym syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    symbols = []
     [CS.GenSym, do ->
       symbols = []
       memos = []
+      # Callback · inline
+      # Reuse the allocated symbol for a repeated reference instead of generating a second temporary.
+      # Example    symbols.push this
       ->
         if this in symbols then memos[symbols.indexOf this]
         else
@@ -1740,68 +2422,109 @@ class exports.Compiler
           memos.push memo = genSym @data
           memo
     ]
+    # Function · CS.Bool
+    # Lower the Bool syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    return new JS.EmptyStatement if @nodeType is 'struct'
     [CS.Bool, CS.Int, CS.Float, CS.String, ->
       # a struct definition is carried by an Int node for the type walker; it leaves no code behind
       return new JS.EmptyStatement if @nodeType is 'struct'
       new JS.Literal @data
     ]
+    # Function · CS.BigInt
+    # Lower the BigInt syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.BigIntLiteral @data
     [CS.BigInt, -> new JS.BigIntLiteral @data]
+    # Function · CS.Null
+    # Lower the Null syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.Literal null
     [CS.Null, -> new JS.Literal null]
+    # Function · CS.Undefined
+    # Lower the Undefined syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    helpers.undef()
     [CS.Undefined, -> helpers.undef()]
+    # Function · CS.This
+    # Lower the This syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.ThisExpression
     [CS.This, -> new JS.ThisExpression]
+    # Function · CS.JavaScript
+    # Lower the JavaScript syntax node into JavaScript while preserving the surrounding expression context.
+    # Example    new JS.CallExpression (new JS.Identifier 'eval'), [new JS.Literal @data]
     [CS.JavaScript, -> new JS.CallExpression (new JS.Identifier 'eval'), [new JS.Literal @data]]
   ]
 
+  # Method · exports.Compiler.constructor
+  # Index the built-in emitters by node class for this compiler instance.
+  # Example    make exports.Compiler
   constructor: ->
     @rules = {}
-    for [ctors..., handler] in defaultRules
-      for ctor in ctors
-        @addRule ctor, handler
+    forEvery rule in defaultRules
+      handler = rule[rule.length - 1]
+      @addRule ctor, handler forEvery ctor in rule[...-1]
 
+  # Method · exports.Compiler.addRule
+  # Install a handler for one node class and return the compiler so plugins can register more rules.
+  # Example    @addRule ctor, handler
   addRule: (ctor, handler) ->
     @rules[ctor::className] = handler
     this
 
   # TODO: comment
+  # Callback · compile
+  # Create the tree walker once and return the compiler entry point that initializes each program.
+  # Example    inScope = extendScope inScope, concatMap ancestry[0].parameters, beingDeclared
   compile: do ->
-    walk = (fn, inScope, ancestry, options) ->
+    # Function · walk
+    # Visit a node with its ancestors and lexical scope, then dispatch to the matching compilation
+    # rule.
+    # Example    walk e
+    walk = (rules, inScope, ancestry, options) ->
 
-      if (ancestry[0]?.instanceof CS.Function, CS.BoundFunction) and this is ancestry[0].body
+      if this is ancestry[0]?.body and (ancestry[0].instanceof CS.Function, CS.BoundFunction)
         inScope = extendScope inScope, concatMap ancestry[0].parameters, beingDeclared
 
-      ancestry.unshift this
       children = {}
-
-      for childName in @childNodes when this[childName]?
-        children[childName] =
+      # A terminal has no children to observe its ancestry. Leave its
+      # parent's stack in place and allocate each output list just once.
+      if @childNodes.length
+        ancestry.unshift this
+        forEvery childName in @childNodes when this[childName]?
+          child = this[childName]
           if childName in @listMembers
-            for member in this[childName]
-              jsNode = walk.call member, fn, inScope, ancestry, options
-              inScope = extendScope inScope, envEnrichments member, inScope
-              jsNode
-          else
-            child = this[childName]
-            jsNode = walk.call child, fn, inScope, ancestry, options
-            inScope = extendScope inScope, envEnrichments child, inScope
-            jsNode
+            items = children[childName] = make Array child.length
+            forEvery member, index in child
+              items[index] = walk.call member, rules, inScope, ancestry, options
+              inScope = scopeAfter inScope, member
+          otherwise
+            children[childName] = walk.call child, rules, inScope, ancestry, options
+            inScope = scopeAfter inScope, child
+        ancestry.shift()
 
       children.inScope = inScope
       children.ancestry = ancestry
       children.options = options
+      # Function · children.compile
+      # Compile an additional child requested by a rule with the same scope, ancestry and compiler
+      # options.
+      # Example    compile @target.left
       children.compile = (node) ->
-        walk.call node, fn, inScope, ancestry, options
+        walk.call node, rules, inScope, ancestry, options
 
-      do ancestry.shift
-      jsNode = fn.call this, children
+      emitter = rules[@className] orElse defaultRule
+      jsNode = emitter.call this, children
       jsNode.raw = @raw
       jsNode.line = @line
       jsNode.column = @column - 1 # Spidermonkey AST columns are 0-based
       jsNode.offset = @offset
       jsNode
 
+    # Function · generateSymbols
+    # Resolve generated identifiers against the enclosing declarations before printing JavaScript.
+    # Example    generateSymbols this, state
     generateSymbols = do ->
 
-      generatedSymbols = {}
+      # Function · format
+      # Turn a symbol prefix and counter into a readable candidate name before checking for collisions.
+      # Example    format pre, mod
       format = (pre, counter) ->
         if pre
           "#{pre}$#{counter or ''}"
@@ -1812,7 +2535,11 @@ class exports.Compiler
             [div, mod] = divMod counter, 26
             (format pre, div - 1) + format pre, mod
 
-      generateName = (node, {usedSymbols, nsCounters}) ->
+      # Function · generateName
+      # Reuse a symbol's earlier name or allocate a fresh one that avoids collisions with user
+      # bindings.
+      # Example    generateName this, state
+      generateName = (node, {usedSymbols, nsCounters, generatedSymbols}) ->
         if owns generatedSymbols, node.uniqueId
           # if we've already generated a name for this symbol, use it
           generatedSymbols[node.uniqueId]
@@ -1820,60 +2547,88 @@ class exports.Compiler
           # retrieve the next available counter in this symbol's namespace
           nsCounters[node.ns] = if owns nsCounters, node.ns then 1 + nsCounters[node.ns] else 0
           # avoid clashing with anything that is already in scope
-          ++nsCounters[node.ns] while (formatted = format node.ns, nsCounters[node.ns]) in usedSymbols
+          ++nsCounters[node.ns] while usedSymbols.has(formatted = format node.ns, nsCounters[node.ns])
           # save the name for future reference
           generatedSymbols[node.uniqueId] = formatted
 
-      # TODO: comments
+      # Callback · generateMutatingWalker
+      # Reserve temporary names for the current lexical scope only. A nested
+      # function shares the file's reserved names and records just its additions
+      # so sibling functions may use the same safe temporary spelling.
+      # Example    generateMutatingWalker (state) -> …
       generateMutatingWalker (state) ->
-        state.declaredSymbols = extendScope state.declaredSymbols, map (declarationsNeeded this), (id) -> id.name
-        {declaredSymbols, usedSymbols, nsCounters} = state
+        # A named left side is visible to a nested function on its right.
+        # Generated left sides only acquire a spelling during traversal.
+        return this unless @childNodes.length or @instanceof JS.GenSym
+        target = assignmentTarget this
+        if target and target.instanceof JS.Identifier
+          state.declaredSymbols = extendScope state.declaredSymbols, [target.name]
+        {declaredSymbols, usedSymbols, nsCounters, generatedSymbols} = state
         newNode = if @instanceof JS.GenSym
           newNode = new JS.Identifier generateName this, state
-          usedSymbols.push newNode.name
+          unless usedSymbols.has newNode.name
+            usedSymbols.add newNode.name
+            state.added.push newNode.name
           newNode
         else if (@instanceof JS.FunctionExpression, JS.FunctionDeclaration) and not @generated
           params = concatMap @params, collectIdentifiers
-          nsCounters_ = {}
-          nsCounters_[k] = v for own k, v of nsCounters
+          # collectIdentifiers already reserved every source parameter.
+          added = []
           newNode = generateSymbols this,
-            declaredSymbols: union declaredSymbols, params
-            usedSymbols: union usedSymbols, params
-            nsCounters: nsCounters_
+            declaredSymbols: extendScope declaredSymbols, params
+            usedSymbols: usedSymbols
+            generatedSymbols: generatedSymbols
+            added: added
+            nsCounters: Object.assign {}, nsCounters
+          usedSymbols.delete name forEvery name in added
           newNode.body = forceBlock newNode.body
-          undeclared = map (declarationsNeededRecursiveMemo @body), (id) -> id.name
-          undeclared = difference undeclared, map (variableDeclarations @body), (id) -> id.name
-          alreadyDeclared = union declaredSymbols, concatMap @params, collectIdentifiers
+          undeclared = requiredNames @body
+          undeclared = difference undeclared, declaredNames @body
+          alreadyDeclared = extendScope declaredSymbols, concatMap @params, collectIdentifiers
           declNames = nub difference undeclared, alreadyDeclared
+          # Callback · map
+          # Turn the resolved declaration names into JavaScript identifiers in scope order.
+          # Example    new JS.Identifier name
           decls = map declNames, (name) -> new JS.Identifier name
           newNode.body.body.unshift makeVarDeclaration decls if decls.length > 0
           newNode
-        else if @instanceof JS.Program
-          # bare programs: declare generated symbols (e.g. cache$ from destructuring)
-          # that were only named during this pass
-          newNode = generateSymbols this, state
-          undeclared = map (declarationsNeededRecursiveMemo newNode), (id) -> id.name
-          undeclared = difference undeclared, map (variableDeclarations newNode), (id) -> id.name
-          declNames = nub difference undeclared, declaredSymbols
-          decls = map declNames, (name) -> new JS.Identifier name
-          newNode.body.unshift makeVarDeclaration decls if decls.length > 0
-          newNode
         else generateSymbols this, state
-        state.declaredSymbols = extendScope declaredSymbols, map (declarationsNeededRecursiveMemo newNode), (id) -> id.name
+        # Descendants have already extended this scope in traversal order.
+        # Only a newly resolved temporary still needs to be made visible.
+        if target and target isnt newNode.left
+          state.declaredSymbols = extendScope state.declaredSymbols, [newNode.left.name]
         newNode
 
+    # Function · defaultRule
+    # Signal a missing compiler rule and name the node that could not be lowered.
+    # Example    defaultRule.call unknownNode
     defaultRule = ->
-      throw new Error "compile: Non-exhaustive patterns in case: #{@className} no big deal take a look at your code. Are you sure you are following the KOFU principles of writing Unfancy Typed JavaScript If you think that you found a bug in the language this error is generated from src/compiler.mamba help me improve it"
+      throw new Error "compile: Non-exhaustive patterns in case: #{@className}. Check the MambaScript expression and its surrounding block."
 
+    # Callback · ast
+    # Reset per-program helpers, compile the tree and finish resolving generated names and
+    # declarations.
+    # Example    options.bare ?= no
     (ast, options = {}) ->
       options.bare ?= no
       resetHelpers()
       rules = @rules
       inScope = options.inScope ? []
-      jsAST = walk.call ast, (-> (rules[@className] ? defaultRule).apply this, arguments), inScope, [], options
-      jsAST = asyncify generatorify jsAST
+      jsAST = walk.call ast, rules, inScope, [], options
+      # The lowering rules for rest parameters, spreads and case clauses
+      # return fragments for their enclosing rule. Validate the root here,
+      # before any walker needs JavaScript nodes, while the original source
+      # span is available for diagnostics.
+      unless isNode jsAST
+        compileError ast, "cannot compile #{ast.className} on its own",
+          code: 'MS1300'
+          why: 'This fragment needs its enclosing syntax to produce JavaScript.'
+          fix: 'Compile the enclosing function, expression, consider block or program.'
+      jsAST = resolveEffects jsAST
       jsAST = generateSymbols jsAST,
         declaredSymbols: inScope
-        usedSymbols: union jsReserved[..], collectIdentifiers jsAST
+        usedSymbols: make Set jsReserved.concat(collectIdentifiers jsAST)
+        generatedSymbols: Object.create nothing
+        added: []
         nsCounters: {}
       declareTopLevelTemporaries jsAST, inScope

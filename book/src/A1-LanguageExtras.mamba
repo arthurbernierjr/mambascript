@@ -34,9 +34,7 @@ present '--- Pattern matching ---'
 blueprint Point
   constructor: (@x, @y) ->
 pt = make Point 3, 4
-# compiler: the type checker does not yet know the fields a constructor
-# gives an instance and refuses `{x, y} = pt` under --strict; the same
-# pattern on a function's parameter is accepted.
+# Destructure the two constructor fields directly in the parameter list.
 coordinates = ({x, y}) -> "x is #{x} and y is #{y}"
 present coordinates pt
 
@@ -88,8 +86,8 @@ present "#{pre} #{post}"
 [dal, ra..., mim] = [ti, re, fa, sol, la, mi]
 present "#{dal}, #{ra} and #{mim}"
 
-[key, word] = if re > ti then [mi, fa] otherwise [fa, mi]
-present "#{key} and #{word}"
+[lowerNote, upperNote] = if re > ti then [mi, fa] otherwise [fa, mi]
+present "#{lowerNote} and #{upperNote}"
 
 # Bound function
 present '--- Bound function ---'

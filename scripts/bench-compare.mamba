@@ -1,0 +1,81 @@
+# Compare two saved reports without running either benchmark. Keep the
+# reference implementation in the denominator of every speed ratio.
+# Example    npm run bench:compare -- before.json after.json
+grab fs from 'node:fs'
+
+# Function · readReport
+# Load the JSON emitted by bench:ts or by the Kofu browser benchmarks.
+# Example    readReport 'after.json'
+readReport = (file) -> JSON.parse fs.readFileSync(file,'utf8')
+
+# Function · speed
+# Convert throughput or elapsed time to a common scale. Above one means
+# the project is faster than the reference on this particular operation.
+# Example    speed 5,10,no returns 2 for a task taking half as long.
+speed = (project,reference,throughput) ->
+  forEvery value in [project,reference]
+    unless Number.isFinite(value) and value > 0
+      panic make Error 'Expected positive finite measurements'
+  if throughput then project / reference otherwise reference / project
+
+# Function · compilerScores
+# Match by label so a reordered report cannot compare unlike compiler stages.
+# Memory is excluded because the TypeScript run shares the same process.
+# Example    compilerScores report returns one ratio per timed stage.
+compilerScores = (report) ->
+  scores = Object.create nothing
+  forEvery [name,ours,theirs] in report.rows
+    continue if ours.endsWith ' MiB'
+    unit = ours.split(' ')[1]
+    unless unit in ['ms','KiB/s'] and unit is theirs.split(' ')[1]
+      panic make Error "Inconsistent units for #{name}"
+    scores[name] = speed parseFloat(ours), parseFloat(theirs), unit is 'KiB/s'
+  scores
+
+# Function · browserScores
+# Compare medians for the same DOM operation. Hydration has no React
+# counterpart in this harness, so it cannot provide a relative result.
+# Example    browserScores report compares replacement with replacement.
+browserScores = (report) ->
+  scores = Object.create nothing
+  forEvery own name,row of report.timings.Kofu
+    scores[name] = speed row.median, report.timings.React[name]?.median, no
+  scores
+
+# Function · compare
+# Require the same workload labels and flag changes in test conditions.
+# Small shifts in measured ratios can be noise. Show each operation separately.
+# Example    compare previous,current reports speed relative to React or TypeScript.
+compare = (previous,current) ->
+  browser = current.timings?.Kofu?
+  if browser
+    unless previous.timings?.Kofu?
+      panic make Error 'Expected two browser reports'
+    keys = ['count','warmup','node','chromium']
+    score = browserScores
+    present 'Kofu relative to React'
+  otherwise
+    unless previous.rows and current.rows
+      panic make Error 'Expected two compiler reports'
+    keys = ['corpus','mambaBytes','tsBytes','diagnostics']
+    score = compilerScores
+    present 'MambaScript relative to TypeScript'
+  forEvery key in keys when previous[key] isnt current[key]
+    complain "Changed benchmark input (#{key}). Treat shifts as directional."
+  before = score previous
+  after = score current
+  names = Object.keys after
+  unless names.length and names.length is Object.keys(before).length
+    panic make Error 'The workloads differ or are empty'
+  forEvery name in names
+    unless before[name]?
+      panic make Error "No baseline for #{name}"
+    change = 100 * (after[name] / before[name] - 1)
+    direction = if change > 0 then '+' otherwise ''
+    present "#{name} | #{after[name].toFixed(2)}x | #{direction}#{change.toFixed(1)}% relative change"
+  return
+
+files = process.argv.slice 2
+unless files.length is 2
+  panic make Error 'Expected a baseline report and a current report'
+compare readReport(files[0]), readReport(files[1])

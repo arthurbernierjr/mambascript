@@ -1,0 +1,43 @@
+# Measure the runtime loaded by the tests. The Jest transformer also runs this
+# compiler, but Node and Jest give the same file different wrapper offsets.
+# Sharing its filename makes V8 merge unrelated ranges and can count a function
+# twice. Give only the transformer a separate, byte-identical copy.
+# Example    npm run coverage:runtime
+grab fs from 'node:fs'
+grab os from 'node:os'
+grab path from 'node:path'
+grab {spawnSync} from 'node:child_process'
+
+# Function · runCoverage
+# Compile specs from a temporary copy, then run their assertions against lib/.
+# Preserve Jest's failure status, including unmet thresholds, and remove the
+# copy on success, test failures and launch errors.
+# Example    runCoverage ['--runInBand', '--coverage', '--coverageProvider=v8']
+runCoverage = (args) ->
+  root = path.resolve __dirname, '..'
+  temp = fs.mkdtempSync path.join(os.tmpdir(),'mamba-transform-')
+  attempt
+    forEvery name in ['lib','vendor','utils','package.json','tdd/testprocessor.js']
+      fs.cpSync path.join(root,name), path.join(temp,name), {recursive:yes}
+    transform = {}
+    transform['\\.mamba$'] = path.join temp,'tdd','testprocessor.js'
+    # The transformer's host dependencies stay private, but the compiled
+    # specs must import the measured standard library for their implicit _.
+    # Match only this invocation's path, even when TMPDIR contains punctuation.
+    mapper = {}
+    location = path.join temp,'lib','underscore'
+    literal = location.replace /[.*+?^${}()|[\]\\]/g, '\\$&'
+    mapper['^' + literal + '$'] = '<rootDir>/lib/underscore.js'
+    # A staged compiler override would direct the specs away from the measured tree.
+    env = Object.assign {}, process.env
+    thanos env.MAMBA_LIB
+    # Generated tests can contain the temporary stdlib path. Never cache them.
+    command = [require.resolve('jest/bin/jest'),args...,'--no-cache','--transform',JSON.stringify(transform),'--moduleNameMapper',JSON.stringify(mapper)]
+    result = spawnSync process.execPath, command, {cwd:root,stdio:'inherit',env}
+    panic result.error if result.error?
+    panic make Error "Jest terminated by #{result.signal}" if result.signal?
+    result.status
+  regardless
+    fs.rmSync temp, {recursive:yes,force:yes}
+
+process.exitCode = runCoverage process.argv.slice(2)

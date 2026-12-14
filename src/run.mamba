@@ -1,8 +1,14 @@
+# MambaScript · run.mamba
+# Execute compiled CommonJS code with source maps so failures point to the original MambaScript file.
+# Entry points and helpers    patchStackTrace, formatSourcePosition, runMain, runModule
+
 # Node.js-specific support: module loading, sourceMapping errors
 
 path = require 'path'
 Module = require 'module'
-MambaScript = require './module'
+# Source maps need only the compiler core. Importing the public package here
+# installs the require hook before runModule exists when run loads first.
+MambaScript = require './light-module'
 {SourceMapConsumer} = require '../vendor/source-map/lib/source-map'
 
 # NodeJS / V8 have no support for transforming positions in stack traces using
@@ -16,6 +22,9 @@ MambaScript = require './module'
 # compilers can include.
 
 patched = false
+# Function · patchStackTrace
+# Install a stack formatter that can translate emitted positions back to MambaScript source lines.
+# Example    patchStackTrace()
 patchStackTrace = ->
   return if patched
   patched = true
@@ -27,9 +36,16 @@ patchStackTrace = ->
   # unsuitable, because node deletes those objects from the cache if an
   # exception is thrown in the module body.)
 
+  # Function · Error.prepareStackTrace
+  # Format each frame using available source mappings and preserve ordinary frames from other modules.
+  # Example    Error.prepareStackTrace err, stack
   Error.prepareStackTrace = (err, stack) ->
     sourceFiles = {}
 
+    # Function · getSourceMapping
+    # Translate a generated stack location back to its source position using the module's cached source
+    # map.
+    # Example    getSourceMapping fileName, line, column
     getSourceMapping = (filename, line, column) ->
       mapString = Module._sourceMaps[filename]?()
       if mapString
@@ -37,13 +53,16 @@ patchStackTrace = ->
         sourceMap.originalPositionFor {line, column: column - 1}
 
     frames = for frame in stack
-      break if frame.getFunction() is exports.runMain
+      break if frame.getFunction() is runMain
       "  at #{formatSourcePosition frame, getSourceMapping}"
 
     "#{err.toString()}\n#{frames.join '\n'}\n"
 
 # Based on http://v8.googlecode.com/svn/branches/bleeding_edge/src/messages.js
 # Modified to handle sourceMap
+# Function · formatSourcePosition
+# Format one stack frame using the original source location when mapping information is available.
+# Example    formatSourcePosition frame, getSourceMapping
 formatSourcePosition = (frame, getSourceMapping) ->
   fileName = undefined
   fileLocation = ''
@@ -83,9 +102,9 @@ formatSourcePosition = (frame, getSourceMapping) ->
 
     if functionName
       tp = as = ''
-      if typeName and functionName.indexOf typeName
+      if typeName and not functionName.startsWith("#{typeName}.")
         tp = "#{typeName}."
-      if methodName and functionName.indexOf(".#{methodName}") isnt functionName.length - methodName.length - 1
+      if methodName and methodName isnt functionName and not functionName.endsWith(".#{methodName}")
         as = " [as #{methodName}]"
 
       "#{tp}#{functionName}#{as} (#{fileLocation})"
@@ -99,6 +118,9 @@ formatSourcePosition = (frame, getSourceMapping) ->
     fileLocation
 
 # Run JavaScript as a main program - resetting process.argv and module lookup paths
+# Function · runMain
+# Prepare the module cache and search paths so the input behaves like a Node entry point.
+# Example    runMain csSource, jsSource, jsAst, filename
 runMain = (csSource, jsSource, jsAst, filename) ->
   mainModule = new Module '.'
   mainModule.filename = process.argv[1] = filename
@@ -110,10 +132,19 @@ runMain = (csSource, jsSource, jsAst, filename) ->
   mainModule.paths = Module._nodeModulePaths path.dirname filename
   runModule mainModule, jsSource, jsAst, filename
 
+# Function · runModule
+# Install a lazy map for this filename or discard a stale one before Node evaluates the compiled
+# module.
+# Example    runModule mainModule, jsSource, jsAst, filename
 runModule = (module, jsSource, jsAst, filename) ->
   do patchStackTrace
   if jsAst
+    # Function · Module._sourceMaps[filename]
+    # Compute the map lazily when an error needs a location in this source file.
+    # Example    Module._sourceMaps[filename]()
     Module._sourceMaps[filename] = -> "#{MambaScript.sourceMap jsAst, filename}"
+  otherwise
+    delete Module._sourceMaps[filename]
   module._compile jsSource, filename
 
 module.exports = {runMain, runModule}

@@ -1,0 +1,110 @@
+# MambaScript · scanning-contracts.spec.mamba
+# Pin original positions, token values and delimiter errors across the fast
+# lexer and the indentation preprocessor used by the fallback parser.
+{Lexer, tokenize, dumpTokens} = require '../../lib/lexer'
+{Preprocessor} = require '../../lib/preprocessor'
+
+# Suite · Source positions
+# Offsets include original whitespace even when a continuation consumes two bytes.
+# Example    A Windows newline advances one line, just like a Unix newline.
+describe 'lexer input boundaries', ->
+  # Test · Continued lines
+  # Both kinds of continuation must consume the complete CRLF. An embedded
+  # continuation contributes no characters to the decoded string.
+  # Example    A continued ab string contains just two letters.
+  it 'tracks CRLF continuations in code and string data', ->
+    join = '\\' + '\r\n'
+    tokens = dumpTokens 'value = ' + join + '"a' + join + 'b"\nnext = 2'
+    expect(tokens).toContain '2:1 STRING_START'
+    expect(tokens).toContain '= "ab"'
+    expect(tokens).toContain '4:1 IDENT "next"'
+    return
+
+  # Test · Visible token detail
+  # A non-ASCII space separates tokens and a newline announces the coming indent.
+  # Example    The token dump shows both the original escape and the decoded tab.
+  it 'shows the layout flags and decoded value in a token dump', ->
+    tokens = dumpTokens 'if\u2003yes\n  present "a\\tb"'
+    expect(tokens).toContain '1:4 TRUE "yes" [space]'
+    expect(tokens).toContain '[indent-next]'
+    expect(tokens).toContain '= "a\\tb"'
+    return
+
+  # Test · Regular expression boundaries
+  # Reject newlines hidden after an escape or within a character class. A
+  # heregex comment running through EOF must not hide a missing terminator.
+  # Example    An unclosed [abc does not supply a complete pattern.
+  it 'rejects unfinished patterns and reports an unterminated block string', ->
+    forEvery text in ['/a\\\nb/', '/[a\nb]/', '/[abc']
+      expect(-> tokenize text).toThrow /unterminated regular expression/
+    expect(-> tokenize '///abc # tail').toThrow /unclosed heregex/
+    expect(-> tokenize '"""abc').toThrow expect.objectContaining {code:'MS1010',fix:'add the closing """.'}
+    return
+
+  # Test · Diagnostic spans
+  # Extensions can request the default span or specify a wide opening token.
+  # Example    The two-character opener starts at column one and ends at three.
+  it 'computes omitted spans and labels without losing the original position', ->
+    lexer = make Lexer 'ab\nc'
+    expect(-> lexer.fail 'bad',3,'c').toThrow expect.objectContaining {line:2,column:1,endColumn:2}
+    origin = {line:1,column:1,endColumn:3,label:'opened here'}
+    expect(-> lexer.fail 'bad',3,'c',{opener:0,openerLength:2}).toThrow expect.objectContaining {related:[origin]}
+    return
+
+# Suite · PEG preprocessing
+# Test the stack API directly for transitions that a balanced parser never sends.
+# Example    Closing an empty stack must report the unexpected token.
+describe 'preprocessor contexts', ->
+  # Test · Stack invariants
+  # Incorrect closers must leave the context stack empty. Regex braces have
+  # distinct opener names but both close with the ordinary right brace.
+  # Example    A stray dedent cannot silently remove a context.
+  it 'rejects unmatched terminators and balances specialized contexts', ->
+    scanner = make Preprocessor
+    scanner.process ''
+    forEvery closer in ['\uEFFE','\n',']',')','}','end-\\']
+      expect(-> scanner.observe closer).toThrow /Unexpected/
+      expect(scanner.peek()).toBeNull()
+    forEvery opener in ['regexp-{','heregexp-{']
+      scanner.observe opener
+      scanner.observe '}'
+      expect(scanner.peek()).toBeNull()
+    return
+
+  # Test · Literate and trailing comments
+  # Preserve the last line of code and synthesize a newline for a final comment.
+  # Example    A prose heading becomes a comment in literate mode.
+  it 'keeps literate code and finishes comments at EOF', ->
+    text = Preprocessor.process 'Notes\n    value = 3',{literate:yes}
+    expect(text).toContain '#Notes'
+    expect(text).toContain 'value = 3'
+    expect(Preprocessor.process 'value = 3 # end').toBe 'value = 3 # end\n'
+    return
+
+  # Test · Windows continuations
+  # The fallback scanner and grammar must consume the same bytes. Otherwise
+  # a continued string can stall at the carriage return or retain a newline.
+  # Example    Joining the two pieces of a quoted string produces ab.
+  it 'agrees on LF and CRLF in all four string forms and in ordinary code', ->
+    core = require '../../lib/light-module'
+    forEvery ending in ['\n','\r\n']
+      join = '\\' + ending
+      sources = ['value = 1 + ' + join + '2']
+      forEvery quote in ['"', "'", '"""', "'".repeat(3)]
+        sources.push 'value = ' + quote + 'a' + join + 'b' + quote
+      forEvery source, index in sources
+        fast = core.cs2js source,{bare:yes,parser:'fast'}
+        peg = core.cs2js source,{bare:yes,parser:'peg'}
+        expect(peg).toBe fast
+        expect(fast).toContain "'ab'" if index
+    return
+
+  # Test · Partial edits
+  # Stalled scans must become located syntax errors. The fast lexer should
+  # select the interpolation opener even with another bracket still open.
+  # Example    A dangling backslash after a single quote is on line two.
+  it 'points to the unfinished escape or interpolation', ->
+    source = "x = 1\ns = 'a" + '\\'
+    expect(-> Preprocessor.process source).toThrow expect.objectContaining {line:2,column:7}
+    expect(-> tokenize '"#{(name').toThrow expect.objectContaining {code:'MS1011',line:1,column:2}
+    return

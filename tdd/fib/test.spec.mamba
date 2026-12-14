@@ -1,9 +1,23 @@
+# MambaScript · test.spec.mamba
+# Exercise fib through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/fib/test.spec.mamba
+
 fib = require './index'
 
+# Suite · fib
+# Includes is a function, can find the nth fibonacci number.
+# Example    npm test -- --runInBand tdd/fib/test.spec.mamba
 describe 'fib', ->
+  # Test · is a function
+  # Check that fib is callable before relying on it in the remaining examples.
+  # Example    expect(typeof fib).toEqual('function')
   test 'is a function', ->
     expect(typeof fib).toEqual('function')
     return
+  # Test · can find the nth fibonacci number
+  # Check the full result for “can find the nth fibonacci number”, including the contents of any nested
+  # values.
+  # Example    expect(fib 4).toEqual(3)
   test 'can find the nth fibonacci number', ->
     expect(fib 4).toEqual(3)
     return

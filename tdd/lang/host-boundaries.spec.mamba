@@ -1,0 +1,690 @@
+# Test compiler data crossing the editor, terminal, browser and rendering APIs.
+# Run    npm test -- --runInBand tdd/lang/host-boundaries.spec.mamba
+grab M from '../../lib/module'
+grab H from '../../lib/helpers'
+grab {Decision} from '../../lib/decision'
+
+# Suite · Host boundaries
+# Check the values an integration receives, including data that must stay private.
+# Example    An editor may display a related location without receiving the source.
+describe 'compiler host boundaries', ->
+  # Test · Related locations
+  # Serialize more than one location so a missing or reordered span is observable.
+  # Example    diagnostics.toJSON should omit the original file contents.
+  it 'keeps related spans in order without exporting source text or private fields', ->
+    spans = [
+      {line: 3, column: 4, endColumn: 8, label: 'first binding'}
+      {line: 9, column: 1, endColumn: 5, label: 'second binding'}
+    ]
+    related = (Object.assign({source: 'internal', debugId: i}, span) forEvery span,i in spans)
+    data = M.Diagnostics.toJSON {code:'MS1103', source:'internal', related}
+    expect(data.related).toStrictEqual spans
+    expect(data).not.toHaveProperty 'source'
+    expect(related[0].source).toBe 'internal'
+    return
+
+  # Test · Generated declarations
+  # Retain the name but discard the initializer when hoisting a local variable.
+  # Example    total = 17 yields a generated total = undefined.
+  it 'hoists only new bindings and rejects literals as assignment targets', ->
+    tree = M.parse 'total = 17', {optimise:no}
+    declaration = H.declarationsFor tree.body, []
+    expect(declaration.assignee.data).toBe 'total'
+    expect(declaration.expression.className).toBe 'Undefined'
+    expect(H.declarationsFor(tree.body,['total']).className).toBe 'Undefined'
+    # Function · invalidTarget
+    # Ask the binding collector to extract a variable from a literal.
+    # Example    invalidTarget() must explain which node was unexpected.
+    invalidTarget = -> H.beingDeclared make M.Nodes.Int 3
+    expect(invalidTarget).toThrow /beingDeclared.*Int/
+    return
+
+  # Test · Terminal colors
+  # Reload the helpers after changing the terminal capability because it is read on import.
+  # Example    Bold ends with SGR 22 while a red foreground ends with SGR 39.
+  it 'resets only the selected terminal attribute and honors disabled colors', ->
+    saved = Object.getOwnPropertyDescriptor process.stderr, 'isTTY'
+    disabled = process.env.NODE_DISABLE_COLORS
+    # Function · sample
+    # Simulate a fresh compiler process without changing other modules' bindings.
+    # Example    sample() returns both styles from one terminal configuration.
+    sample = ->
+      results = []
+      # Callback · isolated helper import
+      # Sample the same text twice to distinguish the two reset sequences.
+      # Example    colourise 'bold', 'ok'
+      jest.isolateModules ->
+        {colourise} = require '../../lib/helpers'
+        results.push colourise('bold','ok'), colourise('red','ok')
+      results
+    attempt
+      Object.defineProperty process.stderr, 'isTTY', {value:yes, configurable:yes}
+      Reflect.deleteProperty process.env,'NODE_DISABLE_COLORS'
+      expect(sample()).toEqual ['\x1b[1mok\x1b[22m','\x1b[31mok\x1b[39m']
+      process.env.NODE_DISABLE_COLORS = '1'
+      expect(sample()).toEqual ['ok','ok']
+    regardless
+      if saved
+        Object.defineProperty process.stderr, 'isTTY', saved
+      otherwise
+        Reflect.deleteProperty process.stderr, 'isTTY'
+      if disabled?
+        process.env.NODE_DISABLE_COLORS = disabled
+      otherwise
+        Reflect.deleteProperty process.env,'NODE_DISABLE_COLORS'
+    return
+
+  # Test · Element factory
+  # Preserve opaque content and avoid passing phantom children to a void tag.
+  # Example    An image may have alt text without a nested text node.
+  it 'passes a self-closing element to the renderer and retains opaque values', ->
+    pragma = {createElement:jest.fn(), isValidElement:jest.fn()}
+    view = make Decision pragma
+    token = Symbol 'fragment'
+    expect(view.normalizeArgs([token]).contents).toBe token
+    view.selfClosingTag 'img', {alt:'Sunrise'}
+    expect(pragma.createElement).toHaveBeenCalledWith 'img', {alt:'Sunrise'}, nothing
+    return
+
+  # Test · Browser readiness
+  # A host exposing only attachEvent needs onload and must defer scanning until then.
+  # Example    With no script tags the callback finishes without executing a program.
+  it 'waits for onload in a browser with only attachEvent', ->
+    names = ['addEventListener','attachEvent','document']
+    saved = Object.create nothing
+    saved[name] = Object.getOwnPropertyDescriptor(global,name) forEvery name in names
+    scan = jest.fn().mockReturnValue []
+    attempt
+      Reflect.deleteProperty global, 'addEventListener'
+      global.attachEvent = jest.fn()
+      global.document = {getElementsByTagName:scan}
+      # Callback · isolated browser import
+      # Install listeners only in this fixture so another suite can use a modern host.
+      # Example    require '../../lib/browser' during page loading.
+      jest.isolateModules -> require '../../lib/browser'
+      expect(global.attachEvent).toHaveBeenCalledWith 'onload', expect.any(Function)
+      expect(scan).not.toHaveBeenCalled()
+      global.attachEvent.mock.calls[0][1]()
+      expect(scan).toHaveBeenCalledWith 'script'
+    regardless
+      forEvery name in names
+        if saved[name]
+          Object.defineProperty global,name,saved[name]
+        otherwise
+          Reflect.deleteProperty global,name
+    return
+
+  # Test · Standard library records
+  # Use named records without native array methods and verify stable ordering on ties.
+  # Example    Sorting tied scores keeps the first two labels in input order.
+  it 'filters dictionary values, ranks ties and renders the winning label', ->
+    data =
+      first: {label:'A', score:3}
+      second: {label:'B', score:3}
+      third: {label:'C', score:7}
+      other: {label:'D', score:0}
+    # Function · qualified
+    # Keep entries at the threshold as well as those above it.
+    # Example    qualified data.first returns true.
+    qualified = (entry) -> entry.score >= 3
+    # Function · score
+    # Use the numeric field for both ranking and choosing a winner.
+    # Example    score data.third returns 7.
+    score = (entry) -> entry.score
+    entries = M.stdlib.filter data, qualified
+    expect(M.stdlib.sortBy(entries,score)).toEqual [data.first,data.second,data.third]
+    winner = M.stdlib.max entries, score
+    expect(winner).toBe data.third
+    expect(M.stdlib.template('Winner <%= label %>',winner)).toBe 'Winner C'
+    return
+
+  # Test · Bare JavaScript nodes
+  # A plugin may build a leaf directly on the JavaScript node prototype.
+  # It has no children until the plugin supplies its field list.
+  # Example    A synthetic DebuggerStatement carries a location and no operands.
+  it 'serializes a custom leaf before any children are attached', ->
+    {Nodes} = require '../../lib/js-nodes'
+    leaf = make Nodes
+    leaf.type = 'DebuggerStatement'
+    leaf.line = 4
+    leaf.column = 7
+    leaf.offset = 33
+    expect(leaf.toBasicObject()).toEqual
+      type: 'DebuggerStatement'
+      loc: {start:{line:4,column:7}}
+      range: [33,undefined]
+    return
+
+  # Test · Express partials
+  # Reusing a compiled template must not mutate frozen options or retain data
+  # from a prior render. The helper receives every argument on the current request.
+  # Example    partial 'card', 3 renders the third card from that request.
+  it 'binds partials to the live render and keeps compiler options immutable', ->
+    adapter = M.MambaView.adapters.express
+    options = Object.freeze {filename:'profile.mamba'}
+    render = adapter.compile "partial 'card', 3",options
+    # Function · partial
+    # Include a receiver value to expose accidentally retained render contexts.
+    # Example    partial.call {owner:'Ada'},'card',3
+    partial = (name,id) -> "<b>#{@owner} #{name} #{id}</b>"
+    expect(render({owner:'Ada',partial})).toBe '<b>Ada card 3</b>'
+    expect(render({owner:'Kai',partial})).toBe '<b>Kai card 3</b>'
+    expect(-> render {}).toThrow adapter.TemplateError
+    return
+
+  # Test · Detached diagnostics
+  # An editor may request messages before attaching a source buffer or filename.
+  # Example    A single token gives the span and a fallback explanation.
+  it 'preserves a useful explanation even without a source buffer', ->
+    reporter = require '../../lib/reporter'
+    reporter.clean()
+    attempt
+      reporter.add_error {line:2,column:3,raw:'size'},'Unexpected type'
+      reporter.add_warning nothing,'Possibly empty\nCheck before access'
+      entry = reporter.errors[0]
+      expect(reporter.diagnostic(entry)).toMatchObject {endColumn:7,why:'size'}
+      expect(reporter.format(entry)).toContain '<input>:2:3'
+      expect(reporter.diagnostic(reporter.warnings[0]).why).toBe 'Check before access'
+      expect(reporter.diagnostic(reporter.entry(nothing,'No site')).headline).toBe 'No site'
+      expect(M.Diagnostics.render({headline:'No location'})).toContain '<input>:?:?'
+      expect(M.Diagnostics.frame('abc',1)).toContain '^'
+      expect(M.Diagnostics.frame(nothing,1)).toBe ''
+    regardless
+      reporter.clean()
+    return
+
+  # Test · Qualified module lookup
+  # Resolve siblings through a shared root without losing the nearest module owner.
+  # Example    A function in cart can find catalog.items by scope id.
+  it 'finds nested modules from a sibling and stops at its own module boundary', ->
+    {Scope,FunctionScope} = require '../../lib/type-scope'
+    root = make Scope
+    cart = root.addModule 'cart'
+    catalog = root.addModule 'catalog'
+    items = catalog.addModule 'items'
+    local = make FunctionScope cart
+    expect(root.getParentModule()).toBe root
+    expect(local.getParentModule()).toBe cart
+    expect(items.getParentModule()).toBe items
+    expect(local.findModuleById(items.id)).toBe items
+    expect(items.findModuleById(cart.id)).toBe cart
+    expect(local.findModuleById('absent')).toBeNull()
+    return
+
+  # Test · Redundant slice bounds
+  # The optimiser accepts constructed trees from tools as well as parsed programs.
+  # Example    A slice from zero through the last element can omit both endpoints.
+  it 'drops only redundant bounds from a constructed inclusive slice', ->
+    {Optimiser} = require '../../lib/optimiser'
+    N = M.Nodes
+    last = make N.UnaryNegateOp (make N.Int 1)
+    source = make N.Identifier 'items'
+    forEvery zero in [make N.Int(0),make N.String('0')]
+      result = Optimiser.optimise make N.Slice source,yes,zero,last
+      expect(result.left).toBeNull()
+      expect(result.right).toBeNull()
+      expect(result.expression).toBe source
+    exclusive = Optimiser.optimise make N.Slice source,no,(make N.Int 2),last
+    expect(exclusive.left.data).toBe 2
+    expect(exclusive.right).toBe last
+    return
+
+  # Test · Static truth analysis
+  # Control flow depends on a block's last value. An array stays truthy even if its
+  # elements contain effects that still have to run.
+  # Example    (1; 0) is falsey while (0; 1) is truthy.
+  it 'distinguishes definite truth, definite falsity and unknown values', ->
+    {Optimiser} = require '../../lib/optimiser'
+    # Function · tree
+    # Retain the original expression so analysis sees the program before folding.
+    # Example    tree 'if yes then no otherwise yes'
+    tree = (source) -> M.parse source,{optimise:no,typeCheck:'off'}
+    forEvery source in ['yes','(0; 1)','[record 1]','if no then no otherwise yes']
+      expect(Optimiser.isTruthy(tree(source))).toBeTruthy()
+    forEvery source in ['(1; 0)','if yes then no otherwise yes','if no then yes otherwise no']
+      expect(Optimiser.isFalsey(tree(source))).toBeTruthy()
+    empty = make M.Nodes.Block []
+    expect(Optimiser.isTruthy(empty)).toBeFalsy()
+    expect(Optimiser.isFalsey(empty)).toBeTruthy()
+    expect(Optimiser.isTruthy(tree('enabled'))).toBeFalsy()
+    expect(Optimiser.isFalsey(tree('enabled'))).toBeFalsy()
+    return
+
+  # Test · Immediate function calls
+  # Parameter evaluation and the function body can independently prevent dead code elimination.
+  # Example    Calling a pure identity function still evaluates its argument.
+  it 'keeps effects in the body or arguments of an immediately called function', ->
+    {Optimiser} = require '../../lib/optimiser'
+    forEvery source in ['do -> record 3','(-> record 1)()','((x) -> x) (record 1)']
+      tree = M.parse source,{optimise:no,typeCheck:'off'}
+      expect(Optimiser.mayHaveSideEffects(tree,[])).toBeTruthy()
+    pure = M.parse '(-> 1)()',{optimise:no,typeCheck:'off'}
+    expect(Optimiser.mayHaveSideEffects(pure,[])).toBeFalsy()
+    return
+
+  # Test · Plugin type metadata
+  # Preserve the original prototype while rewriting only bindings owned by a copy.
+  # Example    An inherited T remains abstract when the local T becomes String.
+  it 'keeps inherited annotations intact when rewriting a cloned binding', ->
+    {clone,rewrite,TypeError} = require '../../lib/type-helpers'
+    parent = {inherited:'T'}
+    data = Object.create parent
+    data.local = 'T'
+    copy = clone data
+    rewrite copy,{T:'String'}
+    expect(Object.getPrototypeOf(copy)).toBe parent
+    expect(Object.hasOwn(copy,'inherited')).toBe no
+    expect(copy.inherited).toBe 'T'
+    expect(copy.local).toBe 'String'
+    expect(data.local).toBe 'T'
+    error = make TypeError 'unresolved binding'
+    expect(error).toMatchObject {name:'MambaTypeError',errors:[],file:nothing}
+    return
+
+  # Test · Per-render helpers
+  # Bind a precompiled helper to the current data and ignore inherited configuration.
+  # Example    label 2 uses the second rendering's title after a previous call.
+  it 'binds hardcoded template helpers to each rendering', ->
+    hardcode = Object.create {ignored:'inherited'}
+    # Function · label
+    # Read the current title at call time so one compiled function can serve many pages.
+    # Example    label 2 produces Chapter 2 for a page titled Chapter.
+    hardcode.label = (number) -> @title + ' ' + number
+    render = M.MambaView.compile 'h1 label 2',{hardcode}
+    expect(render({title:'Chapter'})).toBe '<h1>Chapter 2</h1>'
+    expect(render({title:'Lesson'})).toBe '<h1>Lesson 2</h1>'
+    return
+
+  # Test · Decision without children
+  # Bare tags and selectors must work without placeholder text or spurious classes.
+  # Example    #list.hot.new merges its classes with those supplied as properties.
+  it 'supports empty elements and preserves selector class order', ->
+    pragma = {createElement:jest.fn(),isValidElement:jest.fn().mockReturnValue(no)}
+    view = make Decision pragma
+    args = view.normalizeArgs ['#list.hot.new',nothing,{className:'extra'}]
+    expect(args.attrs).toEqual {id:'list',className:'hot new extra'}
+    expect(view.normalizeArgs(['#main']).attrs).toEqual {id:'main'}
+    expect(view.text(nothing)).toBeNull()
+    token = Object.create nothing
+    expect(view.text(token)).toBe token
+    view.tags().div()
+    view.img()
+    view.selfClosingTag 'br'
+    expect(pragma.createElement.mock.calls).toEqual [['div',{},nothing],['img',{},nothing],['br',{},nothing]]
+    return
+
+  # Test · Embedded compiler options
+  # A caller can explicitly choose evaluation and optimisation policy for each snippet.
+  # Example    An unoptimised expression in a bare script yields its completion value.
+  it 'respects explicit optimisation choices in the browser adapter', ->
+    browser = require '../../lib/browser'
+    expect(browser.eval('2 + 3',{bare:yes,optimise:no})).toBe 5
+    options = {optimise:no}
+    browser.run 'total = 3 + 4',options
+    expect(options.optimise).toBe no
+    return
+
+  # Test · Cross-file frames
+  # Each location needs its own source even when the two positions share coordinates.
+  # Example    The reference and declaration can both start on line one.
+  it 'reads related source independently of the primary frame', ->
+    rendered = M.Diagnostics.render
+      headline: 'Conflicting declaration'
+      source: 'newName'
+      line: 1
+      column: 1
+      related: [{line:1,column:1,label:'first declaration',source:'oldName'}]
+    expect(rendered).toContain 'newName'
+    expect(rendered).toContain 'oldName'
+    return
+
+  # Test · Type name suggestions
+  # A spelling mistake should offer at most five close matches, prefer nearer names
+  # and appear once per compilation even when the misspelling occurs twice.
+  # Example    Card can suggest Cart and Cards but should never suggest Invoice.
+  it 'ranks nearby types across scopes and limits repeated diagnostics', ->
+    {Scope} = require '../../lib/type-scope'
+    {resolveType,resetUnknownTypes} = require '../../lib/type-resolver'
+    reporter = require '../../lib/reporter'
+    root = make Scope
+    scope = make Scope root
+    root.addType {nodeType:'members',identifier:{typeRef:'Carb'},properties:[]}
+    forEvery name in ['Carpet','Invoice','Cards','Cart','Care','Cardy','Mixed']
+      scope.addType {nodeType:'members',identifier:{typeRef:name},properties:[]}
+    reporter.clean()
+    resetUnknownTypes()
+    attempt
+      forEvery index in [1,2]
+        ref = {nodeType:'identifier',identifier:{typeRef:'Card'},line:index}
+        expect(resolveType(scope,ref)).toBe ref
+        expect(ref.unknownType).toBe yes
+      expect(reporter.errors).toHaveLength 1
+      expect(reporter.errors[0].why).toContain 'Nearby names: Cards, Cart, Care, Cardy, Carb.'
+      expect(reporter.errors[0].fix).toContain 'use Cards'
+      resetUnknownTypes()
+      resolveType scope,{nodeType:'identifier',identifier:{typeRef:'Card'}}
+      expect(reporter.errors).toHaveLength 2
+    regardless
+      reporter.clean()
+      resetUnknownTypes()
+    return
+
+  # Test · Temporary type parameters
+  # Pushing a generic binding shadows a missing type only until the resolver
+  # leaves its declaration. Parameters without identifiers must not affect depth.
+  # Example    T in identity<T> is valid but a later standalone T is unknown.
+  it 'balances temporary type parameters after leaving a generic declaration', ->
+    {Scope} = require '../../lib/type-scope'
+    resolver = require '../../lib/type-resolver'
+    reporter = require '../../lib/reporter'
+    scope = make Scope
+    ref = {nodeType:'identifier',identifier:{typeRef:'T'}}
+    reporter.clean()
+    resolver.resetUnknownTypes()
+    attempt
+      size = resolver.pushOpenTypeParameters [ref,nothing,{}]
+      expect(size).toBe 1
+      resolver.resolveType scope,ref
+      expect(reporter.has_errors()).toBe no
+      resolver.popOpenTypeParameters size
+      resolver.resolveType scope,ref
+      expect(reporter.errors[0].code).toBe 'MS2010'
+      expect(-> resolver.resolveType scope,{nodeType:'unregistered'}).toThrow /unregistered/
+    regardless
+      reporter.clean()
+      resolver.resetUnknownTypes()
+    return
+
+  # Test · Recursive shapes
+  # A comparison must terminate when the same pair is revisited, without
+  # suppressing mismatches in subsequent, nonrecursive fields.
+  # Example    Two linked nodes differ if just one payload is a string.
+  it 'compares recursive member shapes without trusting later fields', ->
+    {Scope} = require '../../lib/type-scope'
+    {isAcceptable} = require '../../lib/type-checker'
+    scope = make Scope
+    # Function · linked
+    # Model a self-referential structure with the recursive edge first.
+    # Example    linked 'Int' creates a graph with an integer payload.
+    linked = (name) ->
+      shape = {nodeType:'members',properties:[]}
+      shape.properties.push {identifier:{typeRef:'next'},typeAnnotation:shape}
+      payload = {nodeType:'primitiveIdentifier',identifier:{typeRef:name}}
+      shape.properties.push {identifier:{typeRef:'value'},typeAnnotation:payload}
+      shape
+    expect(isAcceptable(scope,linked('Int'),linked('Int'))).toBe yes
+    expect(isAcceptable(scope,linked('Int'),linked('String'))).toBe no
+    return
+
+  # Test · Incomplete function annotations
+  # Inference can compare callbacks before their return types have been determined.
+  # Example    A known parameter still constrains an otherwise untyped callback.
+  it 'keeps incomplete signatures compatible while their return types are inferred', ->
+    {Scope} = require '../../lib/type-scope'
+    {isAcceptable} = require '../../lib/type-checker'
+    scope = make Scope
+    left = {nodeType:'functionType',arguments:[nothing]}
+    right = {nodeType:'functionType',arguments:[]}
+    expect(isAcceptable(scope,left,right)).toBe yes
+    expect(left.returnType.identifier.typeRef).toBe 'Any'
+    expect(right.returnType.identifier.typeRef).toBe 'Any'
+    return
+
+  # Test · Inferred mismatches
+  # Distinguish a weak inference warning from a hard failure at an unnamed annotation.
+  # Example    A mixed list passed as an argument has no variable name to suggest.
+  it 'warns for inferred conflicts and explains anonymous mixed lists', ->
+    {Scope} = require '../../lib/type-scope'
+    {checkTypeAnnotation} = require '../../lib/type-checker'
+    reporter = require '../../lib/reporter'
+    scope = make Scope
+    left = {nodeType:'primitiveIdentifier',identifier:{typeRef:'Int'},implicit:yes}
+    right = {nodeType:'primitiveIdentifier',identifier:{typeRef:'String'},implicit:yes}
+    reporter.clean()
+    attempt
+      expect(checkTypeAnnotation(scope,{},left,right)).toBe no
+      expect(reporter.warnings[0].code).toBe 'MS2001'
+      expect(reporter.errors).toHaveLength 0
+      mixed = {nodeType:'primitiveIdentifier',identifier:{typeRef:'Mixed',isArray:yes},mixed:yes}
+      expect(checkTypeAnnotation(scope,{},left,mixed)).toBe no
+      expect(reporter.errors[0].fix).toContain 'Any[]'
+      expect(reporter.errors[0].text).toContain 'mixed values'
+    regardless
+      reporter.clean()
+    return
+
+  # Test · Syntax tree visitor
+  # Visit operands before their owner so a tool can compute a scalar summary.
+  # Example    A negated literal has an Int child and a UnaryNegateOp root.
+  it 'folds scalar children in postorder and keeps generated class names unique', ->
+    tree = make M.Nodes.UnaryNegateOp (make M.Nodes.Int 4)
+    # Function · collect
+    # Append each class name to make visitation order observable.
+    # Example    collect [],tree
+    collect = (memo,node) -> memo.concat [node.className]
+    expect(tree.fold([],collect)).toEqual ['Int','UnaryNegateOp']
+    first = make M.Nodes.Class (make M.Nodes.GenSym 'first')
+    second = make M.Nodes.Class (make M.Nodes.GenSym 'second')
+    expect(first.name).toBeInstanceOf M.Nodes.GenSym
+    expect(first.name).not.toBe second.name
+    expect(first.boundMembers).toEqual []
+    return
+
+  # Test · Indentation diagnostics
+  # Show readable names for synthetic markers without leaking their private codepoints.
+  # Example    An unexpected dedent is printed as DEDENT.
+  it 'names indentation markers and rejects invalid scanner events', ->
+    {Preprocessor} = require '../../lib/preprocessor'
+    scanner = make Preprocessor
+    scanner.process 'item = 1'
+    forEvery [token,label] in [['\uefef','INDENT'],['\ueffe','DEDENT'],['\uefff','TERM']]
+      expect(-> scanner.err token).toThrow "Unexpected #{label}"
+    expect(-> scanner.observe 'invalid').toThrow 'undefined token observed'
+    return
+
+  # Test · Fragment entry points
+  # Parsing an individual statement for editor tooling must retain the module syntax
+  # instead of lowering it before the compiler has chosen a target.
+  # Example    An isolated share item needs a Share node.
+  it 'recognizes standalone module fragments and their source ranges', ->
+    {Parser} = require '../../lib/fast-parser'
+    forEvery [text,kind] in [['grab item from "catalog"','Grab'],['share item','Share']]
+      parser = make Parser text,{raw:yes}
+      node = parser.parseSecondaryStatement()
+      expect(node.className).toBe kind
+      expect(node.raw).toBe text
+      expect(node.offset).toBe 0
+    return
+
+  # Test · Constructor and type fragments
+  # Preserve grouping around constructor references, multiple nested arguments
+  # and the difference between grouping and the empty type.
+  # Example    () names Void but ((Int)) still refers to Int.
+  it 'preserves a grouped constructor and nullable nested type arguments', ->
+    {Parser} = require '../../lib/fast-parser'
+    forEvery [text,kind] in [['()','Void'],['((Int))','Int']]
+      reader = make Parser text,{raw:yes}
+      node = reader.parseTypeIdentifier()
+      expect(node.identifier.typeRef).toBe kind
+      expect(node.raw).toBe text
+    parser = make Parser 'make (Box)<Int?>(3)'
+    created = parser.parseNew no
+    expect(created.className).toBe 'NewOp'
+    expect(created.typeArguments[0].identifier).toMatchObject {typeRef:'Int',nullable:yes}
+    expect(created.arguments[0].data).toBe 3
+    return
+
+  # Test · Literal template indentation
+  # Dedent a single-quoted heredoc while retaining the original source for editor spans.
+  # Example    Two equally indented lines produce a single two-line quasi.
+  it 'separates the displayed value of a literal template from its raw spelling', ->
+    {Parser} = require '../../lib/fast-parser'
+    text = '\n  hello\n  world\n'
+    parser = make Parser "'''" + text + "'''",{raw:yes}
+    result = parser.parseTemplatePieces()
+    expect(result.expressions).toEqual []
+    expect(result.quasis).toHaveLength 1
+    expect(result.quasis[0]).toMatchObject {data:'hello\nworld',raw:text}
+    return
+
+  # Test · Delimiter and binding diagnostics
+  # Check both the specific diagnostic code and the context-sensitive explanation.
+  # Example    A comma inside a grouped value requires a closing parenthesis.
+  it 'distinguishes a missing delimiter, a reserved binding and an absent value', ->
+    {Parser} = require '../../lib/fast-parser'
+    cases = [
+      ['parsePrimary','(1,2)','MS1108','expected )']
+      ['parseProgram','a = {a:1 .. 4}','MS1110','expected }']
+      ['parseParameterList','(eval)','MS1106','eval cannot be used']
+      ['parseParameterList','(arguments)','MS1106','arguments cannot be used']
+      ['parseProgram','no = 1','MS1106','no is a keyword']
+      ['parseProgram','x =','MS1107','missing']
+    ]
+    forEvery [method,source,code,reason] in cases
+      parser = make Parser source
+      caught = nothing
+      attempt
+        parser[method]()
+      onFail error
+        caught = error
+      expect(caught?.code).toBe code
+      expect(caught.message).toContain reason
+    return
+
+  # Test · Module syntax after a transform
+  # Editor plugins can supply a tree the parser would never create. Reject
+  # invalid ES module bindings before sending them to the JavaScript printer.
+  # Example    A transform must not change a named import into an array pattern.
+  it 'reports the original source location when a plugin invalidates a module binding', ->
+    fixtures = [
+      ['grab name from "catalog"','MS3001',1]
+      ['share {valid}','MS3003',8]
+    ]
+    forEvery [src,code,column] in fixtures
+      tree = M.parse src,{raw:yes,optimise:no,typeCheck:'off'}
+      first = tree.body.statements[0]
+      if first.className is 'Grab'
+        first.assignee = make M.Nodes.ArrayInitialiser []
+      otherwise
+        first.expression.members[0].key.data = 'not valid'
+      caught = nothing
+      attempt
+        M.compile tree,{modules:'esm',bare:yes}
+      onFail error
+        caught = error
+      expect(caught?.diagnostic).toMatchObject {code,line:1,column}
+    return
+
+  # Test · Assignment transformations
+  # A transformed assignment must have a writable target and a supported operator.
+  # Example    Replacing x with a numeric literal must never generate 2 = 1.
+  it 'rejects a transformed assignment before printing invalid JavaScript', ->
+    opts = {raw:yes,optimise:no,typeCheck:'off'}
+    assignment = M.parse 'x = 1',opts
+    assignment.body.statements[0].assignee = make M.Nodes.Int 2
+    expect(-> M.compile assignment).toThrow /unassignable assignee/
+    compound = M.parse 'x += 3',opts
+    compound.body.statements[0].op = 'invalid'
+    expect(-> M.compile compound).toThrow /Unrecognised compound assignment/
+    return
+
+  # Test · Indented values
+  # A computed key and a following indented value have independent source spans.
+  # Example    Lookup by a dynamic key still stores the number in the nested block.
+  it 'pairs a computed key with its indented value', ->
+    {Parser} = require '../../lib/fast-parser'
+    reader = make Parser '{[key]:\n  1\n}',{raw:yes}
+    entry = reader.parseObjectLiteral().members[0]
+    expect(entry.computed).toBe yes
+    expect(entry.key.data).toBe 'key'
+    expect(entry.expression.data).toBe 1
+    expect(entry.expression.line).toBe 2
+    return
+
+  # Test · Incomplete input
+  # Keep actionable diagnostics when a range uses parentheses or an object
+  # loop omits its key. A predicate at EOF cannot start a new argument.
+  # Example    forEvery of items needs a key before of.
+  it 'gives precise diagnostics for a missing loop key and an invalid range', ->
+    {Parser} = require '../../lib/fast-parser'
+    forEvery [text,code,reason] in [
+      ['x = (1 .. 4)','MS1108','expected )']
+      ['forEvery of items then 1','MS1121','variable before of']
+    ]
+      reader = make Parser text
+      caught = nothing
+      attempt
+        reader.parseProgram()
+      onFail error
+        caught = error
+      expect(caught?.code).toBe code
+      expect(caught.message).toContain reason
+    reader = make Parser 'if'
+    expect(reader.controlFlowArgPossible(reader.n-1)).toBe no
+    return
+
+  # Test · Tagged interpolation
+  # String expressions remain separate from the surrounding literal text, even
+  # when both expressions are adjacent and the middle segment is empty.
+  # Example    A pair of adjacent substitutions produces three text segments.
+  it 'keeps adjacent string expressions distinct from template text', ->
+    {Parser} = require '../../lib/fast-parser'
+    reader = make Parser '"A#{\'B\'}#{\'C\'}D"',{raw:yes}
+    parts = reader.parseTemplatePieces()
+    expect(_.pluck(parts.quasis,'data')).toEqual ['A','','D']
+    expect(_.pluck(parts.expressions,'data')).toEqual ['B','C']
+    return
+
+# Suite · Partially annotated syntax trees
+# Editors may check a parsed program again after a transformation. Preserve
+# the public declaration and diagnose a changed parameter at its new position.
+# Example    Editing the parameter of score must not rewrite its Int contract.
+describe 'type checking edited syntax trees', ->
+  {checkNodes} = require '../../lib/type-walker'
+  reporter = require '../../lib/reporter'
+
+  # Function · program
+  # Parse without checking so the editor can supply its own annotations.
+  # Example    program() creates a fresh declaration and function node.
+  program = -> M.parse 'score :: Int -> Int = (n :: Int) -> n',{raw:yes,typeCheck:'off',optimise:no}
+
+  # Test · Incomplete signature
+  # An absent arguments array must not erase the explicit return type.
+  # Example    Keep score :: Int -> Int after dropping an inferred field.
+  it 'uses the declared function type when an edited signature lacks argument metadata', ->
+    tree = program()
+    fn = tree.body.statements[0].expression
+    thanos fn.typeAnnotation.arguments
+    scope = checkNodes tree
+    expect(scope.getVar('score').typeAnnotation.returnType.identifier.typeRef).toBe 'Int'
+    return
+
+  # Test · Conflicting edit
+  # Check an independently edited formal argument against the existing
+  # signature. Preserve the mismatch even if the old signature still agrees.
+  # Example    Replacing n :: Int with n :: String contradicts score.
+  it 'reports a local change to the parameter type', ->
+    tree = program()
+    fn = tree.body.statements[0].expression
+    fragment = M.parse 's :: String = "a"',{raw:yes,typeCheck:'off',optimise:no}
+    fn.parameters[0].typeAnnotation = fragment.body.statements[0].assignee.typeAnnotation
+    reporter.clean()
+    attempt
+      checkNodes tree
+      expect(reporter.errors[0].text).toMatch /expected Int.*String/
+    regardless
+      reporter.clean()
+    return
+
+  # Test · Editor metadata
+  # Side records have no AST methods. Skip those records and visit the next
+  # declaration without mutating the editor's annotation.
+  # Example    A comment before score must not hide score.
+  it 'walks past a comment record without annotating it', ->
+    tree = program()
+    comment = {nodeType:'comment',text:'usage'}
+    tree.body.statements.unshift comment
+    scope = checkNodes tree
+    expect(scope.getVar('score').typeAnnotation.nodeType).toBe 'functionType'
+    expect(comment.typeAnnotation).toBeUndefined()
+    return

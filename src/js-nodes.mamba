@@ -1,15 +1,38 @@
+# MambaScript · js-nodes.mamba
+# Represent JavaScript expressions and statements as nodes the printer can serialize.
+# Entry points and helpers    Nodes.createNode, handlePrimitives, handleLists, FunctionExpression::g
+
 {difference} = require './functional-helpers'
-exports = module?.exports ? this
+exports = module.exports
 
-createNode = (type, props) ->
-  class extends Nodes
-    constructor: ->
-      this[prop] = arguments[i] for prop, i in props
-    type: type
-    childNodes: props
+# Blueprint · Nodes
+# Provide shared traversal and serialization for the JavaScript tree passed to the printer.
+# Methods    instanceof, toBasicObject
+# Example    record = expression.toBasicObject()
+@Nodes = blueprint Nodes
+  # Method · Nodes.createNode
+  # Give built-in and extension nodes the same field order, location
+  # handling and serialization rules.
+  # Example    Pair = Nodes.createNode 'Pair', ['left','right']
+  @createNode: (type, props) ->
+    # Blueprint · generated JavaScript node
+    # Each constructor shares traversal but owns its grammar metadata.
+    # Example    pair = make Pair left, right
+    blueprint inheritsFrom Nodes
+      # Method · generated node constructor
+      # Bind positional values in the same order as the printer schema.
+      # Example    A single name argument supplies an Identifier's name.
+      constructor: ->
+        this[prop] = arguments[i] forEvery prop, i in props
+      type: type
+      childNodes: props
 
-@Nodes = class Nodes
+  scalars: []
   listMembers: []
+  childNodes: []
+  # Method · Nodes.instanceof
+  # Compare the emitted node type against one or more constructors without allocating a list.
+  # Example    node.instanceof exports.Identifier, exports.Literal
   instanceof: ->
     # not a fold for efficiency's sake, and no array built from the arguments
     n = arguments.length
@@ -18,14 +41,22 @@ createNode = (type, props) ->
       return yes if @type is arguments[i].prototype.type
       i++
     no
+  # Method · Nodes.toBasicObject
+  # Recursively serialize children, retaining positions and leading comments for source maps.
+  # Example    record = statement.toBasicObject()
   toBasicObject: ->
     obj = {@type}
     obj.leadingComments = @leadingComments if @leadingComments?
-    for child in @childNodes
+    forEvery child in @childNodes
+      value = this[child]
       if child in @listMembers
-        obj[child] = (p?.toBasicObject() for p in this[child])
-      else
-        obj[child] = this[child]?.toBasicObject()
+        # Allocate the final array once, including each omitted positional slot.
+        items = make Array value.length
+        forEvery member, index in value
+          items[index] = member?.toBasicObject()
+        obj[child] = items
+      otherwise
+        obj[child] = value?.toBasicObject()
     if @line? and @column?
       obj.loc = start: {@line, @column}
     if @offset?
@@ -34,6 +65,7 @@ createNode = (type, props) ->
         if @raw? then @offset + @raw.length else undefined
       ]
     if @raw? then obj.raw = @raw
+    obj[field] = this[field] forEvery field in @scalars
     obj
 
 nodeData = [
@@ -98,7 +130,7 @@ nodeData = [
 ]
 
 for [node, isStatement, params] in nodeData
-  exports[node] = ctor = createNode node, params
+  exports[node] = ctor = Nodes.createNode node, params
   ctor::isStatement = isStatement
   ctor::isExpression = not isStatement
 
@@ -114,13 +146,14 @@ for [node, isStatement, params] in nodeData
 
 ## Nodes that contain primitive properties
 
+# Function · handlePrimitives
+# Separate scalar fields from nested syntax nodes so serialization leaves scalar values intact.
+# Example    handlePrimitives AssignmentExpression, ['operator']
 handlePrimitives = (ctor, primitives) ->
   ctor::childNodes = difference ctor::childNodes, primitives
-  ctor::toBasicObject = ->
-    obj = Nodes::toBasicObject.call this
-    for primitive in primitives
-      obj[primitive] = this[primitive]
-    obj
+  # Store the scalar schema on the prototype. The shared serializer copies it
+  # after source positions, preserving the public field order without a wrapper.
+  ctor::scalars = primitives
 
 handlePrimitives AssignmentExpression, ['operator']
 handlePrimitives BinaryExpression, ['operator']
@@ -142,6 +175,9 @@ handlePrimitives ForOfStatement, ['await']
 
 ## Nodes that contain list properties
 
+# Function · handleLists
+# Mark fields whose elements must be serialized individually, preserving positional gaps in arrays.
+# Example    handleLists ArrayExpression, ['elements']
 handleLists = (ctor, listProps) -> ctor::listMembers = listProps
 
 handleLists ArrayExpression, ['elements']
@@ -167,6 +203,9 @@ handleLists VariableDeclaration, ['declarations']
 FunctionDeclaration::generated = FunctionExpression::generated = false
 # `async` is set by the compiler's asyncify pass when a body contains `waitForIt`
 FunctionDeclaration::async = FunctionExpression::async = false
+# Function · FunctionExpression::g
+# Mark a function as generated so subsequent passes can distinguish it from user code.
+# Example    FunctionExpression::g()
 FunctionDeclaration::g = FunctionExpression::g = ->
   @generated = yes
   this

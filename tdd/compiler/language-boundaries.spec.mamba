@@ -1,0 +1,147 @@
+# MambaScript · Cross-parser regressions at syntax, type and execution boundaries.
+# Compile actual files as well as strings. A successful parse alone cannot
+# establish the value of a default or where Node points after a runtime error.
+grab fs from 'node:fs'
+grab path from 'node:path'
+grab os from 'node:os'
+grab vm from 'node:vm'
+grab {spawnSync} from 'node:child_process'
+grab M from '../../lib/module'
+
+# Suite · shared language contracts
+# Each parser must produce the same values, including on Windows newlines.
+# Example    npm test -- --runInBand language-boundaries
+describe 'shared language contracts', ->
+  forEvery parser in ['fast', 'peg'] then do (parser) ->
+    # Test · destructuring values
+    # Check both closing positions, nested keys, rest arrays and fallback values.
+    # Example    f {a: 1} adds the default b of 5.
+    it "#{parser} executes multiline patterns with comments", ->
+      cases = [['p1',[80,no]], ['p5',[1,2]], ['p6',[1,2]], ['p8',[6]]]
+      forEvery [id, expected] in cases
+        raw = fs.readFileSync path.join(__dirname, '../parser/patterns', "pattern-#{id}.mamba"), 'utf8'
+        forEvery ending in ['\n', '\r\n']
+          log = jest.fn()
+          js = M.cs2js raw.replace(/\r?\n/g, ending), {parser, bare:yes, typeCheck:'error'}
+          vm.runInNewContext js, {console:{log}}
+          expect(log.mock.calls).toEqual [expected]
+      expect(-> M.parse '[first, # next\n second] = [1,2]', {parser}).not.toThrow()
+      return
+
+    # Test · nullable generic records
+    # Distinguish nullable bindings, fields, list elements and whole lists.
+    # Example    Box<Int?> allows a null field but still requires a box.
+    it "#{parser} checks each nullable marker at its own depth", ->
+      # Function · strict
+      # Check one independent binding against a single-field generic.
+      # Example    strict 'x :: Box<Int> = {value: 1}'
+      strict = (binding) -> M.parse "struct Box<T>\n  value :: T\n#{binding}", {parser,typeCheck:'error'}
+      strict 'x :: Box<Int>? = nothing'
+      strict 'x :: Box<Int>? = missing'
+      strict 'x :: Box<Int>[]? = nothing'
+      strict 'x :: Box<Int?> = {value: nothing}'
+      strict 'find = (ok :: Boolean) :: Box<Int>? -> if ok then {value: 1} otherwise nothing'
+      forEvery bad in ['Box<Int> = nothing', 'Box<Int?> = nothing', 'Box<Int>?[] = nothing', 'Box<Int>? = {value: "bad"}', 'Box<Int>? = nothing\ny :: Box<Int> = x', 'Box<Int>[]? = nothing\ny :: Box<Int>[] = x']
+        expect(-> strict "x :: #{bad}").toThrow /MS2001|ms2001/
+      return
+
+    # Test · existing outer binding
+    # An outer row supplies a real collection. A reverse chain without that
+    # binding needs a warning while a well-ordered chain keeps its nested shape.
+    # Example    The result for [[1,2],[3]] still has two rows.
+    it "#{parser} warns only for a missing inner dependency", ->
+      warn = jest.fn()
+      expr = '(n forEvery row in grid forEvery n in row)'
+      M.parse "row = [1]\nanswer = #{expr}", {parser, warn}
+      expect(warn).not.toHaveBeenCalled()
+      forEvery optimise in [yes, no]
+        expect(-> M.cs2js "grid = [[1,2],[3]]\nanswer = #{expr}", {parser, optimise, typeCheck:'error'}).toThrow /ms2013/
+      M.parse "answer = #{expr}", {parser, warn}
+      expect(warn).toHaveBeenCalledTimes 1
+      expect(warn.mock.calls[0][0]).toContain 'ms2013'
+      js = M.cs2js 'grid = [[1,2],[3]]\nanswer (n forEvery n in row forEvery row in grid)', {parser, warn, bare:yes}
+      answer = jest.fn()
+      vm.runInNewContext js, {answer}
+      expect(answer).toHaveBeenCalledWith [[1,2],[3]]
+      expect(warn).toHaveBeenCalledTimes 1
+      return
+
+    # Test · observable work with an unused result
+    # An optimizer must preserve loop writes, getters and thrown exceptions
+    # even when the next statement ignores the current expression's value.
+    # Example    The final key is b and the final element is 3.
+    it "#{parser} keeps observable reads and final loop bindings", ->
+      program = '''
+        forEvery item in [1, 2, 3]
+          result: yes
+        forEvery key of {a: 1, b: 2}
+          result: yes
+        record.title
+        record['title']
+        answer item, key
+        nothing.property
+        unreachable()
+      '''
+      forEvery optimise in [no, yes]
+        get = jest.fn()
+        record = Object.defineProperty {}, 'title', {get}
+        answer = jest.fn()
+        unreachable = jest.fn()
+        js = M.cs2js program, {parser, optimise, bare:yes}
+        expect(-> vm.runInNewContext js, {record,answer,unreachable}).toThrow /null/
+        expect(answer).toHaveBeenCalledWith 3, 'b'
+        expect(get).toHaveBeenCalledTimes 2
+        expect(unreachable).not.toHaveBeenCalled()
+      return
+
+    # Test · actual module loader
+    # Compile a namespace from each package mode in a new process and map a
+    # failing property read through the optional helper line.
+    # Example    An error in the function body belongs to line five.
+    it "#{parser} runs namespaces and maps native module frames", ->
+      dir = fs.mkdtempSync path.join(os.tmpdir(), 'mamba-loader-')
+      entry = path.join dir, 'main.mamba'
+      # Function · run
+      # Give each loader a real filename and a time limit so failed imports terminate.
+      # Example    run() captures stdout and stderr independently.
+      run = -> spawnSync process.execPath, [path.resolve(__dirname, '../../bin/mamba'), '--parser', parser, entry], {encoding:'utf8', timeout:10000}
+      attempt
+        forEvery mode in ['commonjs','module']
+          fs.writeFileSync path.join(dir, 'package.json'), JSON.stringify({type:mode})
+          fs.writeFileSync entry, "module App.Models\n  blueprint @User\n    constructor: (@name) ->\npresent (make App.Models.User 'ari').name"
+          result = run()
+          expect(result.stderr).toBe ''
+          expect(result.stdout.trim()).toBe 'ari'
+          expect(result.status).toBe 0
+        fs.writeFileSync entry, 'module App\n  @n = 1\n\nf = (x) ->\n  x.missing.boom\n\npresent "before"\nf {}'
+        result = run()
+        expect(result.status).toBe 1
+        expect(result.stderr).toContain 'main.mamba:5:13'
+        expect(result.stderr).toContain 'main.mamba:8:1'
+      regardless
+        fs.rmSync dir, {recursive:yes,force:yes}
+      return
+
+  # Test · nested diagnostics
+  # Keep the offending token's real column after two speculative parses.
+  # Example    Four spaces put the reserved name at column five.
+  it 'locates the assignment and the unmatched opening quote', ->
+    expect(-> M.parse 'forEvery x in [1]\n  if x\n    y = 1\n    missing = 2', {parser:'fast'}).toThrow expect.objectContaining {code:'MS1106',line:4,column:5}
+    expect(-> M.parse 'x = 2\ns = "open', {parser:'peg'}).toThrow expect.objectContaining {code:'MS1010',line:2,column:5}
+    forEvery choice in ['fast', 'peg']
+      long = 'x = "' + 'a'.repeat 80000
+      expect(-> M.parse long, {parser:choice}).toThrow expect.objectContaining {code:'MS1010',line:1,column:5,endColumn:6}
+    return
+
+  # Test · MambaView render isolation
+  # Verify the raw default and explicit escaping stay independent when a
+  # caller reuses frozen input. Manual encoding must happen exactly once.
+  # Example    The second render receives the original <b> tag.
+  it 'keeps display options local to a render', ->
+    data = Object.freeze {x:'<b>hi</b>'}
+    options = Object.freeze {autoescape:yes, cache:yes}
+    expect(M.MambaView.render('p @x', data, options)).toBe '<p>&lt;b&gt;hi&lt;/b&gt;</p>'
+    expect(M.MambaView.render('p @x', data)).toBe '<p><b>hi</b></p>'
+    expect(M.MambaView.render('p h @x', data)).toBe '<p>&lt;b&gt;hi&lt;/b&gt;</p>'
+    expect(Object.keys(data)).toEqual ['x']
+    return

@@ -1,0 +1,5 @@
+f = ({
+  a # c
+  b = 5
+}) -> a + b
+present f {a: 1}

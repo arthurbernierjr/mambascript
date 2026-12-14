@@ -1,0 +1,205 @@
+# Verify the default parser's public cursor and diagnostics API. Source-only
+# checks miss a rollback that leaves the next read at the wrong position.
+# Run    npm test -- --runInBand tdd/parser/cursor-contract.spec.mamba
+{Parser,foldBinaryExpr} = require '../../lib/fast-parser'
+CS = require '../../lib/nodes'
+
+# Suite · Parser cursor contracts
+# Editors can inspect a prefix or recover from a speculative parse. They need
+# the cursor restored without losing information about the deepest error.
+# Example    A malformed argument after fn? leaves ? available for a second interpretation.
+describe 'default parser cursor and source spans', ->
+  # Function · diagnostic
+  # Catch the actual syntax error to check its structured fields. Propagate
+  # unrelated programming errors and reject unexpected success.
+  # Example    diagnostic -> parser.fail 'expected input'
+  diagnostic = (fn) ->
+    attempt
+      fn()
+    onFail err
+      panic err unless err.name is 'SyntaxError'
+      return err
+    panic make Error 'expected a syntax error'
+
+  # Test · Optional-call rollback
+  # Speculation consumes the question mark before trying a control-flow
+  # argument. A missing condition must restore both cursor and source end.
+  # Example    fn? if then reports the error at then.
+  it 'leaves a failed optional call at the question mark with the deepest diagnostic', ->
+    parser = make Parser 'fn? if then',{raw:yes}
+    fn = parser.parsePrimary no
+    expect(parser.parseChain fn,0,no,yes).toBe fn
+    expect(parser.i).toBe 1
+    expect(parser.lastEnd).toBe 2
+    expect(parser.text parser.i).toBe '?'
+    expect(parser.furthest.found).toBe 'then'
+    expect(parser.furthest.offset).toBe 7
+    expect(-> parser.parseProgram()).toThrow()
+    return
+
+  # Test · Non-syntax exceptions
+  # Speculation handles invalid input only. Errors from a consumer must
+  # survive with the original identity and stack.
+  # Example    An editor cancels a read while visiting a token.
+  it 'propagates exceptions outside the syntax error family', ->
+    parser = make Parser 'item'
+    cancelled = make Error 'read cancelled'
+    expect(-> parser.speculate -> panic cancelled).toThrow cancelled
+    return
+
+  # Test · End of input
+  # A lookahead may move past the token list. Keep diagnostics anchored to
+  # the end of the document rather than exposing an invalid array index.
+  # Example    The cursor after abc is column four.
+  it 'clamps an exhausted lookahead and retains the opening span', ->
+    parser = make Parser 'abc'
+    err = diagnostic -> parser.fail 'unfinished', parser.n+4,{opener:0}
+    expect(err.offset).toBe 3
+    expect(err.column).toBe 4
+    expect(err.endColumn).toBe 5
+    expect(err.found).toBeNull()
+    expect(err.related).toEqual [{line:1,column:1,endColumn:4,label:'opened here'}]
+    return
+
+  # Test · Partial node metadata
+  # Generated nodes can carry line and column without raw text. A diagnostic
+  # uses one column for a multiline node unless a client supplies a span.
+  # Example    A range covering columns three through eight is preserved.
+  it 'keeps explicit ranges and falls back to one column for multiline text', ->
+    parser = make Parser 'field'
+    node = {line:2,column:3,raw:'x\ny'}
+    short = diagnostic -> parser.fail 'invalid',0,{atNode:node}
+    expect(short.offset).toBe 0
+    expect(short.endColumn).toBe 4
+    wide = diagnostic -> parser.fail 'invalid',0,{atNode:node,endColumn:8}
+    expect(wide.endColumn).toBe 8
+    expect((diagnostic -> parser.fail 'missing span').found).toBe 'field'
+    return
+
+  # Test · Source chain
+  # A transform can supply a prefix with no raw text and request just a
+  # portion of the current input. Do not include a following access.
+  # Example    .name.id contributes only .name when end is five.
+  it 'retains the source location of a synthetic receiver', ->
+    parser = make Parser '.name.id',{raw:yes}
+    base = {line:1,column:1,offset:0}
+    node = parser.chain {},base,base,0,5
+    expect(node.raw).toBe '.name'
+    expect(node.column).toBe 1
+    return
+
+  # Test · Single operand
+  # A complete binary expression may reduce to a single token. Preserve
+  # the node identity so a caller's source metadata remains attached.
+  # Example    A single literal does not introduce a binary operation.
+  it 'leaves a singleton operand unchanged', ->
+    operand = make CS.Int 7
+    expect(foldBinaryExpr [operand]).toBe operand
+    return
+
+  # Test · Numeric suffixes
+  # A word glued to a number is part of the invalid token. Include the
+  # whole spelling in the error regardless of the numeric representation.
+  # Example    3.5kg is not a number followed by an implicit call.
+  it 'underlines invalid integer, float and bigint suffixes', ->
+    forEvery input in ['32px','3.5kg','12nitems','12nπ']
+      parser = make Parser input
+      parser.next()
+      err = diagnostic -> parser.unexpected()
+      expect(err.code).toBe 'MS1002'
+      expect(err.endColumn).toBe input.length+1
+    return
+
+  # Test · Missing delimiter pairs
+  # The lexer rejects unclosed input first. Also simulate an incomplete pair
+  # index to verify that lookahead fails closed without advancing the cursor.
+  # Example    The arrow in (x) -> x must not be discovered by guessing a close.
+  it 'declines function and condition lookahead when a pair entry is unavailable', ->
+    fn = make Parser '(x) -> x'
+    expect(fn.isFunctionStart 0).toBe yes
+    fn.pair[0] = 0
+    expect(fn.isFunctionStart 0).toBe no
+    expect(fn.i).toBe 0
+    branch = make Parser 'if (ready) then run'
+    expect(branch.controlFlowArgPossible 0).toBe yes
+    branch.pair[1] = 0
+    expect(branch.controlFlowArgPossible 0).toBe no
+    expect(branch.i).toBe 0
+    expect((diagnostic -> make Parser 'if (ready').code).toBe 'MS1108'
+    return
+
+  # Test · Ordinary call rollback
+  # A failed speculative condition can be reinterpreted after the call.
+  # Example    In fn if then, leave if unread and flag the missing condition.
+  it 'restores the receiver when a plain call cannot parse its first argument', ->
+    parser = make Parser 'fn if then'
+    fn = parser.parsePrimary no
+    expect(parser.parseChain fn,0,no,yes).toBe fn
+    expect(parser.text parser.i).toBe 'if'
+    expect(parser.lastEnd).toBe 2
+    expect(parser.furthest.found).toBe 'then'
+    return
+
+  # Test · Object keys
+  # A keyword followed by a colon starts an object. A property access
+  # in the same position needs an explicit key or a spread.
+  # Example    if: 9 is a key, but a.b: 4 is an invalid member.
+  it 'distinguishes keyword keys from invalid property access keys', ->
+    parser = make Parser 'if: 9'
+    expect(parser.canStartExpression 0).toBe yes
+    expect(parser.parseProgram()).toBeDefined()
+    bad = make Parser '{a.b: 4}'
+    err = diagnostic -> bad.parseProgram()
+    expect(err.code).toBe 'MS1128'
+    expect(err.found).toBe ':'
+    return
+
+  # Test · Partial assignment
+  # A caller validating an absent target should get the usual assignment
+  # diagnostic instead of a host exception while inspecting className.
+  # Example    toAssignable nothing reports MS1105.
+  it 'rejects a missing assignment target at the current token', ->
+    parser = make Parser '= value'
+    err = diagnostic -> parser.toAssignable nothing
+    expect(err.code).toBe 'MS1105'
+    expect(err.column).toBe 1
+    return
+
+  # Test · Embedded code after an external receiver
+  # A receiver supplied by a transform has no previous token. Do not slice
+  # at index -1 and substitute the entire input into the diagnostic.
+  # Example    A fragment starting with backticks should suggest tag"…".
+  it 'uses a placeholder for a tag absent from the source fragment', ->
+    parser = make Parser '\x60raw\x60'
+    receiver = make CS.Identifier 'fn'
+    err = diagnostic -> parser.parseChain receiver,0,no,yes
+    expect(err.code).toBe 'MS1132'
+    expect(err.fix).toContain 'write tag"…"'
+    expect(err.fix).not.toContain 'raw`'
+    return
+
+  # Test · Return blocks
+  # A caller can request the return type at an indented record boundary.
+  # Example    A key declared on the next line retains its name and type.
+  it 'reads an indented record as the return type', ->
+    parser = make Parser 'result\n  key :: String',{raw:yes}
+    parser.next()
+    block = parser.parseReturnTypeExpr()
+    expect(block.properties).toHaveLength 1
+    expect(block.properties[0].raw).toBe 'key'
+    expect(block.properties[0].typeAnnotation.raw).toBe 'String'
+    return
+
+  # Test · Combined type closers
+  # The lexer returns one shift token. Each nested type consumes exactly
+  # one closing angle and the outer type leaves the following token intact.
+  # Example    A<B<C<D>>> has three distinct closing positions.
+  it 'splits a triple shift into three generic closing angles', ->
+    parser = make Parser 'A<B<C<D>>> = value',{raw:yes}
+    outer = parser.parseReturnTypeExpr()
+    middle = outer.identifier.typeArguments[0]
+    inner = middle.identifier.typeArguments[0]
+    expect([outer.raw,middle.raw,inner.raw]).toEqual ['A<B<C<D>>>','B<C<D>>','C<D>']
+    expect(parser.splitGt).toBe 0
+    expect(parser.text parser.i).toBe '='
+    return

@@ -1,11 +1,16 @@
+# MambaScript · preprocessor.mamba
+# Translate indentation and continuation lines into grammar markers while tracking their original
+# positions.
+
 {pointToErrorLocation} = require './helpers'
 StringScanner = require './string-scanner'
-reminder = 'no big deal take a look at your code. Are you sure you are following the KOFU principles of writing Unfancy Typed JavaScript'
-
-# TODO: better comments
-# TODO: support win32-style line endings
+reminder = 'Check the matching delimiters and indentation in your MambaScript source.'
 # TODO: now that the preprocessor doesn't support streaming input, optimise the `process` method
 
+# Blueprint · Preprocessor
+# Translate indentation and logical line boundaries into the markers consumed by the grammar.
+# Methods    err, peek, observe, p, scan, consumeIndentation
+# Example    make Preprocessor
 @Preprocessor = class Preprocessor
 
   ws = '\\t\\x0B\\f\\r \\xA0\\u1680\\u180E\\u2000-\\u200A\\u202F\\u205F\\u3000\\uFEFF'
@@ -13,6 +18,9 @@ reminder = 'no big deal take a look at your code. Are you sure you are following
   DEDENT = '\uEFFE'
   TERM   = '\uEFFF'
 
+  # Method · Preprocessor.constructor
+  # Start a fresh indentation stack and output buffer for this preprocessing session.
+  # Example    make Preprocessor options
   constructor: (@options = {}) ->
     @preprocessed = ''
     # `base` is either `null` or a regexp that matches the base indentation
@@ -20,9 +28,16 @@ reminder = 'no big deal take a look at your code. Are you sure you are following
     # `indents` is an array of successive indentation characters.
     @indents = []
     @context = []
+    @openers = []
 
+  # Function · @process
+  # Process each input with a fresh indentation and delimiter stack.
+  # Example    @process input, options
   @process: (input, options = {}) -> (new Preprocessor options).process input
 
+  # Method · Preprocessor.err
+  # Translate internal indentation markers to readable token names in errors.
+  # Example    @err c
   err: (c) ->
     token =
       switch c
@@ -35,14 +50,24 @@ reminder = 'no big deal take a look at your code. Are you sure you are following
         else
           "\"#{c.replace /"/g, '\\"'}\""
     # This isn't perfect for error location tracking, but since we normally call this after a scan, it tends to work well.
-    lines = @ss.str.substr(0, @ss.pos).split(/\n/) || ['']
-    columns = if lines[lines.length-1]? then lines[lines.length-1].length else 0
+    lines = @ss.str.slice(0, @ss.pos).split '\n'
+    columns = lines[lines.length - 1].length
     context = pointToErrorLocation @ss.str, lines.length, columns
-    throw new Error "Unexpected #{token}\n#{context} #{reminder}"
+    issue = make Error "Unexpected #{token}\n#{context} #{reminder}"
+    issue.line = lines.length
+    issue.column = Math.max 1, columns
+    panic issue
 
+  # Method · Preprocessor.peek
+  # Check @context.length then @context[@context.length - 1] else null before continuing in Preprocessor.
+  # Example    @peek()
   peek: -> if @context.length then @context[@context.length - 1] else null
 
+  # Method · Preprocessor.observe
+  # Update delimiter state without treating quoted text as ordinary program structure.
+  # Example    @observe DEDENT
   observe: (c) ->
+    depth = @context.length
     top = @peek()
     switch c
       # opening token is closing token
@@ -73,14 +98,27 @@ reminder = 'no big deal take a look at your code. Are you sure you are following
         (@err c) unless top is '\\'
         @context.pop()
       else throw new Error "undefined token observed: " + c
+    # Remember the source offset at each depth. Computing a line number
+    # only on failure avoids rescanning the prefix at every delimiter.
+    if @context.length > depth
+      @openers[depth] = @ss.pos - c.split('-').pop().length
     @context + " #{reminder}"
 
+  # Method · Preprocessor.p
+  # Check s? then @preprocessed = "#{@preprocessed}#{s}" before continuing in Preprocessor.
+  # Example    @p @ss.scan r
   p: (s) ->
     if s? then @preprocessed = "#{@preprocessed}#{s}"
     s
 
+  # Method · Preprocessor.scan
+  # Consume a pattern and forward the matched text to the output buffer.
+  # Example    @ss.scan r
   scan: (r) -> @p @ss.scan r
 
+  # Method · Preprocessor.consumeIndentation
+  # Consume indentation at the current input position.
+  # Example    @consumeIndentation()
   consumeIndentation: ->
     if @ss.bol() or @scan /// (?:[#{ws}]* \n)+ ///
       @scan /// (?: [#{ws}]* (\#\#?(?!\#)[^\n]*)? \n )+ ///
@@ -88,7 +126,7 @@ reminder = 'no big deal take a look at your code. Are you sure you are following
       # consume base indentation
       if @base?
         if not (@ss.eos() or (@scan @base)?)
-          throw new Error "inconsistent base indentation remember white space matters... Think Harvard Outline"
+          throw new Error "inconsistent base indentation. Align this line with the first line of code."
       else
         @base = /// #{@scan /// [#{ws}]* ///} ///
 
@@ -106,8 +144,11 @@ reminder = 'no big deal take a look at your code. Are you sure you are following
           @observe DEDENT
         else
           # Some ambiguous dedent
-          lines = @ss.str.substr(0, @ss.pos).split(/\n/) || ['']
+          lines = @ss.str.slice(0, @ss.pos).split '\n'
           message = "Syntax error on line #{lines.length}: indentation is ambiguous make sure you use the same indentation level on each line"
+          # Callback · @indents.reduce
+          # Sum the widths of the active indent levels to place the error marker at the expected column.
+          # Example    lineLen = @indents.reduce ((l, r) -> l + r.length), 0
           lineLen = @indents.reduce ((l, r) -> l + r.length), 0
           context = pointToErrorLocation @ss.str, lines.length, lineLen
           throw new Error "#{message}\n#{context} #{reminder}"
@@ -118,6 +159,9 @@ reminder = 'no big deal take a look at your code. Are you sure you are following
         @p INDENT
         @observe INDENT
 
+  # Method · Preprocessor.introduceContext
+  # Recognize the delimiter opening a new string, comment or expression context.
+  # Example    @introduceContext()
   introduceContext: ->
     if tok = @scan /"""|'''|\/\/\/|###|["'`#[({\\]/
       @observe tok
@@ -131,12 +175,16 @@ reminder = 'no big deal take a look at your code. Are you sure you are following
       if pos is 1 or impliedRegexp or spaceBefore and not (@ss.check ///[#{ws}=]///) and @ss.check /[^\r\n]*\//
         @observe '/'
 
+  # Method · Preprocessor.process
+  # Prepare literate input when requested and turn indentation into the markers expected by PEG.
+  # Example    @process input
   process: (input) ->
     if @options.literate
       input = input.replace /^( {0,3}\S)/gm, '    #$1'
     @ss = new StringScanner input
 
     until @ss.eos()
+      start = @ss.pos
       switch @peek()
 
         when null, INDENT
@@ -177,20 +225,19 @@ reminder = 'no big deal take a look at your code. Are you sure you are following
           # TODO: somehow prevent indent tokens from being inserted after these newlines
         when '"""'
           @scan /(?:[^"#\\]+|""?(?!")|#(?!{)|\\.)+/
-          @ss.scan /\\\n/
+          @scan /\\\r?\n/
           if tok = @scan /#{|"""/ then @observe tok
-          else if tok = @scan /#{|"""/ then @observe tok
         when '"'
           @scan /(?:[^"#\\]+|#(?!{)|\\.)+/
-          @ss.scan /\\\n/
+          @scan /\\\r?\n/
           if tok = @scan /#{|"/ then @observe tok
         when '\'\'\''
           @scan /(?:[^'\\]+|''?(?!')|\\.)+/
-          @ss.scan /\\\n/
+          @scan /\\\r?\n/
           if tok = @scan /'''/ then @observe tok
         when '\''
           @scan /(?:[^'\\]+|\\.)+/
-          @ss.scan /\\\n/
+          @scan /\\\r?\n/
           if tok = @scan /'/ then @observe tok
         when '###'
           @scan /(?:[^#]+|##?(?!#))+/
@@ -204,14 +251,15 @@ reminder = 'no big deal take a look at your code. Are you sure you are following
         when '///'
           @scan /(?:[^[/#\\]+|\/\/?(?!\/)|\\.)+/
           if tok = @scan /#{|\/\/\/|\\/ then @observe tok
-          else if @ss.scan /#/ then @observe 'heregexp-#'
+          else if @scan /#/ then @observe 'heregexp-#'
           else if tok = @scan /[\[]/ then @observe "heregexp-#{tok}"
         when 'heregexp-['
           @scan /(?:[^\]\/\\]+|\/\/?(?!\/))+/
           if tok = @scan /[\]\\]|#{|\/\/\// then @observe tok
         when 'heregexp-#'
-          @ss.scan /(?:[^\n/]+|\/\/?(?!\/))+/
-          if tok = @scan /\n|\/\/\// then @observe tok
+          # Keep raw text and offsets. Only the grammar discards comment content.
+          @scan /[^\n]+/
+          if tok = @scan /\n/ then @observe tok
         #when 'heregexp-('
         #  @scan /(?:[^)/[({#\\]+|\/\/?(?!\/))+/
         #  if tok = @ss.scan /#(?!{)/ then @observe 'heregexp-#'
@@ -238,6 +286,10 @@ reminder = 'no big deal take a look at your code. Are you sure you are following
         #  if tok = @scan /[}/\\]/ then @observe tok
         #  else if tok = @scan /[[({]/ then @observe "regexp-#{tok}"
 
+      # An incomplete escape or delimiter must fail instead of retrying the
+      # same character indefinitely. A mismatch may end inside a string.
+      @err @ss.scan(/[\s\S]/) if @ss.pos is start
+
     # reached the end of the file
     @scan /// [#{ws}\n]* $ ///
     while @context.length
@@ -249,7 +301,16 @@ reminder = 'no big deal take a look at your code. Are you sure you are following
           @p '\n'
           @observe '\n'
         else
-          # TODO: store offsets of tokens when inserted and report position of unclosed starting token
-          throw new Error "Unclosed \"#{@peek().replace /"/g, '\\"'}\" at EOF. #{reminder}"
+          before = @ss.str.slice(0, @openers[@context.length - 1]).split '\n'
+          issue = make Error "Unclosed #{@peek()} at end of input. Close the delimiter opened here."
+          delimiter = @peek()
+          if delimiter[0] in ['"', "'"]
+            issue.code = 'MS1010'
+            issue.width = delimiter.length
+            issue.why = 'A string ends with the same quote that opened it.'
+            issue.fix = "add the closing #{delimiter}."
+          issue.line = before.length
+          issue.column = before[before.length - 1].length + 1
+          panic issue
 
     @preprocessed

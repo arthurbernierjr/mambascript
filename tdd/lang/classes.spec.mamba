@@ -1,11 +1,24 @@
+# MambaScript · classes.spec.mamba
+# Exercise classes through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/classes.spec.mamba
+
 # Blueprints: constructors, inheritsFrom, super, statics, bound methods, executable bodies, ::, class alias.
 {parsers, run, first, evaluate, code, agree, failure} = require './_support'
 
+# Suite · blueprints (%s)
+# Includes a blueprint with a constructor and methods, a four-level chain keeps super straight.
+# Example    npm test -- --runInBand tdd/lang/classes.spec.mamba
 describe.each(parsers) 'blueprints (%s)', (parser) ->
+  # Test · a blueprint with a constructor and methods
+  # Require 'Rex makes a sound' as the exact result of first src, parser.
+  # Example    expect(first src, parser).toBe 'Rex makes a sound'
   it 'a blueprint with a constructor and methods', ->
     src = 'blueprint Animal\n  constructor: (@name) ->\n  speak: -> "#{@name} makes a sound"\npresent (make Animal \'Rex\').speak()'
     expect(first src, parser).toBe 'Rex makes a sound'
 
+  # Test · inheritsFrom, super in the constructor and in methods, and method overriding
+  # Setup    blueprint Animal
+  # Example    expect(first src, parser).toEqual ['Rex makes a sound (woof)', yes, []]
   it 'inheritsFrom, super in the constructor and in methods, and method overriding', ->
     src = '''
       blueprint Animal
@@ -20,6 +33,9 @@ describe.each(parsers) 'blueprints (%s)', (parser) ->
     '''
     expect(first src, parser).toEqual ['Rex makes a sound (woof)', yes, []]
 
+  # Test · a four-level chain keeps super straight
+  # Setup    blueprint A
+  # Example    expect(first src, parser).toBe 'abcd'
   it 'a four-level chain keeps super straight', ->
     src = """
       blueprint A
@@ -34,49 +50,85 @@ describe.each(parsers) 'blueprints (%s)', (parser) ->
     """
     expect(first src, parser).toBe 'abcd'
 
+  # Test · statics with @ and prototype access with ::
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(first src, parser).toEqual [2, 1]
   it 'statics with @ and prototype access with ::', ->
     src = "blueprint Counter\n  @count = 0\n  @make: -> @count += 1; make Counter\n  tick: -> 1\nCounter.make()\nCounter.make()\npresent [Counter.count, Counter::tick()]"
     expect(first src, parser).toEqual [2, 1]
 
+  # Test · bound methods stay bound when detached
+  # Setup    src = "blueprint W\n  id: 'w'\n  show: => @id\nw = make W\nf = w.show\npresent f()"
+  # Example    expect(first src, parser).toBe 'w'
   it 'bound methods stay bound when detached', ->
     src = "blueprint W\n  id: 'w'\n  show: => @id\nw = make W\nf = w.show\npresent f()"
     expect(first src, parser).toBe 'w'
 
+  # Test · the body runs as code: computed members and local helpers
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(first src, parser).toEqual ['a', 'b', 4]
   it 'the body runs as code: computed members and local helpers', ->
     src = "blueprint K\n  forEvery name in ['a', 'b']\n    @::[name] = do (name) -> -> name\n  helper = 2\n  twice: -> helper * 2\nk = make K\npresent [k.a(), k.b(), k.twice()]"
     expect(first src, parser).toEqual ['a', 'b', 4]
 
+  # Test · anonymous and nested blueprints, blueprint as an expression
+  # Require 3 as the exact result of first src, parser.
+  # Example    expect(first src, parser).toBe 3
   it 'anonymous and nested blueprints, blueprint as an expression', ->
     src = "Outer = blueprint\n  constructor: -> @inner = make (blueprint\n    v: 3)\npresent (make Outer).inner.v"
     expect(first src, parser).toBe 3
 
+  # Test · class and extends are accepted as aliases
+  # Setup    src = "class A\n  f: -> 1\nclass B extends A\n  g: -> @f() + 1\npresent (new B).g()"
+  # Example    expect(first src, parser).toBe 2
   it 'class and extends are accepted as aliases', ->
     src = "class A\n  f: -> 1\nclass B extends A\n  g: -> @f() + 1\npresent (new B).g()"
     expect(first src, parser).toBe 2
 
+  # Test · a typed @ parameter in a constructor
+  # Require 'hi Ana 1' as the exact result of first src, parser.
+  # Example    expect(first src, parser).toBe 'hi Ana 1'
   it 'a typed @ parameter in a constructor', ->
     src = "blueprint G\n  constructor: (@name :: String, @age :: Int = 1) ->\n  greet: -> \"hi \#{@name} \#{@age}\"\npresent (make G 'Ana').greet()"
     expect(first src, parser).toBe 'hi Ana 1'
 
-  it 'make(X).method() constructs X and then calls the method (the PEG fallback rejects the form)', ->
-    expect(first "blueprint Clock\n  year: -> 2026\npresent make(Clock).year()", parser).toBe 2026 if parser is 'fast'
+  # Test · make(X).method() constructs X and then calls the method
+  # Resolve the year method on the instance created by make.
+  # Example    npm test -- --runInBand tdd/lang/classes.spec.mamba
+  it 'make(X).method() constructs X and then calls the method', ->
+    expect(first "blueprint Clock\n  year: -> 2026\npresent make(Clock).year()", parser).toBe 2026
 
+  # Test · super with spread arguments in a constructor, a method and a static
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(first src, parser).toEqual [3, 'x-1-2', 2, 'x']
   it 'super with spread arguments in a constructor, a method and a static', ->
     src = "blueprint A\n  constructor: (xs...) -> @n = xs.length\n  m: (xs...) -> xs.join '-'\n  @s: (xs...) -> xs.length\nblueprint B inheritsFrom A\n  constructor: (args...) -> super args...\n  m: (args...) -> super 'x', args...\n  @s: (args...) -> super args...\nb = make B 1, 2, 3\npresent [b.n, b.m(1, 2), B.s(1, 2), b.m()]"
     expect(first src, parser).toEqual [3, 'x-1-2', 2, 'x']
 
+  # Test · an external constructor function
+  # Setup    src = "ctor = (@x) ->\nblueprint P\n  constructor: ctor\npresent (make P 4).x"
+  # Example    expect(first src, parser).toBe 4
   it 'an external constructor function', ->
     src = "ctor = (@x) ->\nblueprint P\n  constructor: ctor\npresent (make P 4).x"
     expect(first src, parser).toBe 4
 
+  # Test · a blueprint inheriting from an expression
+  # Require 'base!' as the exact result of first src, parser.
+  # Example    expect(first src, parser).toBe 'base!'
   it 'a blueprint inheriting from an expression', ->
     src = "base = -> blueprint\n  f: -> 'base'\nblueprint Kid inheritsFrom base()\n  g: -> @f() + '!'\npresent (make Kid).g()"
     expect(first src, parser).toBe 'base!'
 
+  # Test · instances see methods added to the prototype later
+  # Setup    src = "blueprint P\np = make P\nP::late = -> 'late'\npresent p.late()"
+  # Example    expect(first src, parser).toBe 'late'
   it 'instances see methods added to the prototype later', ->
     src = "blueprint P\np = make P\nP::late = -> 'late'\npresent p.late()"
     expect(first src, parser).toBe 'late'
 
+  # Test · parity
+  # Compare the two parsers on the same input to catch a change that only one parser accepts.
+  # Example    npm test -- --runInBand tdd/lang/classes.spec.mamba
   it 'parity', ->
     agree "blueprint A inheritsFrom B\n  @s = 1\n  @m: -> @s\n  constructor: (@x, y = 2) ->\n    super y\n  f: => @x\n  g: -> super() + 1\nA::h = -> 1"
   return

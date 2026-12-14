@@ -1,3 +1,7 @@
+# MambaScript · test.spec.mamba
+# Exercise examples through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/examples/test.spec.mamba
+
 # Every file in examples/ must compile with the current compiler.
 fs = require 'fs'
 path = require 'path'
@@ -6,12 +10,26 @@ MambaScript = require '../../lib/module'
 dir = path.join __dirname, '..', '..', 'examples'
 files = (f for f in fs.readdirSync(dir) when /\.mamba$/.test f)
 
+# Suite · examples compile
+# Run related cases under the same fixture and compiler options.
+# Example    npm test -- --runInBand tdd/examples/test.spec.mamba
 describe 'examples compile', ->
   forEvery file in files
+    # Callback · do
+    # Capture each source filename in its own test so failures identify the example that failed.
+    # First step    src = fs.readFileSync (path.join dir, file), 'utf8'
+    # Example    expect(typeof js).toBe 'string'
     do (file) ->
+      # Test · Compile the current example file
+      # Setup    src = fs.readFileSync (path.join dir, file), 'utf8'
+      # Example    expect(typeof js).toBe 'string'
       it file, ->
         src = fs.readFileSync (path.join dir, file), 'utf8'
         warnings = []
+        # Function · warn
+        # Append the next entry to warnings in encounter order so Compile the current example file can
+        # inspect what happened during the callback.
+        # Example    warn m
         js = MambaScript.cs2js src, {bare: yes, raw: yes, filename: file, typeCheck: 'warn', warn: (m) -> warnings.push m}
         expect(typeof js).toBe 'string'
         expect(js.length).toBeGreaterThan 0

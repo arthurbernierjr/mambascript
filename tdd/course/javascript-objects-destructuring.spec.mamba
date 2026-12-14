@@ -1,3 +1,7 @@
+# MambaScript · javascript-objects-destructuring.spec.mamba
+# Exercise javascript objects destructuring through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/javascript-objects-destructuring.spec.mamba
+
 # Course corpus: javascript/objects-destructuring.js from the Super Coder prep library, in MambaScript 2.0.
 # JS OBJECTS, DESTRUCTURING, SPREAD, OPTIONAL CHAINING
 # COPY    : {o...} shallow; structuredClone(o) deep (plain data; no functions)
@@ -10,7 +14,13 @@
 
 user = {id: 7, name: 'Ada', tags: ['x'], address: {city: 'NYC'}}
 
+# Suite · course: javascript/objects-destructuring
+# Includes 3. Spread / merge / immutable update, 4. Keys / computed keys / shorthand / methods.
+# Example    npm test -- --runInBand tdd/course/javascript-objects-destructuring.spec.mamba
 describe 'course: javascript/objects-destructuring', ->
+  # Test · 1. Destructuring: defaults, rename, nesting, rest, skipping, swap, in params
+  # Setup    {name, role = 'guest', address: {city}, id: userId} = user
+  # Example    expect([name, role, city, userId]).toEqual ['Ada', 'guest', 'NYC', 7]
   it '1. Destructuring: defaults, rename, nesting, rest, skipping, swap, in params', ->
     {name, role = 'guest', address: {city}, id: userId} = user
     expect([name, role, city, userId]).toEqual ['Ada', 'guest', 'NYC', 7]
@@ -23,6 +33,10 @@ describe 'course: javascript/objects-destructuring', ->
     p = 1; q = 2
     [p, q] = [q, p]
     expect([p, q]).toEqual [2, 1]
+    # Function · area
+    # Evaluate the arithmetic expression w * h with the operands supplied by 1. Destructuring:
+    # defaults, rename, nesting, rest, skipping, swap, in params.
+    # Example    area {w: 3}
     area = ({w, h = w}) -> w * h                                 # destructure in the parameter list
     expect(area {w: 3}).toBe 9
     [[r, c]] = [[1, 2]]                                         # nested array destructure
@@ -31,6 +45,9 @@ describe 'course: javascript/objects-destructuring', ->
       expect("#{k}#{v}").toBe 'a1'
     return
 
+  # Test · 2. ?. and ? (? treats only nothing/missing as absent; or also 0, "", no)
+  # Require missing as the exact result of user.address?.zip?.code.
+  # Example    expect(user.address?.zip?.code).toBe missing
   it '2. ?. and ?  (? treats only nothing/missing as absent; or also 0, "", no)', ->
     expect(user.address?.zip?.code).toBe missing
     expect(user.getName?()).toBe missing                        # optional call
@@ -44,6 +61,9 @@ describe 'course: javascript/objects-destructuring', ->
     cfg.timeout or= 1000
     expect(cfg).toEqual {retries: 0, timeout: 1000}
 
+  # Test · 3. Spread / merge / immutable update
+  # Setup    updated = {user..., name: 'Grace', address: {user.address..., city: 'LA'}}
+  # Example    expect(updated.name).toBe 'Grace'
   it '3. Spread / merge / immutable update', ->
     updated = {user..., name: 'Grace', address: {user.address..., city: 'LA'}}
     expect(updated.name).toBe 'Grace'
@@ -56,61 +76,120 @@ describe 'course: javascript/objects-destructuring', ->
     expect(user.tags).toEqual ['x']
     expect(Object.assign({}, {a: 1}).a).toBe 1                  # older spelling of spread-merge
 
+  # Test · 4. Keys / computed keys / shorthand / methods
+  # Setup    key = 'dyn'
+  # Example    expect(Object.keys o).toEqual ['dyn', 'dyn2', 'name', 'greet']
   it '4. Keys / computed keys / shorthand / methods', ->
     key = 'dyn'
     {name} = user
+    # Function · greet
+    # Supply the fixed value "hi #{@name}" to isolate the behavior of 4. Keys / computed keys /
+    # shorthand / methods from varying input.
+    # Example    o.greet()
     o = {[key]: 1, ["#{key}2"]: 2, name, greet: -> "hi #{@name}"}
     expect(Object.keys o).toEqual ['dyn', 'dyn2', 'name', 'greet']
     expect(o.greet()).toBe 'hi Ada'
     expect(Object.values {a: 1, b: 2}).toEqual [1, 2]
+    # Callback · Object.entries({a: 1}).map
+    # Supply the fixed value "#{k}=#{v}" to isolate the behavior of 4. Keys / computed keys / shorthand
+    # / methods from varying input.
+    # Example    "#{k}=#{v}"
     expect(Object.entries({a: 1}).map ([k, v]) -> "#{k}=#{v}").toEqual ['a=1']
     expect(Object.fromEntries [['a', 1], ['b', 2]]).toEqual {a: 1, b: 2}
+    # Function · mapValues
+    # Transform each entry's value while retaining its original property name.
+    # Example    mapValues obj, f
     mapValues = (obj, f) -> Object.fromEntries Object.entries(obj).map ([k, v]) -> [k, f v]
+    # Callback · mapValues
+    # Evaluate the arithmetic expression v * 10 with the operands supplied by 4. Keys / computed keys /
+    # shorthand / methods.
+    # Example    v * 10
     expect(mapValues {a: 1, b: 2}, (v) -> v * 10).toEqual {a: 10, b: 20}
+    # Function · pick
+    # Copy only the requested keys present on the input object.
+    # Example    pick user, 'id', 'nope'
     pick = (obj, ks...) -> Object.fromEntries ks.filter((k) -> k of obj).map (k) -> [k, obj[k]]
     expect(pick user, 'id', 'nope').toEqual {id: 7}
+    # Function · invertObj
+    # Exchange keys and values before reconstructing the object.
+    # Example    invertObj {a: 'x'}
     invertObj = (obj) -> Object.fromEntries Object.entries(obj).map ([k, v]) -> [v, k]
     expect(invertObj {a: 'x'}).toEqual {x: 'a'}
 
+  # Test · 5. Existence checks
+  # Require yes as the exact result of 'name' of user.
+  # Example    expect('name' of user).toBe yes
   it '5. Existence checks', ->
     expect('name' of user).toBe yes
     expect(Object.hasOwn user, 'name').toBe yes
     expect(user.nope is missing).toBe yes                       # but a key can hold undefined explicitly
     expect(Object.keys({a: missing}).length).toBe 1
+    # Function · isEmpty
+    # In 5. Existence checks, isEmpty evaluates Object.keys(obj).length is 0.
+    # Example    isEmpty {}
     isEmpty = (obj) -> Object.keys(obj).length is 0
     expect(isEmpty {}).toBe yes
     o = {dyn: 1, dyn2: 2}                                       # the object section 4 built
     thanos o.dyn2
     expect('dyn2' of o).toBe no
 
+  # Test · 6. Equality is by reference; compare by value via JSON (ordered) or toEqual
+  # Require no as the exact result of {a: 1} is {a: 1}.
+  # Example    expect({a: 1} is {a: 1}).toBe no
   it '6. Equality is by reference; compare by value via JSON (ordered) or toEqual', ->
     expect({a: 1} is {a: 1}).toBe no
     expect(JSON.stringify({a: 1, b: 2}) is JSON.stringify {b: 2, a: 1}).toBe no   # order matters
     expect({a: 1, b: 2}).toEqual {b: 2, a: 1}                                     # toEqual doesn't care
+    # Function · sameShallow
+    # Compare key counts and corresponding values without recursively comparing nested objects.
+    # Example    sameShallow {a: 1, b: 2}, {b: 2, a: 1}
     sameShallow = (x, y) -> Object.keys(x).length is Object.keys(y).length and Object.keys(x).every (k) -> x[k] is y[k]
     expect(sameShallow {a: 1, b: 2}, {b: 2, a: 1}).toBe yes
 
+  # Test · 7. JSON edge cases
+  # Require '[null]' as the exact result of JSON.stringify [missing].
+  # Example    expect(JSON.stringify [missing]).toBe '[null]'
   it '7. JSON edge cases', ->
+    # Function · f
+    # Work with local state in javascript-objects-destructuring.spec.
+    # Example    f v
     expect(JSON.stringify {a: missing, f: (->), n: NaN, d: new Date 0}).toBe '{"n":null,"d":"1970-01-01T00:00:00.000Z"}'
     expect(JSON.stringify [missing]).toBe '[null]'
     expect(JSON.stringify new Map [[1, 2]]).toBe '{}'           # Map/Set serialize to {}
     expect(JSON.stringify {b: 1, a: 2}, nothing, 0).toBe '{"b":1,"a":2}'
     expect(JSON.stringify {b: 1, a: 2}, ['a']).toBe '{"a":2}'   # replacer allowlist
+    # Callback · JSON.parse
+    # Check k is 'x' then Number v else v before continuing in javascript-objects-destructuring.spec.
+    # Condition    if k is 'x' then Number v else v
+    # Example    JSON.parse()
     expect(JSON.parse '{"x":"1"}', (k, v) -> if k is 'x' then Number v else v).toEqual {x: 1}   # reviver
+    # Callback · expect
+    # Handle expect inside javascript-objects-destructuring.spec.
+    # Example    expect()
     expect(-> JSON.parse '{bad').toThrow SyntaxError
     expect(JSON.stringify 'he said "hi"').toBe '"he said \\"hi\\""'
 
+  # Test · 8. Freezing / sealing (shallow)
+  # Setup    frozen = Object.freeze {a: 1, inner: {b: 2}}
+  # Example    expect(frozen.a).toBe 1
   it '8. Freezing / sealing (shallow)', ->
     frozen = Object.freeze {a: 1, inner: {b: 2}}
     # differs from JavaScript: compiled code is not strict, so writing to a frozen property is a silent
     # no-op; the TypeError only appears in strict code, shown here as embedded JavaScript.
     frozen.a = 2
     expect(frozen.a).toBe 1
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “8. Freezing / sealing (shallow)” so a
+    # missing exception fails the test.
+    # Example    `(function () { 'use strict'; frozen.a = 2; })()`
     expect(-> `(function () { 'use strict'; frozen.a = 2; })()`).toThrow TypeError   # throws only in strict mode
     frozen.inner.b = 3                                          # shallow: nested still mutable
     expect(frozen.inner.b).toBe 3
     expect(Object.isFrozen frozen).toBe yes
 
+  # Test · 9. Getters / setters / defineProperty
+  # Setup    temp.f = 212
+  # Example    expect(temp._c).toBe 100
   it '9. Getters / setters / defineProperty', ->
     # differs from JavaScript: object literals have no get/set accessors (use methods); the accessor
     # lesson runs as an embedded JavaScript literal.

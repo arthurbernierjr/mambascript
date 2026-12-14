@@ -1,3 +1,7 @@
+# MambaScript · object-rest-spread.spec.mamba
+# Exercise object rest spread through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/object-rest-spread.spec.mamba
+
 # Object rest and spread: {a, rest...} = obj and {obj..., b: 1}. Own enumerable keys only, shallow,
 # source order kept, a later spread overwrites an earlier key, nothing/missing spread contributes nothing.
 vm = require 'vm'
@@ -5,90 +9,181 @@ path = require 'path'
 libDir = process.env.MAMBA_LIB ? path.join(__dirname, '..', '..', 'lib')
 MambaScript = require path.resolve(libDir, 'module')
 
+# Function · js
+# Run MambaScript.parse on the js input so object rest spread can check how the compiler handles it.
+# First step    ast = MambaScript.parse src, {parser, typeCheck: 'off', raw: yes, optimise: yes}
+# Example    MambaScript.js MambaScript.compile ast, bare: yes
 js = (src, parser) ->
   ast = MambaScript.parse src, {parser, typeCheck: 'off', raw: yes, optimise: yes}
   MambaScript.js MambaScript.compile ast, bare: yes
 
+# Function · run
+# Collect the values in ctx in encounter order so object rest spread can inspect the full sequence.
+# First step    ctx = {out: [], JSON, Object}
+# Example    run "n = null\npresent {n..., a: 1}\npresent {undefined..., b: 2}", parser
 run = (src, parser) ->
   # the compiler declares `present` itself (var present = console.log), so capture console.log
   ctx = {out: [], JSON, Object}
+  # Function · log
+  # Append the next entry to ctx.out in encounter order so run can inspect what happened during the
+  # callback.
+  # Example    log x
   ctx.console = {log: (x) -> ctx.out.push x}
   vm.runInNewContext js(src, parser), ctx
   ctx
 
+# Suite · object rest and spread (%s)
+# Includes rest collects the keys the pattern did not name, rest can come first or in the middle.
+# Example    npm test -- --runInBand tdd/lang/object-rest-spread.spec.mamba
 describe.each([['fast'], ['peg']]) 'object rest and spread (%s)', (parser) ->
+  # Test · rest collects the keys the pattern did not name
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(out[0]).toEqual [1, 'x', {name: 'Ann', age: 3}]
   it 'rest collects the keys the pattern did not name', ->
     {out} = run "{id, password, safe...} = {id: 1, password: 'x', name: 'Ann', age: 3}\npresent [id, password, safe]", parser
     expect(out[0]).toEqual [1, 'x', {name: 'Ann', age: 3}]
 
+  # Test · rest can come first or in the middle
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(out[0]).toEqual [{b: 2}, 1, 3, {e: 5}, 4]
   it 'rest can come first or in the middle', ->
     {out} = run "{rest..., a} = {a: 1, b: 2}\n{c, more..., d} = {c: 3, d: 4, e: 5}\npresent [rest, a, c, more, d]", parser
     expect(out[0]).toEqual [{b: 2}, 1, 3, {e: 5}, 4]
 
+  # Test · rest is a shallow copy of own enumerable keys only
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(out[0]).toEqual [{own: 2, nested: {deep: 3}}, true, false]
   it 'rest is a shallow copy of own enumerable keys only', ->
     {out} = run "proto = {inherited: 1}\nobj = Object.create proto\nobj.own = 2\nobj.nested = {deep: 3}\n{other...} = obj\npresent [other, other.nested is obj.nested, 'inherited' of other]", parser
     expect(out[0]).toEqual [{own: 2, nested: {deep: 3}}, true, false]
 
+  # Test · rest with string keys and defaults in the same pattern
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(out[0]).toEqual [1, 10, {color: 'red'}]
   it 'rest with string keys and defaults in the same pattern', ->
     {out} = run "{'x-y': v, size = 10, rest...} = {'x-y': 1, color: 'red'}\npresent [v, size, rest]", parser
     expect(out[0]).toEqual [1, 10, {color: 'red'}]
 
+  # Test · nested rest
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(out[0]).toEqual [1, {c: 2}, {d: 3}]
   it 'nested rest', ->
     {out} = run "{a: {b, inner...}, outer...} = {a: {b: 1, c: 2}, d: 3}\npresent [b, inner, outer]", parser
     expect(out[0]).toEqual [1, {c: 2}, {d: 3}]
 
+  # Test · spread copies and later keys win
+  # Overlapping keys reveal both the order of the copies and which value wins.
+  # Example    npm test -- --runInBand tdd/lang/object-rest-spread.spec.mamba
   it 'spread copies and later keys win', ->
     {out} = run "defaults = {color: 'red', size: 1}\nmerged = {defaults..., size: 2}\nagain = {size: 3, defaults...}\npresent [merged, again, defaults]", parser
     expect(out[0]).toEqual [{color: 'red', size: 2}, {size: 1, color: 'red'}, {color: 'red', size: 1}]
 
+  # Test · spreading two objects and a member expression
+  # Check the full result for “spreading two objects and a member expression”, including the contents
+  # of any nested values.
+  # Example    expect(out[0]).toEqual {x: 1, y: 2, z: 3, w: 4}
   it 'spreading two objects and a member expression', ->
     {out} = run "a = {x: 1}\nb = {y: 2}\nc = {opts: {z: 3}}\npresent {a..., b..., c.opts..., w: 4}", parser
     expect(out[0]).toEqual {x: 1, y: 2, z: 3, w: 4}
 
+  # Test · spreading nothing or missing adds nothing
+  # Setup    {out} = run "n = null\npresent {n..., a: 1}\npresent {undefined..., b: 2}", parser
+  # Example    expect(out).toEqual [{a: 1}, {b: 2}]
   it 'spreading nothing or missing adds nothing', ->
     {out} = run "n = null\npresent {n..., a: 1}\npresent {undefined..., b: 2}", parser
     expect(out).toEqual [{a: 1}, {b: 2}]
 
+  # Test · a spread alone is a shallow copy
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(out[0]).toEqual [{k: {deep: 1}}, true, true]
   it 'a spread alone is a shallow copy', ->
     {out} = run "o = {k: {deep: 1}}\ncopy = {o...}\npresent [copy, copy isnt o, copy.k is o.k]", parser
     expect(out[0]).toEqual [{k: {deep: 1}}, true, true]
 
+  # Test · rest in a parameter pattern and in a loop variable
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(out).toEqual [[1, {a: 2}], [1, {tag: 'a'}]]
   it 'rest in a parameter pattern and in a loop variable', ->
     {out} = run "f = ({id, rest...}) -> [id, rest]\npresent f {id: 1, a: 2}\nforEvery {n, meta...} in [{n: 1, tag: 'a'}]\n  present [n, meta]", parser
     expect(out).toEqual [[1, {a: 2}], [1, {tag: 'a'}]]
 
+  # Test · compiles spread to Object.assign and rest to a helper
+  # Setup    code = js "{id, rest...} = user\nclone = {user..., active: yes}", parser
+  # Example    expect(code).toMatch /rest = objectWithoutKeys\$\(cache\$, \['id'\]\)/
   it 'compiles spread to Object.assign and rest to a helper', ->
     code = js "{id, rest...} = user\nclone = {user..., active: yes}", parser
     expect(code).toMatch /rest = objectWithoutKeys\$\(cache\$, \['id'\]\)/
     expect(code).toMatch /clone = Object\.assign\(\{\}, user, \{ active: true \}\)/
     expect(code).toMatch /function objectWithoutKeys\$\(obj, keys\)/
 
+  # Test · two rests are an error
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(-> js "{a..., b...} = o", parser).toThrow /collect the rest only once/
   it 'two rests are an error', ->
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “two rests are an error” so a missing
+    # exception fails the test.
+    # Example    js "{a..., b...} = o", parser
     expect(-> js "{a..., b...} = o", parser).toThrow /collect the rest only once/
 
+  # Test · both parsers agree on the tree
+  # Setup    src = "{a, rest...} = o\nx = {a..., b: 1, c.d...}\nf = ({p, q...}) -> q"
+  # Example    expect(js(src, 'fast')).toBe js(src, 'peg')
   it 'both parsers agree on the tree', ->
     src = "{a, rest...} = o\nx = {a..., b: 1, c.d...}\nf = ({p, q...}) -> q"
     expect(js(src, 'fast')).toBe js(src, 'peg')
   return
 
+# Suite · object rest and spread (fast parser errors)
+# Includes prefix dots get a hint, a member expression inside braces must be spread.
+# Example    npm test -- --runInBand tdd/lang/object-rest-spread.spec.mamba
 describe 'object rest and spread (fast parser errors)', ->
+  # Test · prefix dots get a hint
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(-> js "x = {...a}", 'fast').toThrow /dots go after the expression/
   it 'prefix dots get a hint', ->
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “prefix dots get a hint” so a missing
+    # exception fails the test.
+    # Example    js "x = {...a}", 'fast'
     expect(-> js "x = {...a}", 'fast').toThrow /dots go after the expression/
+  # Test · a member expression inside braces must be spread
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(-> js "x = {a.b}", 'fast').toThrow /expected \.\.\. after a/
   it 'a member expression inside braces must be spread', ->
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “a member expression inside braces must be
+    # spread” so a missing exception fails the test.
+    # Example    js "x = {a.b}", 'fast'
     expect(-> js "x = {a.b}", 'fast').toThrow /expected \.\.\. after a/
   return
 
+# Suite · spreads in awkward places (%s)
+# Includes an object or array with a spread as an inline function body.
+# Example    npm test -- --runInBand tdd/lang/object-rest-spread.spec.mamba
 describe.each([['fast'], ['peg']]) 'spreads in awkward places (%s)', (parser) ->
   {first} = require './_support'
+  # Test · an object or array with a spread as an inline function body
+  # Setup    src = "f = (o) -> {o..., k: 1}\ng = (o) -> [o..., 2]\npresent [f({a: 1}), g([1])]"
+  # Example    expect(first src, parser).toEqual [{a: 1, k: 1}, [1, 2]]
   it 'an object or array with a spread as an inline function body', ->
     src = "f = (o) -> {o..., k: 1}\ng = (o) -> [o..., 2]\npresent [f({a: 1}), g([1])]"
     expect(first src, parser).toEqual [{a: 1, k: 1}, [1, 2]]
+  # Test · a spread of an object written in place, of a parenthesised expression, or of a value word
+  # Make sure the parser accepts several forms of expression as the source of copied properties.
+  # Example    npm test -- --runInBand tdd/lang/object-rest-spread.spec.mamba
   it 'a spread of an object written in place, of a parenthesised expression, or of a value word', ->
     expect(first "pick = (o) -> o\npresent {{a: 1, b: 2}..., {b: 3}..., (pick c: 4)..., nothing..., missing...}", parser).toEqual {a: 1, b: 3, c: 4}
   return
 
+# Suite · spreading members of this (%s)
+# Includes {@state...} and {@props.style...} spread a member of this.
+# Example    npm test -- --runInBand tdd/lang/object-rest-spread.spec.mamba
 describe.each([['fast'], ['peg']]) 'spreading members of this (%s)', (parser) ->
   {first} = require './_support'
+  # Test · {@state...} and {@props.style...} spread a member of this
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(first src, parser).toEqual [{a: 1, c: 3}, {b: 2, d: 4}]
   it '{@state...} and {@props.style...} spread a member of this', ->
     src = "blueprint W\n  constructor: -> @state = {a: 1}; @props = {style: {b: 2}}\n  next: -> {@state..., c: 3}\n  styled: -> {@props.style..., d: 4}\nw = make W\npresent [w.next(), w.styled()]"
     expect(first src, parser).toEqual [{a: 1, c: 3}, {b: 2, d: 4}]

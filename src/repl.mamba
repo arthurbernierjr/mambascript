@@ -1,3 +1,8 @@
+# MambaScript · repl.mamba
+# Run the interactive prompt. Preserve the user's evaluation context, multiline input and command
+# history between submissions.
+# Entry points and helpers    addMultilineHandler, addHistory
+
 fs = require 'fs'
 path = require 'path'
 vm = require 'vm'
@@ -7,6 +12,9 @@ MS = require './nodes'
 {merge} = require './helpers'
 reporter = require './reporter'
 
+# Function · addMultilineHandler
+# Let the REPL collect several input lines before sending the complete expression to the evaluator.
+# Example    addMultilineHandler repl
 addMultilineHandler = (repl) ->
   {inputStream, outputStream} = repl
   rli = repl
@@ -14,13 +22,22 @@ addMultilineHandler = (repl) ->
   # the prompts of multiline mode: `------> ` to start, `...... ` to continue (same width as the prompt);
   # repl.prompt is a method in today's Node, the text is getPrompt()
   promptText = repl.getPrompt?() ? repl._prompt ? ''
+  # Callback · promptText.replace
+  # Keep the prompt width while substituting dashes to show the start of multiline input.
+  # Example    x.replace /./g, '-'
   initialPrompt = promptText.replace /^[^> ]*/, (x) -> x.replace /./g, '-'
+  # Callback · promptText.replace
+  # Align continuation lines by replacing the prompt prefix with dots.
+  # Example    x.replace /./g, '.'
   continuationPrompt = promptText.replace /^[^> ]*>?/, (x) -> x.replace /./g, '.'
   buffer = ''
 
   # Proxy node's line listener
   nodeLineListener = (rli.listeners 'line')[0]
   rli.removeListener 'line', nodeLineListener
+  # Callback · rli.on
+  # Accumulate submitted lines while multiline mode is active.
+  # Example    rli.on 'line', (cmd) -> …
   rli.on 'line', (cmd) ->
     if enabled
       buffer += "#{cmd}\n"
@@ -31,6 +48,9 @@ addMultilineHandler = (repl) ->
     return
 
   # Handle Ctrl-v
+  # Callback · inputStream.on
+  # Recognize the multiline keyboard shortcut without taking over unrelated input.
+  # Example    inputStream.on 'keypress', (char, key) -> …
   inputStream.on 'keypress', (char, key) ->
     return unless key and key.ctrl and not key.meta and not key.shift and key.name is 'v'
     if enabled
@@ -59,14 +79,20 @@ addMultilineHandler = (repl) ->
     return
 
 # store and load command history from a file
+# Function · addHistory
+# Load the recent history tail and persist distinct commands. Closing the REPL releases the open file.
+# Example    addHistory repl, opts.historyFile, opts.historyMaxInputSize
 addHistory = (repl, filename, maxSize) ->
   try
     stat = fs.statSync filename
     size = Math.min maxSize, stat.size
     readFd = fs.openSync filename, 'r'
-    buffer = new Buffer.alloc size
+    buffer = Buffer.alloc size
     # read last `size` bytes from the file
-    fs.readSync readFd, buffer, 0, size, stat.size - size if size
+    attempt
+      fs.readSync readFd, buffer, 0, size, stat.size - size if size
+    regardless
+      fs.closeSync readFd
     repl.history = (buffer.toString().split '\n').reverse()
     # if the history file was truncated we should pop off a potential partial line
     do repl.history.pop if stat.size > maxSize
@@ -82,37 +108,54 @@ addHistory = (repl, filename, maxSize) ->
   lastLine = repl.history[0]
 
   # save new commands to the history file
+  # Callback · repl.addListener
+  # Persist submitted history entries so later sessions can recall them.
+  # Example    repl.addListener 'line', (code) -> …
   repl.addListener 'line', (code) ->
     if code and code isnt lastLine
       lastLine = code
       fs.writeSync fd, "#{code}\n"
 
+  # Callback · repl.on
+  # Close the history file descriptor when the session exits.
+  # Example    fs.closeSync fd
   repl.on 'exit', -> fs.closeSync fd
 
-  # .clear should also clear history
-  # original_clear = repl.commands['.clear'].action
-  # repl.commands['.clear'].action = ->
-  #   repl.outputStream.write 'Clearing history...\n'
-  #   repl.history = []
-  #   fs.closeSync fd
-  #   fd = fs.openSync filename, 'w'
-  #   lastLine = undefined
-  #   original_clear.call this
+  # Keep Node's normal context reset and clear both persisted and in-memory history.
+  reset = repl.commands.clear.action
+  # Function · repl.commands.clear.action
+  # Truncate saved history so cleared commands do not reappear on restart.
+  # Example    repl.commands.clear.action()
+  repl.commands.clear.action = ->
+    fs.ftruncateSync fd, 0
+    repl.history.length = 0
+    repl.historyIndex = -1
+    lastLine = missing
+    reset.call this
 
   # add a command to show the history stack (.history)
   repl.defineCommand 'history',
     help: 'Show command history'
+    # Function · action
+    # Write the recorded commands to the REPL output stream in history order.
+    # Example    action()
     action: ->
       repl.outputStream.write "#{repl.history[..].reverse().join '\n'}\n"
       do repl.displayPrompt
 
 module.exports =
+  # Function · start
+  # Fill missing prompt and evaluation options before starting the interactive session.
+  # Example    nodeREPL.start opts
   start: (opts = {}) ->
     # REPL defaults
     opts.prompt or= 'mambaScript🐐>> '
     opts.ignoreUndefined ?= yes
     opts.historyFile ?= path.join process.env.HOME, '.mamba_history'
     opts.historyMaxInputSize ?= 10 * 1024 # 10KiB
+    # Function · opts.eval
+    # Compile input in the supplied REPL context and deliver its value or error to the callback.
+    # Example    opts.eval input, context, filename, cb
     opts.eval or= (input, context, filename, cb) ->
       # XXX: multiline hack
       input = input.replace /\uFF00/g, '\n'
@@ -138,6 +181,9 @@ module.exports =
     repl.context.present ?= console.log
     repl.context.complain ?= console.warn
     repl.context.stdlib ?= require './underscore'
+    # Callback · repl.on
+    # Finish the terminal line when the interactive session closes.
+    # Example    repl.outputStream.write '\n'
     repl.on 'exit', -> repl.outputStream.write '\n'
     addMultilineHandler repl
     if opts.historyFile

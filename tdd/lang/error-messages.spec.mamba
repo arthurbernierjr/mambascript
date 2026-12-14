@@ -1,3 +1,7 @@
+# MambaScript · error-messages.spec.mamba
+# Exercise error messages through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/error-messages.spec.mamba
+
 # Every diagnostic the compiler emits: stable code, a headline that names the construct, a span,
 # and a fix that actually compiles. The rendered form is snapshotted in tdd/errors/.
 fs = require 'fs'
@@ -6,6 +10,10 @@ libDir = process.env.MAMBA_LIB ? path.join(__dirname, '..', '..', 'lib')
 MambaScript = require path.resolve(libDir, 'module')
 {CATALOGUE} = MambaScript.Diagnostics
 
+# Function · compile
+# Run MambaScript.parse on the compile input so error messages can check how the compiler handles it.
+# In the body    MambaScript.parse src, options
+# Example    compile src, options
 compile = (src, options = {}) ->
   options.filename ?= 'demo.mamba'
   options.typeCheck ?= 'off'
@@ -13,6 +21,11 @@ compile = (src, options = {}) ->
   options.raw ?= yes
   MambaScript.parse src, options
 
+# Function · failure
+# Return the compiler exception for diagnostic assertions and fail when invalid input unexpectedly
+# compiles.
+# First step    try
+# Example    failure c.src
 failure = (src, options) ->
   try
     compile src, options
@@ -80,7 +93,7 @@ CASES = [
   {src: 'grab express\n  x', code: 'MS1122', headline: /expected from after the name in a grab/, at: '1:13', fixed: "grab express from 'express'"}
   {src: 'f = (name :: ) -> 1', code: 'MS1123', headline: /expected a type after ::/, at: '1:14', fixed: 'f = (name :: String) -> 1'}
   {src: 'make', code: 'MS1118', headline: /expected a class or constructor after make/, at: '1:5', fixed: 'make Thing'}
-  {src: 'class A\n  f: ->\n    super().x.y()', code: 'MS1117', headline: /super followed by a property access/, at: '3:5', fixed: 'class A\n  f: ->\n    super()\n    @x.y()', skip: yes}
+  {src: 'blueprint A\n  f: ->\n    super.x.y()', code: 'MS1117', headline: /super followed by a property access/, at: '3:10', fixed: 'blueprint A\n  f: ->\n    super().x.y()'}
 ]
 
 # Type errors (typeCheck: 'error').
@@ -94,9 +107,20 @@ TYPE_CASES = [
   {src: 'x :: Wat = nothing', code: 'MS2010', headline: /Wat is not a known type/, fixed: 'x :: String = "wat"'}
 ]
 
+# Suite · error messages (fast parser)
+# Includes #{c.code} #{c.src.replace /\n/g, '⏎'}.
+# Example    npm test -- --runInBand tdd/lang/error-messages.spec.mamba
 describe 'error messages (fast parser)', ->
+  # Callback · for
+  # Register each diagnostic fixture with its own source and expected failure so errors identify the
+  # input.
+  # First step    e = failure c.src
+  # Example    expect(e.code).toBe c.code
   for c in CASES then do (c) ->
-    (if c.skip then it.skip else it) "#{c.code} #{c.src.replace /\n/g, '⏎'}", ->
+    # Test · #{c.code} #{c.src.replace /\n/g, '⏎'}
+    # Setup    e = failure c.src
+    # Example    expect(e.code).toBe c.code
+    it "#{c.code} #{c.src.replace /\n/g, '⏎'}", ->
       e = failure c.src
       expect(e.code).toBe c.code
       expect(e.headline).toMatch c.headline
@@ -109,11 +133,25 @@ describe 'error messages (fast parser)', ->
       expect(e.message).toContain 'Fix: '
       expect(e.message).toContain "errors##{c.code.toLowerCase()}"
       # the fix is a real program
+      # Callback · expect
+      # Delay execution until the assertion can confirm that “#{c.code} #{c.src.replace /\n/g, '⏎'}”
+      # completes without an exception.
+      # Example    compile c.fixed
       expect(-> compile c.fixed).not.toThrow()
   return
 
+# Suite · type errors
+# Includes #{c.code} #{c.src.replace /\n/g, '⏎'}, type warnings render the same way, in warn mode.
+# Example    npm test -- --runInBand tdd/lang/error-messages.spec.mamba
 describe 'type errors', ->
+  # Callback · for
+  # Compare each type diagnostic with the expected code and source excerpt.
+  # First step    e = failure c.src, typeCheck: 'error'
+  # Example    expect(e instanceof MambaScript.TypeError).toBe yes
   for c in TYPE_CASES then do (c) ->
+    # Test · #{c.code} #{c.src.replace /\n/g, '⏎'}
+    # Setup    e = failure c.src, typeCheck: 'error'
+    # Example    expect(e instanceof MambaScript.TypeError).toBe yes
     it "#{c.code} #{c.src.replace /\n/g, '⏎'}", ->
       e = failure c.src, typeCheck: 'error'
       expect(e instanceof MambaScript.TypeError).toBe yes
@@ -121,22 +159,74 @@ describe 'type errors', ->
       expect(e.message).toMatch c.headline
       expect(e.message).toContain 'Fix: '
       expect(e.message).toContain "errors##{c.code.toLowerCase()}"
+      # Callback · expect
+      # Delay execution until the assertion can confirm that “#{c.code} #{c.src.replace /\n/g, '⏎'}”
+      # completes without an exception.
+      # Example    compile c.fixed, typeCheck: 'error'
       expect(-> compile c.fixed, typeCheck: 'error').not.toThrow()
   return
 
+  # Test · type warnings render the same way, in warn mode
+  # Setup    messages = []
+  # Example    expect(messages.length).toBe 1
   it 'type warnings render the same way, in warn mode', ->
     messages = []
+    # Function · warn
+    # Append the next entry to messages in encounter order so type warnings render the same way, in
+    # warn mode can inspect what happened during the callback.
+    # Example    warn m
     compile 'x :: Int = "a"', typeCheck: 'warn', warn: (m) -> messages.push m
     expect(messages.length).toBe 1
     expect(messages[0]).toMatch /^demo\.mamba:1:1  TypeError  x is declared as Int/
 
+WARNING_CASES = [
+  {src: 'n forEvery row in grid forEvery n in row', code: 'MS2013', fixed: 'n forEvery n in row forEvery row in grid'}
+  {src: 'emit value: 2 unless ok', code: 'MS2011', fixed: 'unless ok\n  emit value: 2'}
+]
+
+# Suite · ambiguous calls
+# Run related cases under the same fixture and compiler options.
+# Example    npm test -- --runInBand tdd/lang/error-messages.spec.mamba
+describe 'ambiguous calls', ->
+  forEvery sample in WARNING_CASES
+    # Test · Check the diagnostic for this sample code
+    # Setup    messages = []
+    # Example    expect(messages).toHaveLength 1
+    do (sample) ->
+      it sample.code, ->
+        messages = []
+        # Function · warn
+        # Collect the warning and ensure its suggested rewrite compiles quietly.
+        # Example    warn 'the last postfix loop runs first'
+        warn = (text) -> messages.push text
+        compile sample.src, {typeCheck: 'warn', warn}
+        expect(-> compile sample.src, {typeCheck:'error', warn}).toThrow sample.code.toLowerCase()
+        expect(messages).toHaveLength 1
+        expect(messages[0]).toContain "errors##{sample.code.toLowerCase()}"
+        detail = if sample.code is 'MS2011' then 'function still runs' otherwise 'last postfix loop runs first'
+        expect(messages[0]).toContain detail
+        compile sample.fixed, {typeCheck: 'error', warn}
+        expect(messages).toHaveLength 1
+        return
+
+  return
+
+# Suite · the PEG fallback
+# Run related cases under the same fixture and compiler options.
+# Example    npm test -- --runInBand tdd/lang/error-messages.spec.mamba
 describe 'the PEG fallback', ->
+  # Test · reports the position with the generic code MS1900 and says which parser to use
+  # Require 'MS1900' as the exact result of e.code.
+  # Example    expect(e.code).toBe 'MS1900'
   it 'reports the position with the generic code MS1900 and says which parser to use', ->
     e = failure 'x = (1 + 2', parser: 'peg'
     expect(e.code).toBe 'MS1900'
     expect(e.line).toBe 1
     expect(e.message).toContain '--parser peg'
 
+# Suite · the catalogue
+# Includes lists every code the compiler can emit, has no entry the compiler never emits.
+# Example    npm test -- --runInBand tdd/lang/error-messages.spec.mamba
 describe 'the catalogue', ->
   srcDir = path.join __dirname, '..', '..', 'src'
   used = {}
@@ -144,18 +234,44 @@ describe 'the catalogue', ->
     text = fs.readFileSync path.join(srcDir, f), 'utf8'
     used[m[1]] = yes for m in Array.from text.matchAll /'(MS\d{4})'/g
 
+  # Test · lists every code the compiler can emit
+  # Setup    absent = (code for code of used when not CATALOGUE[code]?)
+  # Example    expect(absent).toEqual []
   it 'lists every code the compiler can emit', ->
     absent = (code for code of used when not CATALOGUE[code]?)
     expect(absent).toEqual []
 
+  # Test · has no entry the compiler never emits
+  # Setup    stale = (code for code of CATALOGUE when not used[code]?)
+  # Example    expect(stale).toEqual []
   it 'has no entry the compiler never emits', ->
     stale = (code for code of CATALOGUE when not used[code]?)
     expect(stale).toEqual []
 
+  # Test · is exercised: every code appears in a test or a snapshot
+  # Setup    covered = {}
+  # Example    expect(uncovered).toEqual []
   it 'is exercised: every code appears in a test or a snapshot', ->
     covered = {}
-    covered[c.code] = yes for c in CASES.concat TYPE_CASES
+    covered[c.code] = yes for c in CASES.concat TYPE_CASES, WARNING_CASES
     covered['MS1900'] = yes
+    # A stale REPL module needs a previously loaded type, so a source file
+    # alone cannot reproduce it. Count the diagnostic issued by the checker.
+    # Example    A retained namespace references a removed nested module.
+    {checkNodes} = require path.resolve(libDir,'type-walker')
+    reporter = require path.resolve(libDir,'reporter')
+    fragment = MambaScript.parse 'space.old',{raw:yes,optimise:no,typeCheck:'off'}
+    field = {identifier:{typeRef:'old'},nodeType:'moduleRef',moduleId:'removed'}
+    fragment.body.statements[0].expression.typeAnnotation = {nodeType:'members',properties:[field]}
+    reporter.clean()
+    attempt
+      checkNodes fragment
+      err = reporter.errors[0]
+      expect(err.code).toBe 'MS2012'
+      expect(err.fix).toContain 'Load the module'
+      covered[err.code] = yes
+    regardless
+      reporter.clean()
     errorsDir = path.join __dirname, '..', 'errors'
     for f in fs.readdirSync(errorsDir) when /\.expected\.txt$/.test f
       text = fs.readFileSync path.join(errorsDir, f), 'utf8'
@@ -165,7 +281,13 @@ describe 'the catalogue', ->
     uncovered = (code for code of CATALOGUE when not covered[code]?)
     expect(uncovered).toEqual []
 
+# Suite · JSON output
+# Includes carries the fields an editor needs.
+# Example    npm test -- --runInBand tdd/lang/error-messages.spec.mamba
 describe 'JSON output', ->
+  # Test · carries the fields an editor needs
+  # Setup    j = MambaScript.Diagnostics.toJSON e.diagnostic
+  # Example    expect(j.kind).toBe 'SyntaxError'
   it 'carries the fields an editor needs', ->
     e = failure 'x = (1 + 2'
     j = MambaScript.Diagnostics.toJSON e.diagnostic

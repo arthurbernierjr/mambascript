@@ -1,33 +1,69 @@
+# MambaScript · truthiness.spec.mamba
+# Exercise truthiness through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/truthiness.spec.mamba
+
 require './_harness'
 
+# Suite · Truthiness
+# Includes ints, floats.
+# Example    npm test -- --runInBand tdd/legacy/truthiness.spec.mamba
 suite 'Truthiness', ->
 
+  # Fixture · setup
+  # Prepare shared state between cases so results stay independent.
+  # Example    ok Optimiser.isTruthy ast
   setup ->
+    # Function · @truthy
+    # Require proof of truth and reject a contradictory falsey classification for the same expression.
+    # First step    ok Optimiser.isTruthy ast
+    # Example    @truthy new CS.Int 1
     @truthy = (ast) ->
       ok Optimiser.isTruthy ast
       ok not Optimiser.isFalsey ast
+    # Function · @falsey
+    # Require proof of a falsey result while ensuring the same expression is never classified as
+    # truthy.
+    # First step    ok Optimiser.isFalsey ast
+    # Example    @falsey new CS.Int 0
     @falsey = (ast) ->
       ok Optimiser.isFalsey ast
       ok not Optimiser.isTruthy ast
+    # Function · @neither
+    # Preserve uncertainty when the optimizer cannot prove either outcome without executing the
+    # expression.
+    # First step    ok not Optimiser.isTruthy ast
+    # Example    @neither ast
     @neither = (ast) ->
       ok not Optimiser.isTruthy ast
       ok not Optimiser.isFalsey ast
 
+  # Test · ints
+  # Distinguish integer zero from nonzero literals during compile-time truthiness analysis.
+  # Example    @falsey new CS.Int 0
   test 'ints', ->
     @falsey new CS.Int 0
     @truthy new CS.Int 1
     @truthy new CS.Int 9e9
 
+  # Test · floats
+  # Check that fractional values remain truthy while floating-point zero is falsey.
+  # Example    @falsey new CS.Float 0.0
   test 'floats', ->
     @falsey new CS.Float 0.0
     @truthy new CS.Float 0.1
     @truthy new CS.Float 1.1
     @truthy new CS.Float 1.2e+3
 
+  # Test · strings
+  # Distinguish the empty string from a nonempty string containing a zero digit.
+  # Example    @falsey new CS.String ''
   test 'strings', ->
     @falsey new CS.String ''
     @truthy new CS.String '0'
 
+  # Test · assignment
+  # Infer the assignment's truth value from the value stored in its target.
+  # Example    @truthy new CS.AssignOp (new CS.Identifier 'a'), new CS.Int 1
   test 'assignment', ->
     @truthy new CS.AssignOp (new CS.Identifier 'a'), new CS.Int 1
     @falsey new CS.AssignOp (new CS.Identifier 'a'), new CS.Int 0

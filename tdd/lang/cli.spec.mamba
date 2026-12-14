@@ -1,3 +1,7 @@
+# MambaScript · cli.spec.mamba
+# Exercise cli through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/cli.spec.mamba
+
 # The command line: bin/mamba (everyday) and bin/mambascript (fine-grained), through child processes.
 child_process = require 'child_process'
 fs = require 'fs'
@@ -8,27 +12,67 @@ root = path.join __dirname, '..', '..'
 mamba = path.join root, 'bin', 'mamba'
 mambascript = path.join root, 'bin', 'mambascript'
 
+# Function · exec
+# Launch a compiler entry point under Node and capture the child process's status and streams.
+# In the body    {status: r.status, out: r.stdout, err: r.stderr}
+# Example    exec mamba, [f, 'a', 'b']
 exec = (bin, args, options = {}) ->
   # the CLI suite is about the default parser's rendering: do not inherit MAMBA_PARSER=peg from a peg run
   r = child_process.spawnSync process.execPath, [bin].concat(args), Object.assign {encoding: 'utf8', env: Object.assign({}, process.env, NODE_DISABLE_COLORS: '1', MAMBA_PARSER: 'fast')}, options
   {status: r.status, out: r.stdout, err: r.stderr}
 
 tmp = null
+# Function · write
+# Use path.join to prepare the filesystem inputs for write in cli.
+# In the body    file
+# Example    write 'args.mamba', "present process.argv.slice(2).join(',')"
 write = (name, text) ->
   file = path.join tmp, name
   fs.writeFileSync file, text
   file
 
+# Fixture · beforeAll
+# Prepare shared state for this suite.
+# Example    tmp = fs.mkdtempSync path.join(os.tmpdir(), 'mamba-cli-')
 beforeAll -> tmp = fs.mkdtempSync path.join(os.tmpdir(), 'mamba-cli-')
+# Fixture · afterAll
+# Release shared state for this suite.
+# Example    fs.rmSync tmp, {recursive: yes, force: yes}
 afterAll -> fs.rmSync tmp, {recursive: yes, force: yes}
 
+# Suite · mamba
+# Includes runs a file and passes the arguments, passes script switches and literal arguments through
+# both commands.
+# Example    npm test -- --runInBand tdd/lang/cli.spec.mamba
 describe 'mamba', ->
+  # Test · runs a file and passes the arguments
+  # Setup    f = write 'args.mamba', "present process.argv.slice(2).join(',')"
+  # Example    expect(r.status).toBe 0
   it 'runs a file and passes the arguments', ->
     f = write 'args.mamba', "present process.argv.slice(2).join(',')"
     r = exec mamba, [f, 'a', 'b']
     expect(r.status).toBe 0
     expect(r.out.trim()).toBe 'a,b'
 
+  # Test · passes script switches and literal arguments through both commands
+  # Setup    source = 'present JSON.stringify process.argv.slice 2'
+  # Example    expect(result.status).toBe 0
+  it 'passes script switches and literal arguments through both commands', ->
+    source = 'present JSON.stringify process.argv.slice 2'
+    file = write 'literal.mamba', source
+    args = ['-abc', '--flag', '--', 'two words']
+    forEvery command in [mamba, mambascript]
+      forEvery prefix in [[file], [file, '--']]
+        result = exec command, prefix.concat(args)
+        expect(result.status).toBe 0
+        expect(JSON.parse(result.out)).toEqual args
+    expect(JSON.parse(exec(mamba, ['-e', file, '--'].concat(args)).out)).toEqual args
+    expect(JSON.parse(exec(mambascript, ['-e', '--cli', source, '--'].concat(args)).out)).toEqual args
+    return
+
+  # Test · -p prints the compiled JavaScript instead of running or writing it
+  # Setup    f = write 'p.mamba', "x = 1\npresent x"
+  # Example    expect(r.status).toBe 0
   it '-p prints the compiled JavaScript instead of running or writing it', ->
     f = write 'p.mamba', "x = 1\npresent x"
     r = exec mamba, ['-p', f]
@@ -36,6 +80,9 @@ describe 'mamba', ->
     expect(r.out).toMatch /var present = console\.log;/
     expect(r.out).toMatch /present\(x\);/
 
+  # Test · -c -o compiles files into a directory
+  # Setup    f = write 'c.mamba', "share {answer: 42}"
+  # Example    expect(r.status).toBe 0
   it '-c -o compiles files into a directory', ->
     f = write 'c.mamba', "share {answer: 42}"
     outDir = path.join tmp, 'out'
@@ -44,11 +91,17 @@ describe 'mamba', ->
     compiled = fs.readFileSync path.join(outDir, 'c.js'), 'utf8'
     expect(compiled).toMatch /module\.exports\.answer = 42/
 
+  # Test · --esm emits import/export, --cjs emits require
+  # Setup    f = write 'm.mamba', "grab fs from 'fs'\nshare {fs}"
+  # Example    expect(exec(mamba, ['-p', '--esm', f]).out).toMatch /^import fs from 'fs';/m
   it '--esm emits import/export, --cjs emits require', ->
     f = write 'm.mamba', "grab fs from 'fs'\nshare {fs}"
     expect(exec(mamba, ['-p', '--esm', f]).out).toMatch /^import fs from 'fs';/m
     expect(exec(mamba, ['-p', '--cjs', f]).out).toMatch /require\('fs'\)/
 
+  # Test · a syntax error prints the frame and exits with 1
+  # Setup    f = write 'bad.mamba', "present 1 +\n"
+  # Example    expect(r.status).toBe 1
   it 'a syntax error prints the frame and exits with 1', ->
     f = write 'bad.mamba', "present 1 +\n"
     r = exec mamba, ['-p', f]
@@ -57,6 +110,9 @@ describe 'mamba', ->
     expect(r.err).toMatch /the right side of \+ is missing/
     expect(r.err).toMatch /Fix:/
 
+  # Test · --json prints the diagnostics as JSON for editors
+  # Setup    r = exec mamba, ['-p', '--json', f]
+  # Example    expect(r.status).toBe 1
   it '--json prints the diagnostics as JSON for editors', ->
     f = write 'bad2.mamba', "x = (1\n"
     r = exec mamba, ['-p', '--json', f]
@@ -67,6 +123,9 @@ describe 'mamba', ->
     expect(d.headline).toMatch /\(/
     expect(d.see).toMatch /^https:\/\/mambascript\.org/
 
+  # Test · --strict turns a type error into exit 1; the default is a warning
+  # Setup    f = write 'ty.mamba', "x :: Int = 'a'\npresent 'ran'"
+  # Example    expect(strict.status).toBe 1
   it '--strict turns a type error into exit 1; the default is a warning', ->
     f = write 'ty.mamba', "x :: Int = 'a'\npresent 'ran'"
     strict = exec mamba, ['--strict', f]
@@ -79,20 +138,35 @@ describe 'mamba', ->
     quiet = exec mamba, ['--no-typecheck', f]
     expect(quiet.err).toBe ''
 
+  # Test · -v prints the version
+  # Setup    r = exec mamba, ['-v']
+  # Example    expect(r.out.trim()).toMatch /^MambaScript \d+\.\d+\.\d+/
   it '-v prints the version', ->
     r = exec mamba, ['-v']
     expect(r.out.trim()).toMatch /^MambaScript \d+\.\d+\.\d+/
 
+# Suite · mambascript
+# Includes compiles stdin to stdout with --js, --cli compiles a string.
+# Example    npm test -- --runInBand tdd/lang/cli.spec.mamba
 describe 'mambascript', ->
+  # Test · compiles stdin to stdout with --js
+  # Setup    r = exec mambascript, ['--js', '--bare'], {input: "present 1\n"}
+  # Example    expect(r.status).toBe 0
   it 'compiles stdin to stdout with --js', ->
     r = exec mambascript, ['--js', '--bare'], {input: "present 1\n"}
     expect(r.status).toBe 0
     expect(r.out).toMatch /present\(1\);/
 
+  # Test · --cli compiles a string
+  # Setup    r = exec mambascript, ['--cli', 'x = 1', '--js', '--bare']
+  # Example    expect(r.out).toMatch /^var x;\nx = 1;/m
   it '--cli compiles a string', ->
     r = exec mambascript, ['--cli', 'x = 1', '--js', '--bare']
     expect(r.out).toMatch /^var x;\nx = 1;/m
 
+  # Test · -i and -o compile a file to a file, and --source-map-file writes the map
+  # Setup    f = write 'io.mamba', "y = 2"
+  # Example    expect(r.status).toBe 0
   it '-i and -o compile a file to a file, and --source-map-file writes the map', ->
     f = write 'io.mamba', "y = 2"
     out = path.join tmp, 'io.js'
@@ -102,6 +176,9 @@ describe 'mambascript', ->
     expect(fs.readFileSync(out, 'utf8')).toMatch /y = 2;/
     expect(JSON.parse(fs.readFileSync(map, 'utf8')).version).toBe 3
 
+  # Test · the banner names the compiler; --bare drops the function wrapper
+  # Setup    wrapped = exec(mambascript, ['--cli', 'z = 1', '--js']).out
+  # Example    expect(wrapped).toMatch /^\/\/ Generated by MambaScript/
   it 'the banner names the compiler; --bare drops the function wrapper', ->
     wrapped = exec(mambascript, ['--cli', 'z = 1', '--js']).out
     bare = exec(mambascript, ['--cli', 'z = 1', '--js', '--bare']).out
@@ -109,27 +186,42 @@ describe 'mambascript', ->
     expect(wrapped).toMatch /void function \(\) \{/
     expect(bare).not.toMatch /void function/
 
+  # Test · --parser peg uses the fallback parser and produces the same JavaScript
+  # Setup    src = 'f = (a, b = 1) -> a + b\npresent f 1'
+  # Example    expect(peg).toBe fast
   it '--parser peg uses the fallback parser and produces the same JavaScript', ->
     src = 'f = (a, b = 1) -> a + b\npresent f 1'
     fast = exec(mambascript, ['--cli', src, '--js', '--bare']).out
     peg = exec(mambascript, ['--cli', src, '--js', '--bare', '--parser', 'peg']).out
     expect(peg).toBe fast
 
+  # Test · --tokens prints the token stream
+  # Setup    r = exec mambascript, ['--cli', 'x = 1', '--tokens']
+  # Example    expect(r.out).toMatch /IDENT/
   it '--tokens prints the token stream', ->
     r = exec mambascript, ['--cli', 'x = 1', '--tokens']
     expect(r.out).toMatch /IDENT/
     expect(r.out).toMatch /NUMBER|INT/
 
+  # Test · --parse prints the syntax tree
+  # Setup    r = exec mambascript, ['--cli', 'x = 1', '--parse']
+  # Example    expect(r.out).toMatch /type: 'Program'/
   it '--parse prints the syntax tree', ->
     r = exec mambascript, ['--cli', 'x = 1', '--parse']
     expect(r.out).toMatch /type: 'Program'/
     expect(r.out).toMatch /AssignOp/
 
+  # Test · an unknown option is an error with the usage text
+  # Setup    r = exec mambascript, ['--nope']
+  # Example    expect(r.status).not.toBe 0
   it 'an unknown option is an error with the usage text', ->
     r = exec mambascript, ['--nope']
     expect(r.status).not.toBe 0
     expect(r.err).toMatch /unrecognized option/
 
+  # Test · runs a script with --eval implied
+  # Setup    f = write 'run.mamba', "present 'via mambascript'"
+  # Example    expect(r.out.trim()).toBe 'via mambascript'
   it 'runs a script with --eval implied', ->
     f = write 'run.mamba', "present 'via mambascript'"
     r = exec mambascript, [f]

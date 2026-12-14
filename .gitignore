@@ -15,3 +15,66 @@ lib.scratch/
 
 # Local launch media and recordings
 launch/
+
+# Local coordination and private working material (never publish)
+HANDOFF*.md
+handoff*.md
+*-HANDOFF.md
+*-handoff.md
+handoffs/
+internal-notes/
+internal-comms/
+.private/
+.local/
+.codex/
+.agents/
+*.code-workspace
+launch/
+
+# Internal project records retained locally
+/docs/HANDOFF.md
+/docs/PLAN-2.0.md
+/docs/PRIVACY-REVIEW.md
+/docs/QA-BOOK-REPORT.md
+/docs/QA-REPORT.md
+/docs/QA-PROMPT.md
+/docs/MAMBASCRIPT-2.0-QA-CHECKLIST.md
+/docs/RELEASE-2.0.1-QA.md
+/docs/briefs/T1-test-documentation.md
+/docs/briefs/F1-goat-cafe.md
+/docs/briefs/T3-feature-catalogue.md
+/docs/briefs/F3-create-mamba-app.md
+/docs/briefs/F2-sites.md
+/docs/briefs/T2-coffeescript-differences.md
+/docs/briefs/W1-site-generator.md
+/docs/briefs/W2-docs.md
+
+# Local developer tools, environment and review artifacts
+AGENTS.md
+CLAUDE.md
+GROK.md
+.claude/
+.cursor/
+.env
+.env.*
+!.env.example
+!.env.sample
+.npmrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.vsix
+*.tgz
+*.cpuprofile
+*.heapsnapshot
+*.log
+.DS_Store
+review-output/
+playwright-report/
+test-results/
+
+/todos.md
+/docs/briefs/
+/docs/QA-*.md
+/tdd/AUTHORING.md

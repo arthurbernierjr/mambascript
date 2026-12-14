@@ -1,0 +1,261 @@
+# MambaScript · annotation-contracts.spec.mamba
+# Check source programs and externally supplied annotations at the boundary between
+# type lookup, substitution, compatibility checks and the diagnostic reporter.
+{MambaScript, parsers} = require './_support'
+{Scope} = require '../../lib/type-scope'
+{checkType, checkTypeAnnotation, isAcceptable, depthOf, elementOf, arrayOf} = require '../../lib/type-checker'
+{resolveType, extendType, resetUnknownTypes} = require '../../lib/type-resolver'
+reporter = require '../../lib/reporter'
+
+# Function · ref
+# Create a use-site annotation without mutating a shared declaration.
+# Example    ref 'Box' is a reference that still needs lookup.
+ref = (typeRef) -> {nodeType:'identifier', identifier:{typeRef}}
+
+# Function · primitive
+# Supply a resolved type directly when testing compatibility without the parser.
+# Example    primitive 'Int' describes a scalar integer.
+primitive = (typeRef) -> {nodeType:'primitiveIdentifier', identifier:{typeRef}}
+
+# Function · record
+# Build an anonymous object type whose fields can be partially inferred.
+# Example    record [] describes an object without required members.
+record = (properties) -> {nodeType:'members', properties}
+
+# Function · clearDiagnostics
+# Forget both pending messages and names already diagnosed between checks.
+# Example    Two independent files may each use the same misspelling.
+clearDiagnostics = ->
+  reporter.clean()
+  resetUnknownTypes()
+
+beforeEach clearDiagnostics
+afterEach clearDiagnostics
+
+# Suite · Array annotations
+# Both front ends must agree on which part of a declaration the question mark modifies.
+# Example    Int?[] allows null elements while Int[]? allows a null list.
+describe.each(parsers) 'array contracts (%s)', (parser) ->
+  # Test · Gradual element types
+  # Keep the container constraint even when its items have no fixed type.
+  # Example    Any[] accepts a heterogeneous list and rejects an integer.
+  it 'distinguishes a list of Any from a scalar and an optional list', ->
+    options = {parser, typeCheck:'error', optimise:no, raw:yes}
+    forEvery src in ["xs :: Any[] = [1, 'a']", 'xs :: Any[]? = nothing', 'xs :: Int[]? = [1]']
+      expect(-> MambaScript.parse src, options).not.toThrow()
+    forEvery src in ['xs :: Any[] = 3','xs :: Any[] = nothing','xs :: Int?[] = nothing']
+      expect(-> MambaScript.parse src, options).toThrow /xs is declared/
+    expect(-> MambaScript.parse 'xs :: Int[]? = 3',options).toThrow /Int\[\]\?/
+    return
+
+# Suite · Type substitution
+# Exercise imported signatures, including partially populated type metadata.
+# Example    A type parameter in a callback can be nested inside a generic record.
+describe 'type resolution and substitution', ->
+  # Test · Nullable generic fields
+  # Instantiate a reusable declaration and check that neither the original fields
+  # nor the argument acquire flags from the reference.
+  # Example    Box<Int> contains both an Int? field and a distinct Int[]? field.
+  it 'carries nullable elements and whole arrays through separate generic uses', ->
+    scope = make Scope
+    item = ref 'T'
+    item.identifier.nullable = yes
+    list = arrayOf ref 'T'
+    list.identifier.wholeNullable = yes
+    box = record [{typeAnnotation:item},{typeAnnotation:list},{}]
+    box.identifier = {typeRef:'Box',typeArguments:[ref 'T']}
+    scope.addType box
+    given = primitive 'Int'
+    scope.addType given
+    use = ref 'Box'
+    use.identifier.typeArguments = [given]
+    fields = resolveType(scope,use).properties
+    expect(fields[0].typeAnnotation.identifier).toEqual {typeRef:'Int',nullable:yes}
+    expect(fields[1].typeAnnotation.identifier).toEqual {typeRef:'Int',isArray:yes,wholeNullable:yes}
+    expect(resolveType(scope,fields[1].typeAnnotation).identifier.wholeNullable).toBe yes
+    expect(checkTypeAnnotation(scope,{},fields[1].typeAnnotation,primitive('Null'))).toBe yes
+    expect(given.identifier).toEqual {typeRef:'Int'}
+    expect(item.identifier.typeRef).toBe 'T'
+    expect(list.identifier.typeRef).toBe 'T'
+    return
+
+  # Test · Incomplete metadata
+  # Missing arguments become Any. Anonymous members and argument placeholders
+  # must survive a traversal even without a binding or a result annotation.
+  # Example    An unfinished callback includes a reference to a free type U.
+  it 'resolves omitted arguments without manufacturing names on incomplete signatures', ->
+    scope = make Scope
+    box = record [{typeAnnotation:ref 'T'}]
+    box.identifier = {typeRef:'Box',typeArguments:[ref 'T']}
+    extendType scope, box
+    expect(box.properties[0].typeAnnotation.identifier.typeRef).toBe 'Any'
+    sig = {nodeType:'functionType',arguments:[{nodeType:'identifier'},ref('U'),ref('V'),ref('W')]}
+    scope.addType ref 'V'
+    alias = ref 'W'
+    alias.typeAnnotation = record []
+    scope.addType alias
+    shape = record [{typeAnnotation:sig},{}]
+    extendType scope, shape
+    expect(sig.arguments).toEqual [{nodeType:'identifier'},ref('U'),ref('V'),ref('W')]
+    expect(sig.returnType).toBeUndefined()
+    expect(extendType(scope,record([]))).toEqual record []
+    return
+
+  # Test · Public resolver scopes
+  # Supply only a lookup method, then add sparse local metadata. Unknown names
+  # should get useful suggestions without recommending themselves.
+  # Example    A hidden Cart declaration should still allow Card as a suggestion.
+  it 'offers nearby names in sparse scopes and ignores non-string references', ->
+    scope = {getTypeByNode: -> nothing}
+    resolveType scope, {nodeType:'identifier'}
+    resolveType scope, ref {left:'A',right:'B'}
+    expect(reporter.errors).toHaveLength 0
+    resolveType scope, ref 'Widget'
+    expect(reporter.errors[0].why).toContain 'No similar name'
+    scope.vars = [{},{identifier:{typeArguments:[{}]}}]
+    scope.types = [{},ref('Cart'),ref('Card'),ref('carton'),ref('Distant')]
+    resolveType scope, ref 'Cart'
+    expect(reporter.errors[1].why).toContain 'Nearby names: Card, carton.'
+    expect(reporter.errors[1].fix).toContain 'use Card'
+    return
+
+# Suite · Compatibility
+# Check termination, shape comparison and diagnostics independently of type inference.
+# Example    Host integrations may register a type absent from the source grammar.
+describe 'type compatibility', ->
+  # Test · Broken ancestry
+  # Stop at missing or repeated ancestors without losing valid matches along the way.
+  # Example    A extends B and B extends A never implies that A accepts C.
+  it 'bounds cyclic inheritance and keeps valid ancestors', ->
+    scope = make Scope
+    a = scope.addType primitive 'A'
+    b = scope.addType primitive 'B'
+    a.heritages = {extend:ref 'B'}
+    b.heritages = {extend:ref 'Absent'}
+    expect(isAcceptable(scope,a,b)).toBe yes
+    b.heritages.extend = ref 'A'
+    expect(isAcceptable(scope,a,primitive('C'))).toBe no
+    expect(isAcceptable(scope,b,a)).toBe yes
+    return
+
+  # Test · Unnamed and absent types
+  # A missing annotation has no dimensions. Reducing an anonymous shape must
+  # preserve its contents without leaking edits into the original.
+  # Example    A list of anonymous records gets a placeholder element name.
+  it 'handles anonymous elements and empty annotations independently', ->
+    shape = record []
+    expect(depthOf(nothing)).toBe 0
+    expect(elementOf(nothing)).toBeNull()
+    expect(elementOf(shape)).toEqual shape
+    expect(elementOf(shape)).not.toBe shape
+    expect(arrayOf(shape).identifier).toEqual {typeRef:'Any',isArray:yes}
+    expect(shape.identifier).toBeUndefined()
+    return
+
+  # Test · shared and cyclic records
+  # A recursive pair can agree on its next field and still disagree on a later leaf.
+  # Recheck the same pair after editing the leaf to prove the cache is local to one check.
+  # Example    a linked list of String cannot satisfy a linked list of Int.
+  it 'keeps recursive comparisons bounded and discards earlier verdicts', ->
+    scope = make Scope
+    # Function · linked
+    # Model a pair of branches that share one recursive result and one scalar field.
+    # Example    linked 'Int'
+    linked = (name) ->
+      shape = record []
+      forEvery typeRef in ['left', 'right']
+        shape.properties.push {identifier: {typeRef}, typeAnnotation: shape}
+      shape.properties.push {identifier: {typeRef: 'value'}, typeAnnotation: primitive name}
+      shape
+    expected = linked 'Int'
+    supplied = linked 'String'
+    expect(isAcceptable(scope, expected, supplied)).toBe no
+    supplied.properties[2].typeAnnotation = primitive 'Int'
+    expect(isAcceptable(scope, expected, supplied)).toBe yes
+    supplied.properties.pop()
+    expect(isAcceptable(scope, expected, supplied)).toBe no
+    expect(isAcceptable(scope, supplied, expected)).toBe yes
+    return
+
+  # Test · Partial structural types
+  # Missing fields without a type are required. Missing optional fields are allowed.
+  # Example    An anonymous entry must not satisfy a named member called title.
+  it 'checks required members and callback results during inference', ->
+    scope = make Scope
+    field = ref 'title'
+    expect(isAcceptable(scope,record([field]),record([{}]))).toBe no
+    expect(isAcceptable(scope,record([{}]),record([field]))).toBe no
+    callback = {nodeType:'functionType',arguments:[]}
+    expect(isAcceptable(scope,callback,primitive('String'))).toBe no
+    callback.returnType = primitive 'Any'
+    callback.returnType.implicit = yes
+    expect(isAcceptable(scope,callback,primitive('String'))).toBe yes
+    callback.returnType = primitive 'Void'
+    other = {nodeType:'functionType',arguments:[],returnType:primitive 'Int'}
+    expect(isAcceptable(scope,callback,other)).toBe yes
+    unknown = ref 'T'
+    unknown.implicit = yes
+    expect(isAcceptable(scope,unknown,record([]))).toBe no
+    return
+
+  # Test · Anonymous records and lists
+  # Anonymous records carry no array marker and cannot substitute for lists.
+  # Example    A mixed list is still incompatible with a single empty record.
+  it 'keeps records and lists distinct in both directions', ->
+    scope = make Scope
+    shape = record []
+    list = arrayOf primitive 'Any'
+    expect(isAcceptable(scope,shape,list)).toBe no
+    expect(isAcceptable(scope,list,shape)).toBe no
+    mixed = arrayOf primitive 'Mixed'
+    mixed.mixed = yes
+    mixed.memberTypes = [primitive('String'),primitive('Int')]
+    expect(isAcceptable(scope,shape,mixed)).toBe no
+    return
+
+  # Test · External type kinds
+  # Diagnose unrecognized registered shapes at their use site and preserve
+  # nested information when formatting an incompatible field.
+  # Example    A plugin's Money type generates one MS2004 warning.
+  it 'anchors unsupported type warnings and describes nested external types', ->
+    scope = make Scope
+    external = {nodeType:'currency',identifier:{typeRef:'Money'}}
+    scope.addType external
+    site = ref 'Money'
+    site.line = 8
+    expect(isAcceptable(scope,site,primitive('Int'))).toBe yes
+    expect(reporter.warnings[0].code).toBe 'MS2004'
+    expect(reporter.warnings[0].line).toBe 8
+    field = ref 'amount'
+    field.typeAnnotation = external
+    expect(checkTypeAnnotation(scope,nothing,record([field]),primitive('Int'))).toBe no
+    expect(reporter.errors[0].text).toContain 'currency'
+    return
+
+  # Test · Reporting severity
+  # Separate soft inference conflicts from unresolved annotations. Avoid a second
+  # error after the resolver has already reported an unknown name.
+  # Example    A conflict between inferred Int and String is a warning.
+  it 'warns for two inferred bindings and suppresses cascades for unknown names', ->
+    scope = make Scope
+    left = {typeAnnotation:primitive('Int'),implicit:yes}
+    right = {typeAnnotation:primitive('String'),implicit:yes}
+    expect(checkType(scope,{}, {},right)).toBe yes
+    expect(checkType(scope,{},left,right)).toBe no
+    expect(reporter.warnings[0].code).toBe 'MS2001'
+    expect(checkTypeAnnotation(scope,{},left.typeAnnotation,ref('Absent'))).toBe no
+    expect(checkTypeAnnotation(scope,{},left.typeAnnotation,nothing)).toBe yes
+    expect(reporter.errors.map((e) -> e.code)).toEqual ['MS2010']
+    return
+
+  # Test · Mixed list diagnostics
+  # Report concrete member types once. Inference markers add no actionable detail.
+  # Example    A supplied member name should appear even without a receiver node.
+  it 'describes concrete mixed values for a partially built member access', ->
+    values = arrayOf primitive 'Mixed'
+    values.mixed = yes
+    values.memberTypes = [primitive('Any'),primitive('Mixed'),primitive('Int'),primitive('Int')]
+    site = {assignee:{memberName:'items'}}
+    expect(checkTypeAnnotation(make Scope,site,primitive('String'),values)).toBe no
+    expect(reporter.errors[0].text).toBe 'items is declared as String, but this value is a list of mixed values (Int)'
+    return

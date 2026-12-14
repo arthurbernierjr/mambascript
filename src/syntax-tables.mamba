@@ -1,3 +1,6 @@
+# MambaScript · syntax-tables.mamba
+# Centralize syntax vocabulary shared by tokenization, parsing and reference generation.
+
 # Shared tables for the hand-written lexer (src/lexer.mamba) and parser
 # (src/fast-parser.mamba). Everything here mirrors src/grammar.pegjs, which
 # remains the reference grammar; tdd/parser/tables.spec.mamba checks that the
@@ -92,7 +95,7 @@ CONTEXTUAL_WORDS = ['own', 'from', 'module']
 MACRO_NAMES = ['__LINE__', '__FILENAME__', '__DATE__', '__TIME__', '__DATETIMEMS__', '__MAMBA_VERSION__']
 
 # The grammar's SharedKeywords + CSKeywords + JSKeywords, for the tables spec.
-RESERVED_WORDS = (word for own word of KEYWORD_KIND)
+RESERVED_WORDS = Object.keys KEYWORD_KIND
 
 # ---------------------------------------------------------------------------
 # Operators (grammar.pegjs lines 4-60). The parser works with the operator's

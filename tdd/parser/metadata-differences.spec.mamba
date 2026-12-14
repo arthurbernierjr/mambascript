@@ -1,7 +1,15 @@
+# MambaScript · metadata-differences.spec.mamba
+# Exercise metadata differences through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/parser/metadata-differences.spec.mamba
+
 # Known parser metadata differences must not hide changes to emitted code or behavior.
 grab M from '../../lib/module'
 grab vm from 'vm'
 
+# Function · checkBoth
+# Compare parsed structures and generated JavaScript from both parsers on the same source.
+# First step    outputs = []
+# Example    checkBoth source + "\nresult = pattern.test '##X'", yes
 checkBoth = (source :: String, expected) ->
   outputs = []
   forEvery parser in ['fast', 'peg']
@@ -13,11 +21,45 @@ checkBoth = (source :: String, expected) ->
     outputs.push js
   expect(outputs[0]).toBe outputs[1]
 
+# Suite · semantics behind known parser metadata differences
+# Includes preserves typed constructor defaults and property assignment.
+# Example    npm test -- --runInBand tdd/parser/metadata-differences.spec.mamba
 describe 'semantics behind known parser metadata differences', ->
+  # Test · preserves typed constructor defaults and property assignment
+  # Exercise annotation checking for “preserves typed constructor defaults and property assignment” as
+  # part of compiling this fixture.
+  # Example    npm test -- --runInBand tdd/parser/metadata-differences.spec.mamba
   it 'preserves typed constructor defaults and property assignment', ->
     checkBoth "blueprint Actor\n  constructor: (@name :: String, @hp :: Number = 20) ->\na = make Actor 'Aria'\nresult = a.name + ':' + a.hp", 'Aria:20'
     return
 
+  # Test · preserves aliased object defaults for present and missing properties
+  # Check both present and absent keys so a renamed binding receives its default only when needed.
+  # Example    npm test -- --runInBand tdd/parser/metadata-differences.spec.mamba
   it 'preserves aliased object defaults for present and missing properties', ->
     checkBoth "hero = {name: 'Aria', manaCost: 10}\n{guild: guild = 'Unaffiliated'} = hero\n{manaCost: manaCost = 0} = hero\nresult = guild + ':' + manaCost", 'Unaffiliated:10'
+    return
+
+# Suite · multiline regular expression source fidelity
+# Run related cases under the same fixture and compiler options.
+# Example    npm test -- --runInBand tdd/parser/metadata-differences.spec.mamba
+describe 'multiline regular expression source fidelity', ->
+  # Test · preserves comment text on the assignment while ignoring it in the pattern
+  # Setup    source = 'pattern = /// ^ [#] \\# # literal hashes ///\n  x $ # end\n///i'
+  # Example    expect(ast.body.statements[0].raw).toBe source
+  it 'preserves comment text on the assignment while ignoring it in the pattern', ->
+    source = 'pattern = /// ^ [#] \\# # literal hashes ///\n  x $ # end\n///i'
+    forEvery parser in ['fast', 'peg']
+      ast = M.parse source, {parser, raw: yes, optimise: no}
+      expect(ast.body.statements[0].raw).toBe source
+    checkBoth source + "\nresult = pattern.test '##X'", yes
+    return
+
+  # Test · distinguishes interpolation and comments and preserves following lines
+  # Keep a hash inside an interpolated string distinct from a comment and preserve the following
+  # statement.
+  # Example    checkBoth source, yes
+  it 'distinguishes interpolation and comments and preserves following lines', ->
+    source = 'letter = "q"\npattern = /// ^ #{letter} # ignored #{other}\n  [#] $ ///\nresult = pattern.test "q#"'
+    checkBoth source, yes
     return

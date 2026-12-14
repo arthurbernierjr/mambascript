@@ -1,11 +1,16 @@
-# **BlackMamba** lets you to write HTML templates in 100% pure
-# [MambaScript](http://mambascript.org).
+# MambaScript · black.mamba
+# MambaView compiles indentation-based templates into HTML renderers. Keep escaping, attributes and
+# nested tag state consistent between renders.
+# Entry points and helpers    merge_elements, skeleton, black.compile, black.render
+
+# **BlackMamba** lets you write HTML templates in 100% pure
+# [MambaScript](https://mambascript.org).
 #
-# You can run it on [node.js](http://nodejs.org) or the browser, or compile your
-# templates down to self-contained javascript functions, that will take in data
-# and options and return generated HTML on any JS runtime.
+# You can render on Node.js or in the browser. Compile reusable
+# templates into functions that take data
+# and return HTML using the MambaView helpers.
 #
-# The concept is directly stolen from the amazing
+# The template style takes inspiration from
 # [Markaby](http://markaby.rubyforge.org/) by Tim Fletcher and why the lucky
 # stiff.
 
@@ -69,12 +74,15 @@ elements =
 # above span several lines, so split on any whitespace (splitting on a single
 # space left `button\n`, `em\n`, `section\n` ... in the table, and those tags
 # were never defined inside a template).
-merge_elements = (args...) ->
-  result = []
-  for a in args
-    for element in elements[a].split /\s+/ when element
-      result.push element unless element in result
-  result
+# Function · merge_elements
+# Build a tag list from the named HTML element groups so the template engine can register their
+# helpers.
+# Example    merge_elements 'regular', 'obsolete', 'void', 'obsolete_void'
+merge_elements = ->
+  tags = make Set
+  forEvery group in arguments
+    tags.add tag forEvery tag in elements[group].match /\S+/g
+  Array.from tags
 
 # Public/customizable list of possible elements.
 # For each name in this list that is also present in the input template code,
@@ -84,57 +92,72 @@ black.tags = merge_elements 'regular', 'obsolete', 'void', 'obsolete_void'
 # Public/customizable list of elements that should be rendered self-closed.
 black.self_closing = merge_elements 'void', 'obsolete_void'
 
-# This is the basic material from which compiled templates will be formed.
-# It will be manipulated in its string form at the `black.compile` function
-# to generate the final template function.
-skeleton = (data = {}) ->
+# Function · skeleton
+# Allocate a private buffer, indentation depth and helper closures for one render.
+# Reusing a compiled template must never reuse another caller's output.
+# Example    view = skeleton {autoescape: yes}
+skeleton = (data) ->
   # Whether to generate formatted HTML with indentation and line breaks, or
   # just the natural "faux-minified" output.
   data.format ?= off
 
-  # Whether to autoescape all content or let you handle it on a case by case
+  # Whether to autoescape tag content and attributes or let you handle it on a case by case
   # basis with the `h` function.
   data.autoescape ?= off
 
-  # Internal BlackMamba stuff.
   __bm =
+    doctypes: black.doctypes
+    self_closing: black.self_closing
+    mambascript_helpers: mambascript_helpers
     buffer: []
 
+    # Function · esc
+    # Escape user data only when requested. Explicit text calls can still write trusted markup.
+    # Example    @esc(v)
     esc: (txt) ->
       if data.autoescape then h(txt) else String(txt)
 
     tabs: 0
 
+    # Function · repeat
+    # Build a prefix of two spaces per nesting level without changing the buffer.
+    # Example    @repeat(' ', @tabs)
     repeat: (string, count) -> Array(count + 1).join string
 
+    # Function · indent
+    # Indent the next line in formatted output. Compact rendering adds no whitespace.
+    # Example    @indent()
     indent: -> text @repeat('  ', @tabs) if data.format
 
+    # Function · tag
     # Adapter to keep the builtin tag functions DRY.
+    # Example    tag name, args
     tag: (name, args) ->
       combo = [name]
       combo.push i for i in args
       tag.apply data, combo
 
+    # Function · render_idclass
+    # Turn a selector into attributes. Escape each value under the same policy as normal attributes.
+    # Example    @render_idclass '#row.open.active'
     render_idclass: (str) ->
       classes = []
 
       for i in str.split '.'
-        if i.indexOf('#') isnt -1  # (no compiler helper: this code is stringified)
+        if i.indexOf('#') isnt -1
           id = i.replace '#', ''
         else
           classes.push i unless i is ''
 
-      text " id=\"#{id}\"" if id
+      text " id=\"#{@esc(id)}\"" if id
+      if classes.length
+        text " class=\"#{@esc(classes.join ' ')}\""
 
-      if classes.length > 0
-        text " class=\""
-        for c in classes
-          text ' ' unless c is classes[0]
-          text c
-        text '"'
-
+    # Function · render_attrs
+    # Expand nested attribute groups, preserve zero and empty strings and omit absent or false flags.
+    # Example    @render_attrs {data: {count: 0}, disabled: yes}
     render_attrs: (obj, prefix = '') ->
-      for k, v of obj
+      forEvery own k, v of obj when v exists and v isnt no
         # `true` is rendered as `selected="selected"`.
         v = k if typeof v is 'boolean' and v
 
@@ -142,14 +165,17 @@ skeleton = (data = {}) ->
         v = "(#{v}).call(this);" if typeof v is 'function'
 
         # Prefixed attribute.
-        if typeof v is 'object' and v not instanceof Array
+        if typeof v is 'object' and not Array.isArray(v)
           # `data: {icon: 'foo'}` is rendered as `data-icon="foo"`.
           @render_attrs(v, prefix + k + '-')
-        # `undefined`, `false` and `null` result in the attribute not being rendered.
-        else if v
+        else
           # strings, numbers, arrays and functions are rendered "as is".
           text " #{prefix + k}=\"#{@esc(v)}\""
 
+    # Function · render_contents
+    # Write a literal or run a nested template with the caller's data as its receiver.
+    # A returned string is content. Child tags already wrote their output to the buffer.
+    # Example    @render_contents -> 'Hello'
     render_contents: (contents) ->
       switch typeof contents
         when 'string', 'number', 'boolean'
@@ -165,6 +191,9 @@ skeleton = (data = {}) ->
           @tabs--
           @indent()
 
+    # Function · render_tag
+    # Write a complete element. Void elements close immediately and never evaluate a child block.
+    # Example    __bm.render_tag(name, idclass, attrs, contents)
     render_tag: (name, idclass, attrs, contents) ->
       @indent()
 
@@ -185,6 +214,9 @@ skeleton = (data = {}) ->
 
       null
 
+  # Function · tag
+  # Separate the optional selector, attributes and body before emitting an element.
+  # Example    tag 'button', '.save', {disabled: yes}, 'Save'
   tag = (name, args...) ->
     for a in args
       switch typeof a
@@ -205,49 +237,79 @@ skeleton = (data = {}) ->
 
     __bm.render_tag(name, idclass, attrs, contents)
 
+  # Function · yieldMe
+  # Capture a fragment without emitting it twice. Restore the parent buffer on failure.
+  # Example    title = yieldMe -> strong 'Title'
   yieldMe = (f) ->
     temp_buffer = []
     old_buffer = __bm.buffer
     __bm.buffer = temp_buffer
-    f()
-    __bm.buffer = old_buffer
+    attempt
+      f()
+    regardless
+      __bm.buffer = old_buffer
     temp_buffer.join ''
 
+  # Function · h
+  # Encode text for an HTML body or a double-quoted attribute. Call explicitly in raw templates.
+  # Example    h(txt)
   h = (txt) ->
     String(txt).replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
 
+  # Function · doctype
+  # Write the selected document declaration before the root element.
+  # Example    doctype '5'
   doctype = (type = 'default') ->
     text __bm.doctypes[type]
     text '\n' if data.format
 
+  # Function · text
+  # Append trusted markup directly. Return null so a surrounding tag will not append it again.
+  # Example    text h(@label)
   text = (txt) ->
     __bm.buffer.push String(txt)
     null
 
+  # Function · partial
+  # Render a nested template with the live request as receiver. Append its
+  # markup once, even inside a tag that also renders its return value.
+  # Example    partial 'card', 42
+  partial = -> text data.partial.apply(data, arguments)
+
+  # Function · comment
+  # Wrap a trusted annotation in HTML comment delimiters.
+  # Example    comment 'Navigation'
   comment = (cmt) ->
     text "<!--#{cmt}-->"
     text '\n' if data.format
 
+  # Function · mambascript
+  # Embed a function, a MambaScript source string or an external script description.
+  # Example    mambascript {src: 'app.mamba'}
   mambascript = (param) ->
     switch typeof param
       # `mambascript -> alert 'hi'` becomes:
       # `<script>;(function () {return alert('hi');})();</script>`
       when 'function'
-        script "#{__bm.mambascript_helpers}(#{param}).call(this);"
+        tag 'script', "#{__bm.mambascript_helpers}(#{param}).call(this);"
       # `mambascript "alert 'hi'"` becomes:
       # `<script type="text/mambascript">alert 'hi'</script>`
       when 'string'
-        script type: 'text/mambascript', -> param
+        # Callback · script
+        # Return the script source as tag content so the template engine writes it exactly once.
+        # Example    param
+        tag 'script', {type: 'text/mambascript'}, -> param
       # `mambascript src: 'script.mamba'` becomes:
       # `<script type="text/mambascript" src="script.mamba"></script>`
       when 'object'
-        param.type = 'text/mambascript'
-        script param
+        tag 'script', Object.assign({}, param, {type: 'text/mambascript'})
 
-  # Conditional IE comments.
+  # Function · ie
+  # Wrap markup in an Internet Explorer conditional comment while respecting the current indentation.
+  # Example    ie condition, contents
   ie = (condition, contents) ->
     __bm.indent()
 
@@ -256,17 +318,12 @@ skeleton = (data = {}) ->
     text "<![endif]-->"
     text '\n' if data.format
 
-  null
+  {__bm, tag, yieldMe, h, doctype, text, comment, mambascript, ie, partial}
 
-# Stringify the skeleton and unwrap it from its enclosing `function(){}`, then
-# add the MambaScript helpers.
-skeleton = String(skeleton)
-  .replace(/function\s*\(.*\)\s*\{/, '')
-  .replace(/return null;\s*\}$/, '')
-
-skeleton = mambascript_helpers + skeleton
-
-# Compiles a template into a standalone JavaScript function.
+# Function · black.compile
+# Compile a trusted template once and bind its tag functions to a fresh view on each call.
+# Keep the renderer in module scope so the template never depends on a printer's function layout.
+# Example    renderTitle = black.compile "h1 @title"
 black.compile = (template, options = {}) ->
   # The template can be provided as either a function or a MambaScript string
   # (in the latter case, the MambaScript compiler must be available).
@@ -281,7 +338,7 @@ black.compile = (template, options = {}) ->
   hardcoded_locals = ''
 
   if options.hardcode
-    for k, v of options.hardcode
+    forEvery own k, v of options.hardcode
       if typeof v is 'function'
         # Make sure these functions have access to `data` as `@/this`.
         hardcoded_locals += "var #{k} = function(){return (#{v}).apply(data, arguments);};"
@@ -296,16 +353,11 @@ black.compile = (template, options = {}) ->
     if template.indexOf(t) > -1 or hardcoded_locals.indexOf(t) > -1
       tags_used.push t
 
-  tag_functions += "var #{tags_used.join ','};"
+  tag_functions += "var #{tags_used.join ','};" if tags_used.length
   for t in tags_used
     tag_functions += "#{t} = function(){return __bm.tag('#{t}', arguments);};"
 
-  # Main function assembly.
-  code = tag_functions + hardcoded_locals + skeleton
-
-  code += "__bm.doctypes = #{JSON.stringify black.doctypes};"
-  code += "__bm.mambascript_helpers = #{JSON.stringify mambascript_helpers};"
-  code += "__bm.self_closing = #{JSON.stringify black.self_closing};"
+  code = mambascript_helpers + tag_functions + hardcoded_locals
 
   # If `locals` is set, wrap the template inside a `with` block. This is the
   # most flexible but slower approach to specifying local variables.
@@ -316,28 +368,35 @@ black.compile = (template, options = {}) ->
 
   # The template body is re-created with `Function`, so it has no access to
   # module scope; the standard library is handed in as `_`.
-  compiled = new Function('data', '_', code)
-  (data) -> compiled.call this, data, stdlib
+  compiled = make Function 'data', '_', '__bm', 'tag', 'yieldMe', 'h', 'doctype', 'text', 'comment', 'mambascript', 'ie', 'partial', code
+  # Function · renderCompiled
+  # Pass the live helpers as parameters so nested and concurrent calls keep independent state.
+  # Example    renderCompiled {title: 'News'}
+  renderCompiled = (data = {}) ->
+    view = skeleton data
+    compiled.call this, data, stdlib, view.__bm, view.tag, view.yieldMe, view.h, view.doctype, view.text, view.comment, view.mambascript, view.ie, view.partial
+  renderCompiled
 
-cache = {}
+cache = make Map()
 
-# Template in, HTML out. Accepts functions or strings as does `black.compile`.
-#
-# Accepts an option `cache`, by default `false`. If set to `false` templates will
-# be recompiled each time.
-#
-# `options` is just a convenience parameter to pass options separately from the
-# data, but the two will be merged and passed down to the compiler (which uses
-# `locals` and `hardcode`), and the template (which understands `locals`, `format`
-# and `autoescape`).
+# Function · black.render
+# @reference html
+# Render a trusted template to an HTML string with the supplied data. Reusing a compiled template
+# can save repeated work, but code that captured one caller’s constants or local bindings must
+# stay separate. Keep user input in data fields and escape it for its destination.
+# Example    html = black.render 'p @body', {body: 'Hello'}
 black.render = (template, data = {}, options = {}) ->
-  data[k] = v for k, v of options
+  # Options and defaults live for one render. A fresh receiver also works
+  # with frozen data and leaves explicitly escaped text safe to reuse.
+  data = Object.assign Object.create(nothing), data, options
   data.cache ?= off
+  reusable = data.cache and not data.hardcode and not data.locals
+  tpl = cache.get template if reusable
+  unless tpl
+    tpl = black.compile template, data
+    cache.set template, tpl if reusable
+  tpl data
 
-  if data.cache and cache[template]? then tpl = cache[template]
-  else if data.cache then tpl = cache[template] = black.compile(template, data)
-  else tpl = black.compile(template, data)
-  tpl(data)
 
 unless window?
   black.adapters =
@@ -346,23 +405,32 @@ unless window?
     meryl: black.render
 
     express:
-      TemplateError: class extends Error
+      # Blueprint · TemplateError
+      # Distinguish a template failure from an application error while retaining the filename.
+      # Example    make TemplateError 'Error rendering page'
+      TemplateError: blueprint inheritsFrom Error
+        # Method · TemplateError.constructor
+        # Preserve the diagnostic message and caller stack.
+        # Example    make TemplateError message
         constructor: (@message) ->
           super()
           Error.call this, @message
-          Error.captureStackTrace this, arguments.callee
+          Error.captureStackTrace this, @constructor
         name: 'TemplateError'
 
-      compile: (template, data) ->
-        # Allows `partial 'foo'` instead of `text @partial 'foo'`.
-        data.hardcode ?= {}
-        data.hardcode.partial = ->
-          text @partial.apply @, arguments
-
+      # Function · compile
+      # Create an Express renderer that reports compilation and rendering failures separately.
+      # Example    adapter.compile "p @title", {filename: 'page.mamba'}
+      compile: (template, data = {}) ->
+        # Bind partial at render time. Do not mutate caller-owned compiler options.
         TemplateError = @TemplateError
         try tpl = black.compile(template, data)
         catch e then throw new TemplateError "Error compiling #{data.filename}: #{e.message}"
 
+        # Callback · return
+        # Keep compilation failures separate from rendering failures by wrapping errors raised when the
+        # template runs.
+        # Example    try tpl arguments...
         return ->
           try tpl arguments...
           catch e then throw new TemplateError "Error rendering #{data.filename}: #{e.message}"

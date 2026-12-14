@@ -1,0 +1,675 @@
+# Check how the compiler lowers real programs and trees supplied by tools.
+# Exercise the same Compiler API used by extensions, including nested blocks
+# that a source parser would normally flatten.
+# Run    npm test -- --runInBand tdd/compiler/emission-boundaries.spec.mamba
+grab vm from 'node:vm'
+M = require '../../lib/module'
+CS = require '../../lib/nodes'
+JS = require '../../lib/js-nodes'
+{Compiler} = require '../../lib/compiler'
+
+# Suite · Observable expression results
+# Evaluate both optimization modes because constant folding must preserve
+# the number and order of calls even when the result is known.
+# Example    tag"one" in [] still invokes tag once.
+describe.each([['fast',yes],['fast',no],['peg',yes],['peg',no]]) 'expression emission with %s, optimized %s', (parser,optimise) ->
+  # Function · evaluate
+  # Run an expression in a fresh realm so a previous binding cannot leak in.
+  # Example    evaluate '1 + 2' returns 3.
+  evaluate = (source,context = {}) ->
+    ast = M.parse 'result = '+source,{parser,optimise,raw:yes,typeCheck:'error'}
+    vm.runInNewContext M.js(M.compile(ast,{bare:yes})),context
+    context.result
+
+  # Test · Implicit invocation
+  # A rest consumes remaining arguments. An empty object or array allows a
+  # destructuring default to run without a synthetic undefined parameter.
+  # Example    With no arguments (xs...) receives an empty array.
+  it 'derives arguments for immediate invocations with rest and defaults', ->
+    expect(evaluate 'do (items...) -> items').toEqual []
+    expect(evaluate 'do (a=1, items..., b=2) -> [a,items,b]').toEqual [1,[],2]
+    expect(evaluate 'do ([first = 2]) -> first').toBe 2
+    expect(evaluate 'do ({name = "Ada"}) -> name').toBe 'Ada'
+    return
+
+  # Test · Empty branch
+  # An explicitly empty consequent produces a missing result. The unselected
+  # alternate must remain lazy even when the condition is a literal.
+  # Example    Only the false condition calls fallback.
+  it 'keeps an empty then arm distinct from its alternate', ->
+    fallback = jest.fn().mockReturnValue 9
+    expect(evaluate 'if yes then otherwise fallback()', {fallback}).toBeUndefined()
+    expect(fallback).not.toHaveBeenCalled()
+    expect(evaluate 'if no then otherwise fallback()', {fallback}).toBe 9
+    expect(fallback).toHaveBeenCalledTimes 1
+    return
+
+  # Test · Template effects
+  # A tag is a function call. Its value might be reused or discarded, but
+  # it must execute exactly once and receive empty gaps between expressions.
+  # Example    Adjacent interpolations produce three empty literal sections.
+  it 'evaluates a tag once in membership and chained comparisons', ->
+    tag = jest.fn().mockReturnValue 2
+    expect(evaluate 'tag"once" in []',{tag}).toBe no
+    expect(tag).toHaveBeenCalledTimes 1
+    expect(evaluate '0 < tag"#{a}#{b}" < 3',{tag,a:'x',b:'y'}).toBe yes
+    expect(tag).toHaveBeenCalledTimes 2
+    expect(tag.mock.calls[1]).toEqual [['','',''],'x','y']
+    return
+
+  # Test · Static and dynamic strides
+  # The key is an offset from the first element. Both directions advance
+  # it by the magnitude of the stride, even when the step is a variable.
+  # Example    A descending range visits 5, 3, 1 at offsets 0, 2, 4.
+  it 'keeps the original offsets in stepped range comprehensions', ->
+    expect(evaluate '([v,k] forEvery v,k in [1..5] by +2)').toEqual [[1,0],[3,2],[5,4]]
+    expect(evaluate '([v,k] forEvery v,k in [5..1] by -2)').toEqual [[5,0],[3,2],[1,4]]
+    expect(evaluate '([v,k] forEvery v,k in [5..1] by stride)',{stride:-2}).toEqual [[5,0],[3,2],[1,4]]
+    expect(evaluate '([v,k] forEvery v,k in [1..5] by stride)',{stride:2}).toEqual [[1,0],[3,2],[5,4]]
+    return
+
+  # Test · Signed endpoints
+  # Constant expansion and the generated loop must agree when the upper
+  # endpoint is negative and the range crosses zero.
+  # Example    [1..-2] includes both 1 and -2.
+  it 'matches descending ranges with literal and computed endpoints', ->
+    expect(evaluate '[1..-2]').toEqual [1,0,-1,-2]
+    expect(evaluate '[1..-n]',{n:2}).toEqual [1,0,-1,-2]
+    return
+
+  # Test · Empty loop bodies
+  # A comprehension still contributes a missing value per iteration. Do
+  # not accidentally return the last key assignment or the loop counter.
+  # Example    Three visits produce three explicit missing values.
+  it 'preserves iteration counts for empty comprehensions', ->
+    expect(evaluate 'forEvery v in [1..3] then').toStrictEqual [missing,missing,missing]
+    expect(evaluate 'forEvery k of {a:1} then').toStrictEqual [missing]
+    expect(evaluate 'while no then').toStrictEqual []
+    return
+
+# Suite · Input trees from compiler clients
+# A transform can remove every statement or splice multiple blocks into one
+# expression. Check emitted values and observable effects rather than text.
+# Example    Removing the only statement leaves an empty block.
+describe 'compiler tree transformations', ->
+  # Function · emit
+  # Wrap one source node in a bare program with an isolated emitter registry.
+  # Example    emit empty() yields a valid program with no executable body.
+  emit = (node,engine = make Compiler) ->
+    body = make CS.Block [node]
+    program = make CS.Program body
+    M.js engine.compile program,{bare:yes}
+
+  # Function · store
+  # Place an expression where JavaScript must supply a value.
+  # Example    store empty() writes a missing value to result.
+  store = (value) -> make CS.AssignOp (make CS.Identifier 'result'),value
+
+  # Function · empty
+  # Produce a fresh block after an editing operation has removed its children.
+  # Example    empty().statements has length zero.
+  empty = -> make CS.Block []
+
+  # Test · Removed code
+  # Flattening an empty top-level block should emit no side effects. Empty
+  # value blocks still overwrite an existing result.
+  # Example    Two removed statements leave result undefined.
+  it 'handles both empty statements and empty blocks in value position', ->
+    scope = {result:7}
+    vm.runInNewContext emit(empty()),scope
+    expect(scope.result).toBe 7
+    forEvery block in [empty(), (make CS.Block [empty(),empty()])]
+      scope.result = 7
+      vm.runInNewContext emit(store(block)),scope
+      expect(scope.result).toBeUndefined()
+    return
+
+  # Test · Nested sections
+  # Keep surrounding statements in order while flattening nested blocks.
+  # Example    A transform inserts the middle two writes as one section.
+  it 'keeps every write in order when flattening a nested section', ->
+    # Function · record
+    # Construct a call to the host collector with a literal sequence number.
+    # Example    record 1 emits save(1).
+    record = (n) -> make CS.FunctionApplication (make CS.Identifier 'save'),[make CS.Int n]
+    middle = make CS.Block [record(2),record(3)]
+    block = make CS.Block [record(1),empty(),middle,record(4)]
+    save = jest.fn()
+    vm.runInNewContext emit(block),{save}
+    expect(save.mock.calls).toEqual [[1],[2],[3],[4]]
+    return
+
+  # Test · Custom emitters
+  # A labeled statement in value position must run its body once and preserve
+  # the caller's receiver. The custom rule must stay local to one compiler.
+  # Example    A label around this.save() records the current receiver.
+  it 'preserves the receiver for a labeled statement returned by a plugin', ->
+    engine = make Compiler
+    # Function · labelCall
+    # Return the labeled statement a plugin might emit for a marker literal.
+    # Example    exit: this.save()
+    labelCall = ->
+      fn = make JS.MemberExpression no,(make JS.ThisExpression),(make JS.Identifier 'save')
+      call = make JS.ExpressionStatement make JS.CallExpression fn,[]
+      make JS.LabeledStatement (make JS.Identifier 'exit'),call
+    engine.addRule CS.Int,labelCall
+    save = jest.fn()
+    scope = {save,marker:'outer'}
+    vm.runInNewContext emit(store(make CS.Int 1),engine),scope
+    expect(save).toHaveBeenCalledTimes 1
+    expect(save.mock.contexts[0].marker).toBe 'outer'
+    expect(scope.result).toBeUndefined()
+    vm.runInNewContext emit(store(make CS.Int 1)),scope
+    expect(scope.result).toBe 1
+    return
+
+  # Test · Illegal expression
+  # A tool which places a return statement on an assignment's right side
+  # must receive an actionable error before printing invalid JavaScript.
+  # Example    Reject result = return 1.
+  it 'identifies the statement that cannot supply an expression', ->
+    invalid = store make CS.Return make CS.Int 1
+    expect(-> emit invalid).toThrow /ReturnStatement as a value/
+    return
+
+# Suite · Expressions in control flow and literals
+# Check parser agreement at the JavaScript boundary and run each result.
+# Example    A selector or a label may be a conditional expression.
+describe.each([['fast',yes],['fast',no],['peg',yes],['peg',no]]) 'expression positions in %s, optimized %s', (parser,optimise) ->
+  # Function · execute
+  # Run with a supplied context and preserve observable writes for inspection.
+  # Example    execute 'x = 3' returns a scope with x equal to 3.
+  execute = (src,context = {}) ->
+    tree = M.parse src,{parser,optimise,raw:yes,typeCheck:'error'}
+    vm.runInNewContext M.js(M.compile(tree,{bare:yes})),context
+    context
+
+  # Test · Conditional selector and labels
+  # Both operands must be printable expressions. A later label must stay
+  # lazy when the first matches.
+  # Example    With enabled set, both expressions select the number one.
+  it 'evaluates a conditional selector and only the necessary labels', ->
+    src = '''
+      consider if enabled then 1 otherwise 2
+        when (if first then 1 otherwise 3) then result = "first"
+        when nextLabel() then result = "second"
+        otherwise result = "fallback"
+    '''
+    nextLabel = jest.fn().mockReturnValue 2
+    expect(execute(src,{enabled:yes,first:yes,nextLabel}).result).toBe 'first'
+    expect(nextLabel).not.toHaveBeenCalled()
+    expect(execute(src,{enabled:no,first:yes,nextLabel}).result).toBe 'second'
+    expect(nextLabel).toHaveBeenCalledTimes 1
+    expect(execute(src,{enabled:yes,first:no,nextLabel}).result).toBe 'fallback'
+    return
+
+  # Test · Member separators
+  # Leading commas after a newline must not eat the first key of the next
+  # entry in an array or either spelling of an object.
+  # Example    Two rows in the same list retain the same field names.
+  it 'retains values following a leading comma', ->
+    scope = execute 'xs = [1\n, 2]\nrow = {x:1\n, y:2}\nother =\n  x: 1\n  , y: 2'
+    expect(scope.xs).toEqual [1,2]
+    expect(scope.row).toEqual {x:1,y:2}
+    expect(scope.other).toEqual scope.row
+    return
+
+  # Test · Standalone object exports
+  # Numeric and computed keys cannot become named exports. Keep the object
+  # intact, even when an expression supplies the key.
+  # Example    share {10: "ten"} exports an object indexed by ten.
+  it 'keeps non-identifier keys on the exported object', ->
+    host = {exports:{}}
+    execute 'share {10:"ten"}',{module:host}
+    expect(host.exports[10]).toBe 'ten'
+    execute 'share {[field]:3}',{module:host,field:'score'}
+    expect(host.exports).toEqual {score:3}
+    return
+
+  # Test · Empty multiline regex
+  # A zero-length heregex still emits a valid regular expression literal.
+  # Example    A match against the empty string begins at position zero.
+  it 'prints an empty heregex as a regular expression', ->
+    scope = execute 'pattern = //////'
+    expect(scope.pattern.exec('')[0]).toBe ''
+    return
+
+  # Test · Recovery and cleanup
+  # A newline before then belongs to the recovery clause. A return in
+  # regardless takes priority over the previous value.
+  # Example    Cleanup wins even after a recoverable failure.
+  it 'keeps clause boundaries after a recovery keyword and before a return', ->
+    recover = jest.fn().mockReturnValue 3
+    scope = execute 'attempt panic "oops" onFail\nthen recover()\nrun = ->\n  attempt 1 onFail err then 2 regardless return 7',{recover}
+    expect(recover).toHaveBeenCalledTimes 1
+    expect(scope.run()).toBe 7
+    return
+
+  # Test · Membership of a selected value
+  # Short-list optimizations must turn statement-shaped inputs into values.
+  # Even an empty list evaluates every side effect on the left exactly once.
+  # Example    The selected tick() result is compared against [1,2].
+  it 'runs the chosen consider branch once for every membership strategy', ->
+    forEvery [items,found] in [['[]',no],['[2]',yes],['[1,2]',yes],['[1,2,3,4,5]',yes]]
+      tick = jest.fn().mockReturnValue 2
+      src = 'result = (consider key\n  when 1 then tick()\n  otherwise 0) in '+items
+      expect(execute(src,{key:1,tick}).result).toBe found
+      expect(tick).toHaveBeenCalledTimes 1
+    return
+
+  # Test · Empty destructuring
+  # Even when there are no names to bind, the right-hand expression runs.
+  # Example    Removing all fields in a transform must not suppress source().
+  it 'evaluates an empty assignment and binds a callable receiver', ->
+    source = jest.fn().mockReturnValue []
+    src = '[] = source()\nread = (-> @value).bind host\nresult = read()'
+    expect(execute(src,{source,host:{value:7}}).result).toBe 7
+    expect(source).toHaveBeenCalledTimes 1
+    return
+
+  # Test · Import placement
+  # Bare modules need generated bindings for destructuring temporaries.
+  # The import list must remain first even with no user variable declarations.
+  # Example    [host.key,host.value] introduces only a compiler temporary.
+  it 'declares destructuring temporaries after the last import', ->
+    src = 'grab fs from "node:fs"\n[host.key,host.value] = source()'
+    tree = M.parse src,{parser,optimise,raw:yes,typeCheck:'error'}
+    program = M.compile tree,{bare:yes,modules:'esm'}
+    expect(program.body[0].type).toBe 'ImportDeclaration'
+    expect(program.body[1].type).toBe 'VariableDeclaration'
+    expect(program.body[1].declarations[0].id.name).toMatch /^cache\$/
+    return
+
+# Suite · Invalid transformed inputs
+# Reject malformed parameters before generating a function that cannot be called.
+# Example    A literal parameter is a value rather than a binding.
+describe 'external syntax tree validation', ->
+  # Test · Missing body
+  # A bodyless function still has a parameter list to validate.
+  # Example    A plugin accidentally supplies 1 in place of an identifier.
+  it 'names a literal used as a formal parameter', ->
+    fn = make CS.Function [make CS.Int 1],nothing
+    tree = make CS.Program make CS.Block [fn]
+    expect(-> M.compile tree,{bare:yes}).toThrow /Unsupported parameter type: Int/
+    return
+
+  # Test · Standalone fragments
+  # An editor can select a parameter instead of the entire function.
+  # Report the selected span and the required enclosing syntax, then let
+  # the editor compile the complete function with the same compiler.
+  # Example    items... is a valid parameter but cannot be a program.
+  it 'explains a partial selection without poisoning a subsequent compilation', ->
+    src = 'count = (items...) -> items.length'
+    tree = M.parse src,{raw:yes,typeCheck:'off',filename:'selection.mamba'}
+    rest = tree.body.statements[0].expression.parameters[0]
+    engine = make Compiler
+    attempt
+      engine.compile rest
+      panic make Error 'Unexpected standalone rest binding'
+    onFail err
+      expect(err.code).toBe 'MS1300'
+      expect(err.line).toBe 1
+      expect(err.column).toBe 10
+      expect(err.endColumn).toBe 18
+      expect(err.message).toMatch /Rest on its own/
+      expect(err.fix).toMatch /enclosing function/
+    scope = {}
+    vm.runInNewContext M.js(engine.compile(tree,{bare:yes})),scope
+    expect(scope.count 2,3).toBe 2
+    return
+
+  # Test · Context-dependent syntax
+  # Spread and switch-case rules return intermediate fragments consumed
+  # by their parents. Standalone fragments must give a compiler diagnostic.
+  # Example    A case needs its surrounding consider statement.
+  it 'rejects isolated spread, default and case nodes before symbol allocation', ->
+    item = make CS.Identifier 'value'
+    fragments = [
+      make CS.Spread item
+      make CS.DefaultParam item,(make CS.Int 2)
+      make CS.SwitchCase [item],(make CS.Block [make CS.Int 3])
+    ]
+    forEvery fragment in fragments
+      expect(-> M.compile fragment).toThrow /cannot compile .* on its own/
+    return
+
+# Suite · Receiver and scope contracts
+# Compile whole programs so receiver identity and declarations remain visible
+# across multiple calls, including parser-generated default arguments.
+# Example    An inner rest named items must not overwrite an outer items.
+describe.each(['fast','peg']) 'scope and receiver emission with %s', (parser) ->
+  # Function · printProgram
+  # Preserve unoptimized nodes to test the compiler without constant folding.
+  # Example    printProgram 'result = 1' is runnable in a fresh context.
+  printProgram = (src,options = {bare:yes}) ->
+    ast = M.parse src,{parser,raw:yes,optimise:no,typeCheck:'off'}
+    M.js M.compile ast,options
+
+  # Test · Spread receivers
+  # A computed method binds its owner once. A returned function has no
+  # receiver and must behave like a direct call with separate arguments.
+  # Example    factory()(xs...) receives the same this as factory()(1,2).
+  it 'separates a method receiver from a function returned by a factory', ->
+    method = jest.fn()
+    owner = {send:method}
+    get = jest.fn().mockReturnValue owner
+    factory = jest.fn().mockReturnValue method
+    scope = {get,factory,key:'send',xs:[1,2]}
+    vm.runInNewContext printProgram('get()[key](xs...)\nfactory()(xs...)\nfactory()(1,2)'),scope
+    expect(get).toHaveBeenCalledTimes 1
+    expect(factory).toHaveBeenCalledTimes 2
+    expect(method.mock.calls).toEqual [[1,2],[1,2],[1,2]]
+    expect(method.mock.contexts[0]).toBe owner
+    expect(method.mock.contexts[1]).toBe method.mock.contexts[2]
+    expect(method.mock.contexts[1]).toBeUndefined()
+    return
+
+  # Test · Rest shadowing
+  # Rest bindings use a local variable even when their name exists outside
+  # the function, including a rest that precedes another parameter.
+  # Example    collect(1,2) leaves the outer items equal to 3.
+  it 'shadows an outer name for both middle and trailing rest bindings', ->
+    scope = {}
+    src = 'items = 3\ncollect = (items...) -> items\nsplit = (items...,last) -> [items,last]\nresult = [collect(1,2),split(1,2),items]'
+    vm.runInNewContext printProgram(src),scope
+    expect(scope.result).toEqual [[1,2],[[1],2],3]
+    return
+
+  # Test · Nested argument scopes
+  # A comprehension captures the parent arguments. Each nested function
+  # keeps its own arguments, including when stored in an array.
+  # Example    outer(7) returns a function that can later receive 8.
+  it 'stops arguments substitution at a nested function', ->
+    scope = {}
+    src = 'outer = -> ([arguments, (-> arguments)] forEvery x in [1])\nresult = outer 7'
+    vm.runInNewContext printProgram(src),scope
+    [args,inner] = scope.result[0]
+    expect(args[0]).toBe 7
+    expect(inner(8)[0]).toBe 8
+    return
+
+  # Test · Object member lowering
+  # Numeric keys keep their value when a computed key forces ordered
+  # assignments. A reserved property name is safe as a constructor target.
+  # Example    Registry.class is a property rather than a local binding.
+  it 'preserves numeric keys and reserved constructor properties', ->
+    scope = {key:'count',Registry:{}}
+    vm.runInNewContext printProgram('result = {1:2,[key]:3}\nblueprint Registry.class\n  size: -> 3'),scope
+    expect(scope.result).toEqual {'1':2,count:3}
+    Item = scope.Registry['class']
+    expect((make Item).size()).toBe 3
+    return
+
+  # Test · Modules
+  # A library override must also reach ESM emission. A quoted imported
+  # name can be paired with a different local binding.
+  # Example    grab {"key": local} from "pkg" imports key as local.
+  it 'uses the supplied standard library in an ES module', ->
+    src = 'grab {"key": local} from "pkg"\nresult = _.first local'
+    output = printProgram src,{modules:'esm',stdlibPath:'custom/stdlib'}
+    expect(output).toContain "import _ from 'custom/stdlib'"
+    expect(output).toContain 'key as local'
+    return
+
+  # Test · Inclusive bounds
+  # Positive literals use a constant exclusive end. Negative one is the
+  # final element and cannot become a slice ending at zero.
+  # Example    values[..1] includes the first two entries.
+  it 'handles inclusive positive, negative and dynamic slice bounds', ->
+    scope = {values:[1,2,3],end:-1}
+    src = 'result = [values[..1],values[..-1],values[..-2],values[..end]]'
+    vm.runInNewContext printProgram(src),scope
+    expect(scope.result).toEqual [[1,2],[1,2,3],[1,2],[1,2,3]]
+    return
+
+  # Test · Empty iterator body
+  # A from loop collects a missing slot for every yielded value.
+  # Example    Two entries produce two missing results.
+  it 'counts iterator visits when the body is empty', ->
+    scope = {}
+    vm.runInNewContext printProgram('result = forEvery item from [1,2] then'),scope
+    expect(scope.result).toStrictEqual [missing,missing]
+    return
+
+  # Test · Blueprint initialization
+  # Awaiting inside initialization would leave the blueprint incomplete.
+  # Example    Use a method for waitForIt load() instead of a field.
+  it 'rejects an await directly in a blueprint', ->
+    expect(-> printProgram 'blueprint Box\n  value: waitForIt load()').toThrow /directly in a blueprint body/
+    return
+
+# Suite · Compiler inputs from tooling
+# Editors and transforms can compile expressions without a program wrapper.
+# Check both partial metadata and semantically invalid trees at that boundary.
+# Example    A standalone function can still contain yield or waitForIt.
+describe 'compiler fragments', ->
+  # Test · isolated asynchronous scopes
+  # Only the nested producer yields and awaits. The enclosing factory must
+  # synchronously return its iterator, without a Promise or a generator of its own.
+  # Example    factory().next() resolves to a single item with value 7.
+  it 'keeps both effects inside a nested async generator', ->
+    source = """
+      factory = ->
+        produce = ->
+          yield waitForIt Promise.resolve 7
+        produce()
+    """
+    forEvery optimise in [no, yes]
+      tree = M.parse source, {optimise, typeCheck: 'off'}
+      code = M.js M.compile(tree, {bare: yes})
+      context = {}
+      vm.runInNewContext code, context
+      iterator = context.factory()
+      step = waitForIt iterator.next()
+      expect(step.value).toBe 7
+      expect(step.done).toBe no
+
+  # Test · generated loop symbols
+  # A computed property is a value read. The allocator must reserve its
+  # spelling before it chooses a loop counter, even inside another scope.
+  # Example    lookup uses index 1 throughout a comprehension.
+  it 'reserves computed names and isolates repeated assignments', ->
+    source = """
+      i$ = 1
+      lookup = (rows) ->
+        result = (row[i$] forEvery row in rows)
+        result = result.join '-'
+        result
+      answer = lookup [['a', 'b'], ['c', 'd']]
+    """
+    tree = M.parse source, {optimise: no, typeCheck: 'off'}
+    context = {}
+    vm.runInNewContext M.js(M.compile(tree, {bare: yes})), context
+    expect(context.answer).toBe 'b-d'
+    expect(context.result).toBeUndefined()
+
+
+  # Function · lower
+  # Use a fresh rule set for each fragment to isolate custom emitters.
+  # Example    lower parsed.body.statements[0] returns a JavaScript node.
+  lower = (node) -> (make Compiler).compile node,{bare:yes}
+
+  # Test · Root nodes
+  # An absent enclosing constructor or conditional is valid for fragments.
+  # Example    A standalone generator remains a generator after lowering.
+  it 'handles parentless conditionals, generators, async functions and records', ->
+    parseOne = (src) ->
+      tree = M.parse src,{optimise:no,typeCheck:'off'}
+      tree.body.statements[0]
+    expect(lower(parseOne 'if ready then run()').type).toBe 'IfStatement'
+    expect(lower((parseOne 'f = -> yield 1').expression).generator).toBe yes
+    expect(lower((parseOne 'f = -> waitForIt read()').expression).async).toBe yes
+    obj = parseOne '{a:1}'
+    expect(lower(obj).type).toBe 'ObjectExpression'
+    expect(lower(obj.members[0]).type).toBe 'Property'
+    expect(lower(parseOne 'struct Label\n  text :: String').type).toBe 'EmptyStatement'
+    return
+
+  # Test · Omitted children
+  # A tool may remove a loop step or a conditional body before lowering.
+  # Example    Missing the then branch leaves a missing expression value.
+  it 'accepts omitted steps, values and conditional arms', ->
+    loopNode = make CS.ForIn (make CS.Identifier 'item'),nothing,(make CS.Identifier 'items'),nothing,nothing,nothing
+    expect(lower(loopNode).type).toBe 'ForStatement'
+    empty = make CS.Conditional (make CS.Bool yes),nothing,nothing
+    assign = make CS.AssignOp (make CS.Identifier 'result'),empty
+    expect(lower(assign).right.consequent.operator).toBe 'void'
+    field = make CS.ObjectInitialiserMember (make CS.Identifier 'a'),nothing
+    expect(lower(field).value).toBeFalsy()
+    return
+
+  # Test · Malformed rest patterns
+  # Tools can construct duplicate rest targets without invoking a parser.
+  # Example    [a..., b...] cannot decide how to divide the input.
+  it 'rejects standalone or ambiguous rest bindings', ->
+    restOf = (name) -> make CS.Rest make CS.Identifier name
+    pair = [restOf('a'),restOf('b')]
+    rhs = make CS.Identifier 'items'
+    expect(-> lower make CS.AssignOp restOf('x'),rhs).toThrow /enclosing pattern/
+    expect(-> lower make CS.AssignOp (make CS.ArrayInitialiser pair),rhs).toThrow /one rest operator/
+    expect(-> lower make CS.Function pair,nothing).toThrow /one rest operator/
+    return
+
+  # Test · Numeric template prefix
+  # A transform can omit the empty leading string that the lexer normally
+  # supplies. Coerce before adding to avoid arithmetic on numeric segments.
+  # Example    Two numeric segments 2 and 3 must form the string 23.
+  it 'coerces the first segment of an external interpolation', ->
+    concat = make CS.ConcatOp (make CS.Int 2),(make CS.Int 3)
+    scope = {}
+    assign = make CS.AssignOp (make CS.Identifier 'result'),concat
+    vm.runInNewContext M.js(lower(make CS.Program make CS.Block [assign])),scope
+    expect(scope.result).toBe '23'
+    return
+
+  # Test · Sparse plugin results
+  # An ESTree array hole is null, not an explicit undefined or a node.
+  # Check that traversal preserves holes and still captures arguments after one.
+  # Example    A generated loop yields [, arguments, nested] on its first visit.
+  it 'retains sparse arrays when a plugin emits a loop in value position', ->
+    engine = make Compiler
+    # Function · sparseLoop
+    # A plugin replaces a marker with a loop whose body reads its caller's
+    # arguments and includes a nested function with independent arguments.
+    # Example    The guard supplied by the host stops after one item.
+    sparseLoop = ->
+      ref = make JS.Identifier 'arguments'
+      body = make JS.BlockStatement [make JS.ReturnStatement make JS.Identifier 'arguments']
+      nested = make JS.FunctionExpression nothing,[],body
+      row = make JS.ArrayExpression [nothing,nested,ref]
+      guard = make JS.CallExpression (make JS.Identifier 'nextItem'),[]
+      make JS.WhileStatement guard,(make JS.ExpressionStatement row)
+    engine.addRule CS.Int,sparseLoop
+    ast = M.parse 'f = ->\n  rows = 1\n  rows\nresult = f input',{typeCheck:'off',optimise:no}
+    scope = {input:7,nextItem:jest.fn().mockReturnValueOnce(yes).mockReturnValue(no)}
+    vm.runInNewContext M.js(engine.compile(ast,{bare:yes})),scope
+    row = scope.result[0]
+    expect(Object.hasOwn row,0).toBe no
+    expect(row[1](8)[0]).toBe 8
+    expect(row[2][0]).toBe 7
+    return
+
+  # Test · Sparse top-level declarations
+  # Reusing the same transformation outside a function also visits the
+  # top-level declaration pass. A hole must not discard a following binding.
+  # Example    [, saved = 3] introduces saved without defining slot zero.
+  it 'declares a top-level assignment following a sparse array hole', ->
+    engine = make Compiler
+    # Function · sparseValue
+    # Emit a legal array hole and an assignment from a plugin.
+    # Example    The second element sets saved and evaluates to 3.
+    sparseValue = ->
+      value = make JS.AssignmentExpression '=',(make JS.Identifier 'saved'),(make JS.Literal 3)
+      make JS.ArrayExpression [nothing,value]
+    engine.addRule CS.Int,sparseValue
+    tree = M.parse 'result = 1',{typeCheck:'off',optimise:no}
+    scope = {}
+    script = M.js engine.compile tree,{bare:yes}
+    vm.runInNewContext '"use strict"\n'+script,scope
+    expect(scope.saved).toBe 3
+    expect(Object.hasOwn scope.result,0).toBe no
+    expect(scope.result[1]).toBe 3
+    return
+
+  # Test · Empty case fragment
+  # Editing a consider block can leave a label without its consequent.
+  # That case should fall through to the next label without a synthetic break.
+  # Example    An empty when 1 falls through to when 2.
+  it 'preserves a case whose body has been removed', ->
+    leading = make CS.SwitchCase [make CS.Int 1],nothing
+    following = make CS.SwitchCase [make CS.Int 2],(make CS.Int 3)
+    result = lower make CS.Switch (make CS.Int 1),[leading,following],nothing
+    expect(result.cases[0].consequent).toEqual []
+    expect(result.cases[1].consequent[0].expression.value).toBe 3
+    return
+
+# Test · temporary name lifetimes
+# A function can reuse another function's temporary spelling but cannot
+# shadow a user variable or a temporary still used by its enclosing loop.
+# Example    both functions read column one, even inside a nested loop.
+it 'keeps generated loop names local across functions and repeated compilations', ->
+  source = """
+    i$ = 1
+    first = (rows) -> (row[i$] forEvery row in rows)
+    second = (rows) -> (row[i$] forEvery row in rows)
+    nested = (groups) -> (first group forEvery group in groups)
+    rows = [[1, 2], [3, 4]]
+    answer = [first(rows), second(rows), nested([rows, rows]), i$]
+  """
+  forEvery optimise in [no, yes]
+    options = {bare: yes, optimise, typeCheck: 'off'}
+    code = M.cs2js source, options
+    context = {}
+    vm.runInNewContext code, context
+    expect(context.answer).toEqual [[2, 4], [2, 4], [[2, 4], [2, 4]], 1]
+    expect(M.cs2js(source, options)).toBe code
+    expect(M.cs2js(source, {bare: yes, optimise, typeCheck: 'warn'})).toBe code
+  return
+
+# Test · JavaScript serialization
+# Keep scalar flags, omitted positions, raw spellings and source coordinates
+# intact. Reprinting a modified record must never mutate its source node.
+# Example    [1, , 2] has three positions and a hole in the middle.
+it 'preserves positional gaps and metadata in independent plain records', ->
+  one = make JS.Literal 1
+  one.raw = '0x1'
+  one.offset = 4
+  one.line = 2
+  one.column = 0
+  list = make JS.ArrayExpression [one, nothing, make JS.Literal 2]
+  record = list.toBasicObject()
+  expect(record.elements).toHaveLength 3
+  expect(record.elements[1]).toBeUndefined()
+  expect(record.elements[0].range).toEqual [4, 7]
+  expect(record.elements[0].loc.start).toEqual {line: 2, column: 0}
+  record.elements[0].value = 42
+  expect(list.toBasicObject().elements[0].value).toBe 1
+
+# Test · Lexical declaration ordering
+# Keep an enclosing assignment visible to a closure on the right side,
+# isolate local bindings and avoid treating property writes as locals.
+# Example    Both closures change the same total while each owns its own fee.
+it 'collects declarations in lexical order across loops and closures', ->
+  source = """
+    total = 0
+    apply = (amount) ->
+      fee = 1
+      total = total + amount + fee
+    rebate = (amount) ->
+      fee = 2
+      total = total - amount - fee
+    ledger = {}
+    ledger.balance = (apply amount forEvery amount in [2, 4])
+    ledger.final = rebate 3
+    answer = [ledger.balance, ledger.final, total]
+  """
+  forEvery optimise in [yes, no]
+    forEvery parser in ['fast', 'peg']
+      code = M.cs2js source, {parser, optimise, bare: yes, typeCheck: 'off'}
+      context = {}
+      vm.runInNewContext '"use strict";' + code, context
+      expect(context.answer).toEqual [[3, 8], 3, 3]
+      expect(Object.hasOwn(context, 'fee')).toBe no
+      expect(Object.hasOwn(context, 'balance')).toBe no
+      expect(code).toBe M.cs2js(source, {parser, optimise, bare: yes, typeCheck: 'warn'})
+  return

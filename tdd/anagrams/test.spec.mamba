@@ -1,15 +1,33 @@
+# MambaScript · test.spec.mamba
+# Exercise anagrams through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/anagrams/test.spec.mamba
+
 anagrams = require './index'
 
+# Suite · Anagrams
+# Includes anagrams function exists, 'hello' is an anagram of 'llohe'.
+# Example    npm test -- --runInBand tdd/anagrams/test.spec.mamba
 describe 'Anagrams', ->
 
+  # Test · anagrams function exists
+  # Check that anagrams is callable before relying on it in the remaining examples.
+  # Example    expect(typeof anagrams).toEqual('function')
   test 'anagrams function exists',  ->
     expect(typeof anagrams).toEqual('function')
     return
 
+  # Test · 'hello' is an anagram of 'llohe'
+  # Check the truth value of the predicate for “'hello' is an anagram of 'llohe'”, including the
+  # supplied input spelling.
+  # Example    expect(anagrams('hello', 'llohe')).toBeTruthy()
   test "'hello' is an anagram of 'llohe'", ->
     expect(anagrams('hello', 'llohe')).toBeTruthy()
     return
 
+  # Test · 'One One' is not an anagram of 'One One c'
+  # Check the truth value of the predicate for “'One One' is not an anagram of 'One One c'”, including
+  # the supplied input spelling.
+  # Example    expect(anagrams('One One', 'One One c')).toBeFalsy()
   test "'One One' is not an anagram of 'One One c'", ->
     expect(anagrams('One One', 'One One c')).toBeFalsy()
     return

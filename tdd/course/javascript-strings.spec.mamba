@@ -1,3 +1,7 @@
+# MambaScript · javascript-strings.spec.mamba
+# Exercise javascript strings through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/javascript-strings.spec.mamba
+
 # Course corpus: javascript/strings.js from the Super Coder prep library, in MambaScript 2.0.
 # JS STRINGS — immutable; every method returns a NEW string
 # INDEX   : s[i], s.at(-1), s.charAt(i), s.charCodeAt(i), String.fromCharCode(n)
@@ -7,7 +11,13 @@
 #           '.' in a regex is a wildcard; < > compare by char code ('B' < 'a')
 # SAY     : "immutable", "code unit vs code point", "lexicographic", "case-fold"
 
+# Suite · course: javascript/strings
+# Includes 1. Basics, 2. Split / join / chars.
+# Example    npm test -- --runInBand tdd/course/javascript-strings.spec.mamba
 describe 'course: javascript/strings', ->
+  # Test · 1. Basics
+  # Setup    s = 'Hello, World'
+  # Example    expect(s.length).toBe 12
   it '1. Basics', ->
     s = 'Hello, World'
     expect(s.length).toBe 12
@@ -27,6 +37,9 @@ describe 'course: javascript/strings', ->
     expect('7'.padEnd 3, '.').toBe '7..'
     expect('a-b'.concat '-c').toBe 'a-b-c'                      # just use + or interpolation
 
+  # Test · 2. Split / join / chars
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect('a,b,,c'.split ',').toEqual ['a', 'b', '', 'c']      # keeps empties
   it '2. Split / join / chars', ->
     expect('a,b,,c'.split ',').toEqual ['a', 'b', '', 'c']      # keeps empties
     expect('a  b   c'.split /\s+/).toEqual ['a', 'b', 'c']
@@ -38,6 +51,9 @@ describe 'course: javascript/strings', ->
     expect(['a', 'b'].join '').toBe 'ab'
     expect('a b c'.split(' ').reverse().join ' ').toBe 'c b a'
 
+  # Test · 3. Build / reverse
+  # Require 'cba' as the exact result of Array.from('abc').reverse().join ''.
+  # Example    expect(Array.from('abc').reverse().join '').toBe 'cba'
   it '3. Build / reverse', ->
     expect(Array.from('abc').reverse().join '').toBe 'cba'
     out = ''
@@ -45,36 +61,68 @@ describe 'course: javascript/strings', ->
     expect(out).toBe 'cba'
     # Building in a loop with += is fine in V8 (ropes). Array+join is also fine.
 
+  # Test · 4. Char codes — letter math
+  # Require 97 as the exact result of 'a'.charCodeAt 0.
+  # Example    expect('a'.charCodeAt 0).toBe 97
   it '4. Char codes — letter math', ->
     expect('a'.charCodeAt 0).toBe 97
     expect('A'.charCodeAt 0).toBe 65
     expect('0'.charCodeAt 0).toBe 48
     expect(String.fromCharCode 97 + 2).toBe 'c'
+    # Function · shift
+    # In 4. Char codes — letter math, shift evaluates String.fromCharCode(((ch.charCodeAt(0) - 97 + k)
+    # % 26 + 26) % 26 + 97).
+    # Example    shift 'y', 3
     shift = (ch, k) -> String.fromCharCode(((ch.charCodeAt(0) - 97 + k) % 26 + 26) % 26 + 97)   # Caesar
     expect(shift 'y', 3).toBe 'b'
+    # Function · isDigit
+    # In 4. Char codes — letter math, isDigit evaluates '0' <= ch <= '9'.
+    # Example    isDigit('5')
     isDigit = (ch) -> '0' <= ch <= '9'                          # chained comparison
+    # Function · isLetter
+    # In 4. Char codes — letter math, isLetter evaluates /^[a-z]$/i.test ch.
+    # Example    isLetter('q')
     isLetter = (ch) -> /^[a-z]$/i.test ch
+    # Function · isAlnum
+    # In 4. Char codes — letter math, isAlnum evaluates /^[a-z0-9]$/i.test ch.
+    # Example    isAlnum '!'
     isAlnum = (ch) -> /^[a-z0-9]$/i.test ch
     expect(isDigit('5') and isLetter('q') and not isAlnum '!').toBe yes
+    # Function · freq26
+    # Count each of the 26 letters at its alphabet offset so two frequency vectors can be compared.
+    # In the body    f
+    # Example    freq26('abca')
     freq26 = (str) ->
       f = new Array(26).fill 0
       f[c.charCodeAt(0) - 97]++ forEvery c from str
       f
     expect(freq26('abca')[0]).toBe 2
 
+  # Test · 5. Replace
+  # Require 'a-b.c'               # first only as the exact result of 'a.b.c'.replace '.', '-'.
+  # Example    expect('a.b.c'.replace '.', '-').toBe 'a-b.c'               # first only
   it '5. Replace', ->
     expect('a.b.c'.replace '.', '-').toBe 'a-b.c'               # first only
     expect('a.b.c'.replaceAll '.', '-').toBe 'a-b-c'            # Node 15+
     expect('a.b.c'.replace /\./g, '-').toBe 'a-b-c'             # escape the dot
+    # Callback · 'john smith'.replace
+    # In 5. Replace, the callback evaluates c.toUpperCase().
+    # Example    c.toUpperCase()
     expect('john smith'.replace /\b\w/g, (c) -> c.toUpperCase()).toBe 'John Smith'   # function replacer
     expect('2024-01-31'.replace /(\d+)-(\d+)-(\d+)/, '$3/$2/$1').toBe '31/01/2024'  # group refs
 
+  # Test · 6. Compare
+  # Require yes                                  # char code as the exact result of 'B' < 'a'.
+  # Example    expect('B' < 'a').toBe yes                                  # char code
   it '6. Compare', ->
     expect('B' < 'a').toBe yes                                  # char code
     expect('a'.localeCompare('B') < 0).toBe yes                 # locale-aware
     expect('abc' is 'abc').toBe yes
     expect('Straße'.toLowerCase() is 'strasse').toBe no         # case-folding is not toLowerCase; fine for ASCII
 
+  # Test · 7. Interpolated strings
+  # Setup    n = 3; name = 'x'
+  # Example    expect("#{name}: #{n} item#{if n is 1 then '' else 's'}").toBe 'x: 3 items'
   it '7. Interpolated strings', ->
     n = 3; name = 'x'
     expect("#{name}: #{n} item#{if n is 1 then '' else 's'}").toBe 'x: 3 items'
@@ -83,6 +131,9 @@ describe 'course: javascript/strings', ->
       line
       """.split('\n').length).toBe 2
 
+  # Test · 8. Number <-> string
+  # Require '42' as the exact result of String 42.
+  # Example    expect(String 42).toBe '42'
   it '8. Number <-> string', ->
     expect(String 42).toBe '42'
     expect((42).toString 2).toBe '101010'
@@ -91,22 +142,45 @@ describe 'course: javascript/strings', ->
     expect((3.14159).toFixed 2).toBe '3.14'                     # STRING
     expect("#{1}#{2}").toBe '12'                                # concatenation, not addition
 
+  # Test · 9. Classic patterns
+  # Setup    t = str.toLowerCase().replace /[^a-z0-9]/g, ''
+  # Example    expect(isPalindrome 'A man, a plan, a canal: Panama').toBe yes
   it '9. Classic patterns', ->
+    # Function · isPalindrome
+    # Ignore punctuation and capitalization before checking the string from opposite ends.
+    # In the body    t is Array.from(t).reverse().join ''
+    # Example    isPalindrome 'A man, a plan, a canal: Panama'
     isPalindrome = (str) ->
       t = str.toLowerCase().replace /[^a-z0-9]/g, ''
       t is Array.from(t).reverse().join ''
     expect(isPalindrome 'A man, a plan, a canal: Panama').toBe yes
+    # Function · isAnagram
+    # Use a.length is b.length and Array.from(a).sort().join('') is Array.from(b).sort().join '' to compute
+    # the value needed by javascript-strings.spec.
+    # Example    isAnagram 'listen', 'silent'
     isAnagram = (a, b) -> a.length is b.length and Array.from(a).sort().join('') is Array.from(b).sort().join ''
     expect(isAnagram 'listen', 'silent').toBe yes
+    # Function · countVowels
+    # In 9. Classic patterns, countVowels evaluates (str.match(/[aeiou]/gi) ? []).length.
+    # Example    countVowels 'rhythm'
     countVowels = (str) -> (str.match(/[aeiou]/gi) ? []).length   # match returns nothing on no match
     expect(countVowels 'rhythm').toBe 0
+    # Function · capitalize
+    # In 9. Classic patterns, capitalize evaluates str.charAt(0).toUpperCase() + str[1..].
+    # Example    capitalize 'abc'
     capitalize = (str) -> str.charAt(0).toUpperCase() + str[1..]
     expect(capitalize 'abc').toBe 'Abc'
     words = 'the quick  brown'.trim().split /\s+/
     expect(words).toEqual ['the', 'quick', 'brown']
+    # Function · compress
+    # Replace repeated character runs using the captured character and matched run length.
+    # Example    compress 'aaabccdddd'
     compress = (str) -> str.replace /(.)\1*/g, (run, ch) -> ch + (if run.length > 1 then run.length else '')
     expect(compress 'aaabccdddd').toBe 'a3bc2d4'
 
+  # Test · 10. Unicode notes (only if the problem mentions emoji/unicode)
+  # Require 2                                  # UTF-16 code units as the exact result of '😀'.length.
+  # Example    expect('😀'.length).toBe 2                                  # UTF-16 code units
   it '10. Unicode notes (only if the problem mentions emoji/unicode)', ->
     expect('😀'.length).toBe 2                                  # UTF-16 code units
     expect(Array.from('😀').length).toBe 1                      # code points

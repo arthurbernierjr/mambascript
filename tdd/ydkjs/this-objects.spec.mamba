@@ -1,16 +1,33 @@
+# MambaScript · this-objects.spec.mamba
+# Exercise this objects through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/ydkjs/this-objects.spec.mamba
+
 # Topics after "You Don't Know JS" by Kyle Simpson (https://github.com/getify/You-Dont-Know-JS), used under its CC BY-NC-ND 4.0 licence as a topic list only; all code and text here are original.
 # Books: this & Object Prototypes (1st edition) and Objects & Classes (2nd edition). Chapters of the second
 # edition that cover the same ground are linked next to the first-edition chapter they extend.
 # MambaScript output is sloppy-mode JavaScript, so the default `this` is the global object; every place where
 # that or another difference shows is marked "differs from JavaScript".
 
+# Suite · ydkjs: this & Object Prototypes
+# Includes ch1 this or that, @ is shorthand for this, in reads, writes and calls.
+# Example    npm test -- --runInBand tdd/ydkjs/this-objects.spec.mamba
 describe 'ydkjs: this & Object Prototypes', ->
 
   # Chapter 1: this Or That? — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/this%20%26%20object%20prototypes/ch1.md
   # (2nd edition: Objects & Classes ch4 "This Works" — https://github.com/getify/You-Dont-Know-JS/blob/2nd-ed/objects-classes/ch4.md)
+  # Suite · ch1 this or that
+  # Includes @ is shorthand for this, in reads, writes and calls.
+  # Example    npm test -- --runInBand tdd/ydkjs/this-objects.spec.mamba
   describe 'ch1 this or that', ->
+    # Test · this is not the function itself: a bare call writes the counter onto the global object
+    # Setup    tally = -> @calls = (@calls or 0) + 1
+    # Example    expect(tally.calls).toBe missing
     it 'this is not the function itself: a bare call writes the counter onto the global object', ->
       # differs from JavaScript in strict mode, where `this` would be undefined and the write would throw
+      # Function · tally
+      # In this is not the function itself: a bare call writes the counter onto the global object,
+      # tally evaluates @calls = (@calls or 0) + 1.
+      # Example    tally()
       tally = -> @calls = (@calls or 0) + 1
       tally()
       tally()
@@ -19,76 +36,180 @@ describe 'ydkjs: this & Object Prototypes', ->
       thanos globalThis.calls
       return
 
+    # Test · to count on the function itself, bind the call to the function object or use a closure
+    # Setup    tally = -> @calls = (@calls or 0) + 1
+    # Example    expect(tally.calls).toBe 2
     it 'to count on the function itself, bind the call to the function object or use a closure', ->
+      # Function · tally
+      # In to count on the function itself, bind the call to the function object or use a closure,
+      # tally evaluates @calls = (@calls or 0) + 1.
+      # Example    tally()
       tally = -> @calls = (@calls or 0) + 1
       tally.call tally
       tally.call tally
       expect(tally.calls).toBe 2
       count = 0
+      # Function · counted
+      # In to count on the function itself, bind the call to the function object or use a closure,
+      # counted evaluates count += 1.
+      # Example    counted()
       counted = -> count += 1
       counted(); counted(); counted()
       expect(count).toBe 3
 
+    # Test · this is not the lexical scope: a method cannot reach its caller\'s variables through @
+    # Setup    show()
+    # Example    expect(caller()).toBe missing
     it 'this is not the lexical scope: a method cannot reach its caller\'s variables through @', ->
+      # Function · show
+      # Work with local state in this-objects.spec.
+      # Example    show()
       show = -> @secret
+      # Function · caller
+      # Introduce a caller-local name before invoking a function that resolves its own lexical
+      # bindings.
+      # In the body    show()
+      # Example    caller()
       caller = ->
         secret = 'local to caller'
         show()
       expect(caller()).toBe missing
 
+    # Test · this is bound per call: one function reports different owners depending on how it is called
+    # Setup    whoAmI = -> @name
+    # Example    expect([alice.whoAmI(), bob.whoAmI()]).toEqual ['alice', 'bob']
     it 'this is bound per call: one function reports different owners depending on how it is called', ->
+      # Function · whoAmI
+      # Read name from the current receiver so this is bound per call: one function reports different
+      # owners depending on how it is called can distinguish instance data from a local binding.
+      # Example    alice.whoAmI()
       whoAmI = -> @name
       alice = {name: 'alice', whoAmI}
       bob = {name: 'bob', whoAmI}
       expect([alice.whoAmI(), bob.whoAmI()]).toEqual ['alice', 'bob']
       expect(alice.whoAmI).toBe bob.whoAmI
 
+    # Test · this exists so that one function body serves many objects without passing the object around
+    # Setup    describeSelf = -> "#{@kind} with #{@legs} legs"
+    # Example    expect(cat.describeSelf()).toBe 'cat with 4 legs'
     it 'this exists so that one function body serves many objects without passing the object around', ->
+      # Function · describeSelf
+      # Supply the fixed value "#{@kind} with #{@legs} legs" to isolate the behavior of this exists so
+      # that one function body serves many objects without passing the object around from varying
+      # input.
+      # Example    cat.describeSelf()
       describeSelf = -> "#{@kind} with #{@legs} legs"
+      # Function · withContext
+      # Supply the fixed value "#{animal.kind} with #{animal.legs} legs" to isolate the behavior of
+      # this exists so that one function body serves many objects without passing the object around
+      # from varying input.
+      # Example    withContext cat
       withContext = (animal) -> "#{animal.kind} with #{animal.legs} legs"
       cat = {kind: 'cat', legs: 4, describeSelf}
       expect(cat.describeSelf()).toBe 'cat with 4 legs'
       expect(withContext cat).toBe 'cat with 4 legs'
 
+    # Test · @ is shorthand for this, in reads, writes and calls
+    # Setup    n: 0
+    # Example    expect(counter.bump()).toBe 'n is 1'
     it '@ is shorthand for this, in reads, writes and calls', ->
       counter =
         n: 0
+        # Function · bump
+        # Update the instance through its receiver and report the change to expose binding mistakes.
+        # In the body    @report()
+        # Example    counter.bump()
         bump: ->
           @n += 1
           @report()
+        # Function · report
+        # Supply the fixed value "n is #{@n}" to isolate the behavior of @ is shorthand for this, in
+        # reads, writes and calls from varying input.
+        # Example    @report()
         report: -> "n is #{@n}"
       expect(counter.bump()).toBe 'n is 1'
       expect(counter.bump()).toBe 'n is 2'
     return
 
   # Chapter 2: this All Makes Sense Now! — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/this%20%26%20object%20prototypes/ch2.md
+  # Suite · ch2 the four binding rules
+  # Includes a hand-made bind is a closure that forwards to apply, API call-site contexts: forEach and
+  # friends accept a this argument.
+  # Example    npm test -- --runInBand tdd/ydkjs/this-objects.spec.mamba
   describe 'ch2 the four binding rules', ->
+    # Test · default binding: a plain call binds this to the global object (sloppy mode)
+    # Setup    plain = -> this
+    # Example    expect(plain()).toBe globalThis
     it 'default binding: a plain call binds this to the global object (sloppy mode)', ->
       # differs from JavaScript under 'use strict', where a plain call has this undefined; MambaScript emits no 'use strict'
+      # Function · plain
+      # Expose the actual receiver so “default binding: a plain call binds this to the global object
+      # (sloppy mode)” can distinguish bound calls from ordinary calls.
+      # Example    plain()
       plain = -> this
       expect(plain()).toBe globalThis
       strictPlain = `(function () { 'use strict'; return this })`
       expect(strictPlain()).toBe missing
 
+    # Test · implicit binding: the object before the dot at the call site becomes this, and only the last one counts
+    # Setup    read = -> @label
+    # Example    expect(outer.inner.read()).toBe 'inner'
     it 'implicit binding: the object before the dot at the call site becomes this, and only the last one counts', ->
+      # Function · read
+      # Read label from the current receiver so implicit binding: the object before the dot at the call
+      # site becomes this, and only the last one counts can distinguish instance data from a local
+      # binding.
+      # Example    outer.inner.read()
       read = -> @label
       inner = {label: 'inner', read}
       outer = {label: 'outer', inner}
       expect(outer.inner.read()).toBe 'inner'
 
+    # Test · implicitly lost: a detached method falls back to the default binding
+    # Setup    widget = {label: 'widget', read: -> @label}
+    # Example    expect(detached()).toBe missing
     it 'implicitly lost: a detached method falls back to the default binding', ->
+      # Function · read
+      # Read label from the current receiver so implicitly lost: a detached method falls back to the
+      # default binding can distinguish instance data from a local binding.
+      # Example    outer.inner.read()
       widget = {label: 'widget', read: -> @label}
       detached = widget.read
       expect(detached()).toBe missing
       # the same loss happens when the method is handed to a callback-taking API
+      # Function · run
+      # In implicitly lost: a detached method falls back to the default binding, run evaluates fn().
+      # Example    run widget.read
       run = (fn) -> fn()
       expect(run widget.read).toBe missing
+      # Callback · run
+      # In implicitly lost: a detached method falls back to the default binding, the callback evaluates
+      # widget.read().
+      # Example    widget.read()
       expect(run -> widget.read()).toBe 'widget'
 
+    # Test · the => fix: a bound function keeps the this of the place where it was written
+    # Setup    blueprint Button
+    # Example    expect(plainDetached()).toBe missing
     it 'the => fix: a bound function keeps the this of the place where it was written', ->
+      # Blueprint · Button
+      # Define Button for the surrounding test fixture.
+      # Methods    plain, bound
+      # Example    make Button label
       blueprint Button
+        # Method · Button.constructor
+        # Initialize Button with label.
+        # Example    make Button label
         constructor: (@label) ->
+        # Method · Button.plain
+        # Read label from the current receiver so Button can distinguish instance data from a local
+        # binding.
+        # Example    plain()
         plain: -> @label
+        # Method · Button.bound
+        # Read label from the current receiver so Button can distinguish instance data from a local
+        # binding.
+        # Example    bound '!'
         bound: => @label
       b = make Button 'ok'
       plainDetached = b.plain
@@ -97,14 +218,28 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(boundDetached()).toBe 'ok'
       expect([1].map b.bound).toEqual ['ok']
 
+    # Test · explicit binding: call and apply name the this; apply spreads an array of arguments
+    # Setup    sum = (a, b) -> @base + a + b
+    # Example    expect(sum.call ctx, 1, 2).toBe 103
     it 'explicit binding: call and apply name the this; apply spreads an array of arguments', ->
+      # Function · sum
+      # In explicit binding: call and apply name the this; apply spreads an array of arguments, sum
+      # evaluates @base + a + b.
+      # Example    sum a, b
       sum = (a, b) -> @base + a + b
       ctx = {base: 100}
       expect(sum.call ctx, 1, 2).toBe 103
       expect(sum.apply ctx, [3, 4]).toBe 107
       expect(sum.call ctx, [1, 2]...).toBe 103
 
+    # Test · hard binding: bind returns a new function whose this cannot be changed by the call site
+    # Setup    read = -> @label
+    # Example    expect(hard()).toBe 'hard'
     it 'hard binding: bind returns a new function whose this cannot be changed by the call site', ->
+      # Function · read
+      # Read label from the current receiver so hard binding: bind returns a new function whose this
+      # cannot be changed by the call site can distinguish instance data from a local binding.
+      # Example    outer.inner.read()
       read = -> @label
       hard = read.bind {label: 'hard'}
       other = {label: 'other', hard}
@@ -113,21 +248,45 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(hard.call {label: 'ignored'}).toBe 'hard'
       expect(hard.name).toBe 'bound read'
 
+    # Test · a hand-made bind is a closure that forwards to apply
+    # Setup    myBind = (fn, ctx) -> (args...) -> fn.apply ctx, args
+    # Example    expect(bound '!').toBe 'closure!'
     it 'a hand-made bind is a closure that forwards to apply', ->
+      # Function · myBind
+      # Forward later arguments with an explicitly selected receiver.
+      # Example    myBind read, {label: 'closure'}
       myBind = (fn, ctx) -> (args...) -> fn.apply ctx, args
+      # Function · read
+      # In a hand-made bind is a closure that forwards to apply, read evaluates @label + suffix.
+      # Example    outer.inner.read()
       read = (suffix) -> @label + suffix
       bound = myBind read, {label: 'closure'}
       expect(bound '!').toBe 'closure!'
 
+    # Test · API call-site contexts: forEach and friends accept a this argument
+    # Setup    out = []
+    # Example    expect(out).toEqual ['> a', '> b']
     it 'API call-site contexts: forEach and friends accept a this argument', ->
       out = []
       prefixer = {prefix: '> '}
+      # Callback · ['a', 'b'].forEach
+      # Handle ['a', 'b'].forEach inside this-objects.spec with item.
+      # Example    ['a', 'b'].forEach ((item) -> out.push @prefix + item), prefixer
       ['a', 'b'].forEach ((item) -> out.push @prefix + item), prefixer
       expect(out).toEqual ['> a', '> b']
+      # Callback · [1, 2].map
+      # Handle [1, 2].map inside this-objects.spec with n.
+      # Example    doubled = [1, 2].map ((n) -> n * @factor), {factor: 10}
       doubled = [1, 2].map ((n) -> n * @factor), {factor: 10}
       expect(doubled).toEqual [10, 20]
 
+    # Test · make binding: a constructor call creates a fresh object and binds this to it
+    # Setup    @x = x
+    # Example    expect([p.x, p.y]).toEqual [1, 2]
     it 'make binding: a constructor call creates a fresh object and binds this to it', ->
+      # Function · Point
+      # Store the two coordinates on the newly constructed point.
+      # Example    Point x, y
       Point = (x, y) ->
         @x = x
         @y = y
@@ -136,32 +295,65 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect([p.x, p.y]).toEqual [1, 2]
       expect(p areYouA Point).toBe yes
       # a constructor that returns an object hands that object back instead
+      # Function · Replacer
+      # Return a different object to show how a constructor can replace the allocated instance.
+      # In the body    {replaced: yes}
+      # Example    Replacer()
       Replacer = ->
         @ignored = yes
         {replaced: yes}
       expect(make Replacer).toEqual {replaced: yes}
 
+    # Test · precedence: explicit beats implicit, and make beats a hard binding
+    # Setup    read = -> @label
+    # Example    expect(a.read.call b).toBe 'b'
     it 'precedence: explicit beats implicit, and make beats a hard binding', ->
+      # Function · read
+      # Read label from the current receiver so precedence: explicit beats implicit, and make beats a
+      # hard binding can distinguish instance data from a local binding.
+      # Example    outer.inner.read()
       read = -> @label
       a = {label: 'a', read}
       b = {label: 'b', read}
       expect(a.read.call b).toBe 'b'
+      # Function · Tagged
+      # Work with tag in this-objects.spec.
+      # Example    Tagged tag
       Tagged = (@tag) -> return
       boundTagged = Tagged.bind {tag: 'bound target'}
       inst = make boundTagged 'from make'
       expect(inst.tag).toBe 'from make'
       expect(inst areYouA Tagged).toBe yes
 
+    # Test · binding exceptions: null or undefined as this falls back to the default; an empty object is the safe stand-in
+    # Setup    whoIs = -> this
+    # Example    expect(whoIs.call nothing).toBe globalThis
     it 'binding exceptions: null or undefined as this falls back to the default; an empty object is the safe stand-in', ->
+      # Function · whoIs
+      # Expose the actual receiver so “binding exceptions: null or undefined as this falls back to the
+      # default; an empty object is the safe stand-in” can distinguish bound calls from ordinary calls.
+      # Example    whoIs()
       whoIs = -> this
       expect(whoIs.call nothing).toBe globalThis
       expect(whoIs.call missing).toBe globalThis
       empty = Object.create nothing
+      # Function · spread
+      # In binding exceptions: null or undefined as this falls back to the default; an empty object is
+      # the safe stand-in, spread evaluates [a, b].
+      # Example    spread a, b
       spread = (a, b) -> [a, b]
       expect(spread.apply empty, [1, 2]).toEqual [1, 2]
       expect(whoIs.apply empty).toBe empty
 
+    # Test · indirect references: the value of an assignment expression is the bare function, so default binding applies
+    # Setup    read = -> @label
+    # Example    expect(viaAssignment).toBe missing
     it 'indirect references: the value of an assignment expression is the bare function, so default binding applies', ->
+      # Function · read
+      # Read label from the current receiver so indirect references: the value of an assignment
+      # expression is the bare function, so default binding applies can distinguish instance data from
+      # a local binding.
+      # Example    outer.inner.read()
       read = -> @label
       a = {label: 'a', read}
       b = {label: 'b'}
@@ -169,20 +361,36 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(viaAssignment).toBe missing
       expect(b.read()).toBe 'b'
 
+    # Test · lexical this: => uses the this of its enclosing function, and call or bind cannot change it
+    # Setup    label: 'holder'
+    # Example    expect(fn()).toBe 'holder'
     it 'lexical this: => uses the this of its enclosing function, and call or bind cannot change it', ->
       holder =
         label: 'holder'
+        # Function · later
+        # Return an arrow that can still read the instance label when invoked later.
+        # Example    holder.later()
         later: -> (=> @label)
       fn = holder.later()
       expect(fn()).toBe 'holder'
       expect(fn.call {label: 'other'}).toBe 'holder'
       expect(fn.bind({label: 'other'})()).toBe 'holder'
 
+    # Test · the self = this idiom predates => and still works
+    # Setup    label: 'gadget'
+    # Example    expect(gadget.describe()).toBe 'gadget'
     it 'the self = this idiom predates => and still works', ->
       gadget =
         label: 'gadget'
+        # Function · describe
+        # Save the method receiver so an ordinary nested function can read the instance label.
+        # In the body    plain()
+        # Example    gadget.describe()
         describe: ->
           self = this
+          # Function · plain
+          # In describe, plain evaluates self.label.
+          # Example    plain()
           plain = -> self.label
           plain()
       expect(gadget.describe()).toBe 'gadget'
@@ -191,7 +399,13 @@ describe 'ydkjs: this & Object Prototypes', ->
   # Chapter 3: Objects — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/this%20%26%20object%20prototypes/ch3.md
   # (2nd edition: Objects & Classes ch1 "Object Foundations" and ch2 "How Objects Work" —
   #  https://github.com/getify/You-Dont-Know-JS/blob/2nd-ed/objects-classes/ch1.md, .../ch2.md)
+  # Suite · ch3 objects
+  # Includes literal and constructed forms build the same kind of object.
+  # Example    npm test -- --runInBand tdd/ydkjs/this-objects.spec.mamba
   describe 'ch3 objects', ->
+    # Test · literal and constructed forms build the same kind of object
+    # Setup    literal = {a: 1}
+    # Example    expect(constructed).toEqual literal
     it 'literal and constructed forms build the same kind of object', ->
       literal = {a: 1}
       constructed = make Object
@@ -199,6 +413,9 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(constructed).toEqual literal
       expect(Object.getPrototypeOf literal).toBe Object.prototype
 
+    # Test · property names are strings or symbols: numbers are stringified, and a variable is a key only in brackets
+    # Setup    key = 'dynamic'
+    # Example    expect(o.dynamic).toBe 1
     it 'property names are strings or symbols: numbers are stringified, and a variable is a key only in brackets', ->
       key = 'dynamic'
       o = {[key]: 1, 7: 'seven', plain: 2}
@@ -211,10 +428,16 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(o[sym]).toBe 'symbol value'
       expect(Object.keys o).not.toContain sym
 
+    # Test · enumeration order: integer-like keys first in numeric order, then the others in insertion order
+    # Setup    o = {b: 1, 10: 'ten', a: 2, 2: 'two'}
+    # Example    expect(Object.keys o).toEqual ['2', '10', 'b', 'a']
     it 'enumeration order: integer-like keys first in numeric order, then the others in insertion order', ->
       o = {b: 1, 10: 'ten', a: 2, 2: 'two'}
       expect(Object.keys o).toEqual ['2', '10', 'b', 'a']
 
+    # Test · arrays are objects: a named property does not count toward length, a numeric string does
+    # Setup    list = ['a', 'b']
+    # Example    expect(list.length).toBe 2
     it 'arrays are objects: a named property does not count toward length, a numeric string does', ->
       list = ['a', 'b']
       list.note = 'extra'
@@ -223,7 +446,14 @@ describe 'ydkjs: this & Object Prototypes', ->
       list['2'] = 'c'
       expect(list.length).toBe 3
 
+    # Test · duplicating: spread and Object.assign copy one level; JSON round-trips drop functions; structuredClone goes deep
+    # Setup    original = {n: 1, nested: {deep: yes}, fn: -> 1}
+    # Example    expect(shallow).not.toBe original
     it 'duplicating: spread and Object.assign copy one level; JSON round-trips drop functions; structuredClone goes deep', ->
+      # Function · fn
+      # Supply the fixed value 1 to isolate the behavior of duplicating: spread and Object.assign copy
+      # one level; JSON round-trips drop functions; structuredClone goes deep from varying input.
+      # Example    fn()
       original = {n: 1, nested: {deep: yes}, fn: -> 1}
       shallow = {original...}
       expect(shallow).not.toBe original
@@ -236,12 +466,18 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(deep.nested).not.toBe original.nested
       expect(deep.nested).toEqual {deep: yes}
 
+    # Test · property descriptors: writable, enumerable and configurable default to true for literal members
+    # Inspect the descriptor flags directly because reading a property alone cannot establish its mutability.
+    # Example    o = {a: 1}
     it 'property descriptors: writable, enumerable and configurable default to true for literal members', ->
       o = {a: 1}
       expect(Object.getOwnPropertyDescriptor o, 'a').toEqual {value: 1, writable: yes, enumerable: yes, configurable: yes}
       Object.defineProperty o, 'b', {value: 2}
       expect(Object.getOwnPropertyDescriptor o, 'b').toEqual {value: 2, writable: no, enumerable: no, configurable: no}
 
+    # Test · writable: false makes assignment fail silently in sloppy mode and throw in strict mode
+    # Setup    o = {}
+    # Example    expect(o.fixed).toBe 'set once'
     it 'writable: false makes assignment fail silently in sloppy mode and throw in strict mode', ->
       # differs from JavaScript modules and classes (strict): there the failed write throws a TypeError
       o = {}
@@ -249,8 +485,15 @@ describe 'ydkjs: this & Object Prototypes', ->
       o.fixed = 'changed'
       expect(o.fixed).toBe 'set once'
       strictWrite = `(function (target) { 'use strict'; target.fixed = 'changed' })`
+      # Callback · expect
+      # Invoke the operation inside the error assertion for “writable: false makes assignment fail
+      # silently in sloppy mode and throw in strict mode” so a missing exception fails the test.
+      # Example    strictWrite o
       expect(-> strictWrite o).toThrow TypeError
 
+    # Test · configurable: false blocks delete and later redefinition, though writable may still go from true to false
+    # Setup    o = {}
+    # Example    expect(o.locked).toBe 1
     it 'configurable: false blocks delete and later redefinition, though writable may still go from true to false', ->
       o = {}
       Object.defineProperty o, 'locked', {value: 1, writable: yes, configurable: no, enumerable: yes}
@@ -258,11 +501,19 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(o.locked).toBe 1
       o.locked = 2
       expect(o.locked).toBe 2
+      # Callback · expect
+      # Invoke the operation inside the error assertion for “configurable: false blocks delete and
+      # later redefinition, though writable may still go from true to false” so a missing exception
+      # fails the test.
+      # Example    Object.defineProperty o, 'locked', {enumerable: no}
       expect(-> Object.defineProperty o, 'locked', {enumerable: no}).toThrow TypeError
       Object.defineProperty o, 'locked', {writable: no}
       o.locked = 3
       expect(o.locked).toBe 2
 
+    # Test · enumerable: false hides a property from keys, for … of and JSON, but not from direct access
+    # Setup    o = {shown: 1}
+    # Example    expect(Object.keys o).toEqual ['shown']
     it 'enumerable: false hides a property from keys, for … of and JSON, but not from direct access', ->
       o = {shown: 1}
       Object.defineProperty o, 'hidden', {value: 2, enumerable: no}
@@ -273,6 +524,9 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(o.propertyIsEnumerable 'hidden').toBe no
       expect(Object.getOwnPropertyNames o).toEqual ['shown', 'hidden']
 
+    # Test · immutability levels: constant property, preventExtensions, seal, freeze (all shallow)
+    # Setup    constantHolder = {}
+    # Example    expect(constantHolder.PI).toBe 3.14
     it 'immutability levels: constant property, preventExtensions, seal, freeze (all shallow)', ->
       constantHolder = {}
       Object.defineProperty constantHolder, 'PI', {value: 3.14, writable: no, configurable: no}
@@ -294,29 +548,59 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(frozen.inner.b).toBe 20
       expect(Object.isFrozen frozen).toBe yes
 
+    # Test · [[Get]]: a missing property reads as undefined, unlike an undeclared variable which throws
+    # Setup    o = {present: 1}
+    # Example    expect(o.absent).toBe missing
     it '[[Get]]: a missing property reads as undefined, unlike an undeclared variable which throws', ->
       o = {present: 1}
       expect(o.absent).toBe missing
+      # Callback · expect
+      # Invoke the operation inside the error assertion for “[[Get]]: a missing property reads as
+      # undefined, unlike an undeclared variable which throws” so a missing exception fails the test.
+      # Example    o.absent.deeper
       expect(-> o.absent.deeper).toThrow TypeError
       expect(o.absent?.deeper).toBe missing
+      # Callback · expect
+      # Invoke the operation inside the error assertion for “[[Get]]: a missing property reads as
+      # undefined, unlike an undeclared variable which throws” so a missing exception fails the test.
+      # Example    absentVariableName
       expect(-> absentVariableName).toThrow ReferenceError
 
+    # Test · getters and setters are defined with Object.defineProperty, because MambaScript has no get/set syntax
+    # Setup    person = {first: 'Ada', last: 'Lovelace'}
+    # Example    expect(person.full).toBe 'Ada Lovelace'
     it 'getters and setters are defined with Object.defineProperty, because MambaScript has no get/set syntax', ->
       # differs from JavaScript: `get full() {}` in a literal or class is not MambaScript; use a descriptor (or a method)
       person = {first: 'Ada', last: 'Lovelace'}
       Object.defineProperty person, 'full',
         enumerable: yes
+        # Function · get
+        # Supply the fixed value "#{@first} #{@last}" to isolate the behavior of getters and setters
+        # are defined with Object.defineProperty, because MambaScript has no get/set syntax from
+        # varying input.
+        # Example    get()
         get: -> "#{@first} #{@last}"
+        # Function · set
+        # In getters and setters are defined with Object.defineProperty, because MambaScript has no
+        # get/set syntax, set evaluates [@first, @last] = value.split ' '.
+        # Example    set value
         set: (value) -> [@first, @last] = value.split ' '
       expect(person.full).toBe 'Ada Lovelace'
       person.full = 'Grace Hopper'
       expect(person.first).toBe 'Grace'
       expect(person.last).toBe 'Hopper'
       # a getter with no setter ignores assignment in sloppy mode
+      # Function · get
+      # In getters and setters are defined with Object.defineProperty, because MambaScript has no
+      # get/set syntax, get evaluates @first[0] + @last[0].
+      # Example    get()
       Object.defineProperty person, 'initials', {get: -> @first[0] + @last[0]}
       person.initials = 'XX'
       expect(person.initials).toBe 'GH'
 
+    # Test · existence: of / has look up the whole chain, hasOwnProperty and Object.hasOwn only the object itself
+    # Setup    o = Object.create {inherited: yes}
+    # Example    expect('inherited' of o).toBe yes
     it 'existence: of / has look up the whole chain, hasOwnProperty and Object.hasOwn only the object itself', ->
       # differs from JavaScript: `'k' in o` is spelled `'k' of o` or `o has 'k'`; MambaScript's `x in list` is array membership
       o = Object.create {inherited: yes}
@@ -330,6 +614,9 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(1 of [1]).toBe no
       expect(0 of [1]).toBe yes
 
+    # Test · iteration: forEvery k, v of walks keys, forEvery x in walks array values, forEvery x from drives an iterator
+    # Setup    o = {a: 1, b: 2}
+    # Example    expect(pairs).toEqual ['a=1', 'b=2']
     it 'iteration: forEvery k, v of walks keys, forEvery x in walks array values, forEvery x from drives an iterator', ->
       o = {a: 1, b: 2}
       pairs = ("#{k}=#{v}" for k, v of o)
@@ -344,12 +631,25 @@ describe 'ydkjs: this & Object Prototypes', ->
       fromIterator = (ch for ch from 'hey')
       expect(fromIterator).toEqual ['h', 'e', 'y']
 
+    # Test · a custom iterable: an object with Symbol.iterator is consumed by forEvery x from and by spread
+    # Setup    from: 3
+    # Example    expect(seen).toEqual [3, 2, 1]
     it 'a custom iterable: an object with Symbol.iterator is consumed by forEvery x from and by spread', ->
       # a computed key needs the braced form of the object literal
       countdown = {
         from: 3
+        # Function · Symbol.iterator
+        # Check n > 0 then {value: n--, done: no} otherwise {value: missing, done: yes} before continuing in
+        # this-objects.spec.
+        # Condition    if n > 0 then {value: n--, done: no} otherwise {value: missing, done: yes}
+        # Example    Symbol.iterator()
         [Symbol.iterator]: ->
           n = @from
+          # Function · next
+          # Check n > 0 then {value: n--, done: no} otherwise {value: missing, done: yes} before continuing in
+          # Symbol.iterator.
+          # Condition    if n > 0 then {value: n--, done: no} otherwise {value: missing, done: yes}
+          # Example    next()
           next: ->
             if n > 0 then {value: n--, done: no} otherwise {value: missing, done: yes}
       }
@@ -365,10 +665,28 @@ describe 'ydkjs: this & Object Prototypes', ->
 
   # Chapter 4: Mixing (Up) "Class" Objects — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/this%20%26%20object%20prototypes/ch4.md
   # (2nd edition: Objects & Classes ch3 "Classy Objects" — https://github.com/getify/You-Dont-Know-JS/blob/2nd-ed/objects-classes/ch3.md)
+  # Suite · ch4 classes and mixins
+  # Includes a blueprint is a constructor function plus a prototype object, implicit mixin: borrowing a
+  # method with call, without copying it.
+  # Example    npm test -- --runInBand tdd/ydkjs/this-objects.spec.mamba
   describe 'ch4 classes and mixins', ->
+    # Test · a blueprint is a constructor function plus a prototype object
+    # Setup    blueprint Vehicle
+    # Example    expect(typeof Vehicle).toBe 'function'
     it 'a blueprint is a constructor function plus a prototype object', ->
+      # Blueprint · Vehicle
+      # Define Vehicle for the surrounding test fixture.
+      # Methods    describe
+      # Example    make Vehicle wheels
       blueprint Vehicle
+        # Method · Vehicle.constructor
+        # Initialize Vehicle with wheels.
+        # Example    make Vehicle wheels
         constructor: (@wheels) ->
+        # Method · Vehicle.describe
+        # Supply the fixed value "#{@wheels} wheels" to isolate the behavior of Vehicle from varying
+        # input.
+        # Example    gadget.describe()
         describe: -> "#{@wheels} wheels"
       expect(typeof Vehicle).toBe 'function'
       expect(typeof Vehicle.prototype.describe).toBe 'function'
@@ -377,10 +695,28 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(Object.hasOwn car, 'describe').toBe no
       expect(Object.getPrototypeOf car).toBe Vehicle.prototype
 
+    # Test · instances share one copy of each method; a bound method (=>) is copied onto each instance
+    # Setup    blueprint Clicker
+    # Example    expect(a.shared).toBe b.shared
     it 'instances share one copy of each method; a bound method (=>) is copied onto each instance', ->
+      # Blueprint · Clicker
+      # Define Clicker for the surrounding test fixture.
+      # Methods    shared, own
+      # Example    make Clicker id
       blueprint Clicker
+        # Method · Clicker.constructor
+        # Initialize Clicker with id.
+        # Example    make Clicker id
         constructor: (@id) ->
+        # Method · Clicker.shared
+        # Read id from the current receiver so Clicker can distinguish instance data from a local
+        # binding.
+        # Example    @shared()
         shared: -> @id
+        # Method · Clicker.own
+        # Read id from the current receiver so Clicker can distinguish instance data from a local
+        # binding.
+        # Example    @own()
         own: => @id
       a = make Clicker 1
       b = make Clicker 2
@@ -389,13 +725,38 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(Object.hasOwn a, 'own').toBe yes
       expect(Object.hasOwn a, 'shared').toBe no
 
+    # Test · inheritsFrom and super: a child constructor calls the parent, and an overriding method extends it
+    # Setup    blueprint Animal
+    # Example    expect(rex.speak()).toBe 'Rex makes a sound (woof)'
     it 'inheritsFrom and super: a child constructor calls the parent, and an overriding method extends it', ->
+      # Blueprint · Animal
+      # Define Animal for the surrounding test fixture.
+      # Methods    speak
+      # Example    make Animal name
       blueprint Animal
+        # Method · Animal.constructor
+        # Initialize Animal with name.
+        # Example    make Animal name
         constructor: (@name) ->
+        # Method · Animal.speak
+        # Supply the fixed value "#{@name} makes a sound" to isolate the behavior of Animal from
+        # varying input.
+        # Example    rex.speak()
         speak: -> "#{@name} makes a sound"
+      # Blueprint · Dog
+      # Define Dog for the surrounding test fixture.
+      # Methods    speak
+      # Example    make Dog name, trick
       blueprint Dog inheritsFrom Animal
+        # Method · Dog.constructor
+        # Initialize Dog with name, trick.
+        # In the body    super name
+        # Example    make Dog name, trick
         constructor: (name, @trick) ->
           super name
+        # Method · Dog.speak
+        # Delegate to the inherited implementation in Dog, preserving the receiver for this override.
+        # Example    rex.speak()
         speak: -> super() + ' (woof)'
       rex = make Dog 'Rex', 'sit'
       expect(rex.speak()).toBe 'Rex makes a sound (woof)'
@@ -403,18 +764,52 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(rex areYouA Animal).toBe yes
       expect(Object.getPrototypeOf Dog.prototype).toBe Animal.prototype
 
+    # Test · relative polymorphism without super: calling the parent method explicitly through its prototype
+    # Setup    blueprint Base
+    # Example    expect((make Child).greet()).toBe 'base+child'
     it 'relative polymorphism without super: calling the parent method explicitly through its prototype', ->
+      # Blueprint · Base
+      # Define Base for the surrounding test fixture.
+      # Methods    greet
+      # Example    Base::greet.call(this)
       blueprint Base
+        # Method · Base.greet
+        # Supply the fixed value 'base' to isolate the behavior of Base from varying input.
+        # Example    @greet()
         greet: -> 'base'
+      # Blueprint · Child
+      # Define Child for the surrounding test fixture.
+      # Methods    greet
+      # Example    make Child
       blueprint Child inheritsFrom Base
+        # Method · Child.greet
+        # In Child, Child.greet evaluates Base::greet.call(this) + '+child'.
+        # Example    @greet()
         greet: -> Base::greet.call(this) + '+child'
       expect((make Child).greet()).toBe 'base+child'
 
+    # Test · statics live on the constructor with @, and are inherited by child blueprints
+    # Setup    blueprint Shape
+    # Example    expect(Shape.registry.length).toBe 2
     it 'statics live on the constructor with @, and are inherited by child blueprints', ->
+      # Blueprint · Shape
+      # Define Shape for the surrounding test fixture.
+      # Example    make Shape
       blueprint Shape
         @registry = []
+        # Function · @register
+        # Append the next entry to @registry in encounter order so Shape can inspect what happened
+        # during the callback.
+        # Example    Shape.register this
         @register: (s) -> @registry.push s; s
+        # Method · Shape.constructor
+        # Initialize Shape.
+        # In the body    Shape.register this
+        # Example    make Shape
         constructor: -> Shape.register this
+      # Blueprint · Circle
+      # Define Circle for the surrounding test fixture.
+      # Example    make Circle
       blueprint Circle inheritsFrom Shape
       make Circle
       make Shape
@@ -422,10 +817,20 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(typeof Circle.register).toBe 'function'
       expect((make Circle).registry).toBe missing
 
+    # Test · class fields: @x = v in the blueprint body is static; per-instance state goes in the constructor
+    # Setup    blueprint Tally
+    # Example    expect(Tally.created).toBe 2
     it 'class fields: @x = v in the blueprint body is static; per-instance state goes in the constructor', ->
       # differs from JavaScript: `count = 0` as a class field is not MambaScript; `@count = 0` in the body sets a static
+      # Blueprint · Tally
+      # Define Tally for the surrounding test fixture.
+      # Example    make Tally
       blueprint Tally
         @created = 0
+        # Method · Tally.constructor
+        # Initialize Tally.
+        # In the body    Tally.created += 1
+        # Example    make Tally
         constructor: ->
           @count = 0
           Tally.created += 1
@@ -435,12 +840,28 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(t.count).toBe 0
       expect(t.created).toBe missing
 
+    # Test · there are no private fields: the convention is an underscore, the guarantee is a closure
+    # Setup    blueprint Wallet
+    # Example    expect(w.balance()).toBe 7
     it 'there are no private fields: the convention is an underscore, the guarantee is a closure', ->
       # differs from JavaScript: `#secret` is not MambaScript syntax
+      # Blueprint · Wallet
+      # Define Wallet for the surrounding test fixture.
+      # Example    make Wallet amount
       blueprint Wallet
+        # Method · Wallet.constructor
+        # Initialize Wallet with amount.
+        # First step    @_balance = amount
+        # Example    make Wallet amount
         constructor: (amount) ->
           @_balance = amount
+          # Function · @balance
+          # In Wallet.constructor, @balance evaluates amount.
+          # Example    w.balance()
           @balance = -> amount
+          # Function · @spend
+          # In Wallet.constructor, @spend evaluates amount -= n.
+          # Example    w.spend 3
           @spend = (n) -> amount -= n
       w = make Wallet 10
       w.spend 3
@@ -448,23 +869,55 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(w._balance).toBe 10
       expect(Object.keys(w)).toEqual ['_balance', 'balance', 'spend']
 
+    # Test · getters on a blueprint go through Object.defineProperty on the prototype
+    # Setup    blueprint Temperature
+    # Example    expect(t.fahrenheit).toBe 212
     it 'getters on a blueprint go through Object.defineProperty on the prototype', ->
+      # Blueprint · Temperature
+      # Define Temperature for the surrounding test fixture.
+      # Example    make Temperature celsius
       blueprint Temperature
+        # Method · Temperature.constructor
+        # Initialize Temperature with celsius.
+        # Example    make Temperature celsius
         constructor: (@celsius) ->
       Object.defineProperty Temperature.prototype, 'fahrenheit',
+        # Function · get
+        # In Temperature, get evaluates @celsius * 9 / 5 + 32.
+        # Example    get()
         get: -> @celsius * 9 / 5 + 32
+        # Function · set
+        # In Temperature, set evaluates @celsius = (f - 32) * 5 / 9.
+        # Example    set f
         set: (f) -> @celsius = (f - 32) * 5 / 9
       t = make Temperature 100
       expect(t.fahrenheit).toBe 212
       t.fahrenheit = 32
       expect(t.celsius).toBe 0
 
+    # Test · explicit mixin: Object.assign copies method references, so the two objects share the same functions
+    # Setup    serialize: -> JSON.stringify @data
+    # Example    expect(a.serialize()).toBe '{"x":1}'
     it 'explicit mixin: Object.assign copies method references, so the two objects share the same functions', ->
       Serializable =
+        # Function · serialize
+        # In explicit mixin: Object.assign copies method references, so the two objects share the same
+        # functions, serialize evaluates JSON.stringify @data.
+        # Example    @serialize()
         serialize: -> JSON.stringify @data
       Comparable =
+        # Function · equals
+        # In explicit mixin: Object.assign copies method references, so the two objects share the same
+        # functions, equals evaluates @serialize() is other.serialize().
+        # Example    a.equals b
         equals: (other) -> @serialize() is other.serialize()
+      # Blueprint · Record
+      # Define Record for the surrounding test fixture.
+      # Example    make Record data
       blueprint Record
+        # Method · Record.constructor
+        # Initialize Record with data.
+        # Example    make Record data
         constructor: (@data) ->
       Object.assign Record.prototype, Serializable, Comparable
       a = make Record {x: 1}
@@ -473,37 +926,83 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(a.equals b).toBe yes
       expect(Record::serialize).toBe Serializable.serialize
 
+    # Test · a mixin copy is shallow: shared nested objects are shared, not duplicated
+    # Setup    defaults = {settings: {theme: 'dark'}}
+    # Example    expect(defaults.settings.theme).toBe 'light'
     it 'a mixin copy is shallow: shared nested objects are shared, not duplicated', ->
       defaults = {settings: {theme: 'dark'}}
       mixed = Object.assign {}, defaults
       mixed.settings.theme = 'light'
       expect(defaults.settings.theme).toBe 'light'
 
+    # Test · implicit mixin: borrowing a method with call, without copying it
+    # Setup    greet: -> "hello from #{@name}"
+    # Example    expect(Greeter.greet.call visitor).toBe 'hello from visitor'
     it 'implicit mixin: borrowing a method with call, without copying it', ->
       Greeter =
+        # Function · greet
+        # Supply the fixed value "hello from #{@name}" to isolate the behavior of implicit mixin:
+        # borrowing a method with call, without copying it from varying input.
+        # Example    greet()
         greet: -> "hello from #{@name}"
       visitor = {name: 'visitor'}
       expect(Greeter.greet.call visitor).toBe 'hello from visitor'
       expect(visitor.greet).toBe missing
 
+    # Test · the blueprint body runs as code: methods can be generated in a loop
+    # Setup    blueprint Colours
+    # Example    expect([c.red(), c.green()]).toEqual ['<red>', '<green>']
     it 'the blueprint body runs as code: methods can be generated in a loop', ->
+      # Blueprint · Colours
+      # Define Colours for the surrounding test fixture.
+      # Example    make Colours
       blueprint Colours
         forEvery name in ['red', 'green']
+          # Function · @::[name]
+          # Capture the current method name when generating each prototype method.
+          # Example    @::[name] name
           @::[name] = do (name) -> -> "<#{name}>"
       c = make Colours
       expect([c.red(), c.green()]).toEqual ['<red>', '<green>']
 
+    # Test · class is an alias of blueprint and extends of inheritsFrom
+    # Setup    class A
+    # Example    expect((new B).w()).toBe 'ab'
     it 'class is an alias of blueprint and extends of inheritsFrom', ->
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Methods    v
+      # Example    make A
       class A
+        # Method · A.v
+        # Supply the fixed value 'a' to isolate the behavior of A from varying input.
+        # Example    @v()
         v: -> 'a'
+      # Blueprint · B
+      # Define B for the surrounding test fixture.
+      # Methods    w
+      # Example    make B
       class B extends A
+        # Method · B.w
+        # In B, B.w evaluates @v() + 'b'.
+        # Example    @w()
         w: -> @v() + 'b'
       expect((new B).w()).toBe 'ab'
     return
 
   # Chapter 5: Prototypes — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/this%20%26%20object%20prototypes/ch5.md
+  # Suite · ch5 prototypes
+  # Run related cases under the same fixture and compiler options.
+  # Example    npm test -- --runInBand tdd/ydkjs/this-objects.spec.mamba
   describe 'ch5 prototypes', ->
+    # Test · Object.create links an object to another; lookups that miss walk up the chain
+    # Setup    base = {greeting: 'hi', hello: -> "#{@greeting} from #{@name}"}
+    # Example    expect(derived.greeting).toBe 'hi'
     it 'Object.create links an object to another; lookups that miss walk up the chain', ->
+      # Function · hello
+      # Supply the fixed value "#{@greeting} from #{@name}" to isolate the behavior of Object.create
+      # links an object to another; lookups that miss walk up the chain from varying input.
+      # Example    derived.hello()
       base = {greeting: 'hi', hello: -> "#{@greeting} from #{@name}"}
       derived = Object.create base
       derived.name = 'derived'
@@ -512,6 +1011,9 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(Object.getPrototypeOf derived).toBe base
       expect(derived.__proto__).toBe base
 
+    # Test · the chain ends at Object.prototype, which is where toString and hasOwnProperty come from
+    # Setup    o = {}
+    # Example    expect(Object.getPrototypeOf Object.prototype).toBe nothing
     it 'the chain ends at Object.prototype, which is where toString and hasOwnProperty come from', ->
       o = {}
       expect(Object.getPrototypeOf Object.prototype).toBe nothing
@@ -520,6 +1022,9 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(bare.toString).toBe missing
       expect(Object.getPrototypeOf bare).toBe nothing
 
+    # Test · assignment shadows: writing a property that exists up the chain creates an own property
+    # Setup    proto = {level: 'proto'}
+    # Example    expect(child.level).toBe 'child'
     it 'assignment shadows: writing a property that exists up the chain creates an own property', ->
       proto = {level: 'proto'}
       child = Object.create proto
@@ -528,6 +1033,9 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(proto.level).toBe 'proto'
       expect(Object.hasOwn child, 'level').toBe yes
 
+    # Test · implicit shadowing: child.count += 1 reads from the chain and writes an own copy
+    # Setup    proto = {count: 1}
+    # Example    expect(child.count).toBe 2
     it 'implicit shadowing: child.count += 1 reads from the chain and writes an own copy', ->
       proto = {count: 1}
       child = Object.create proto
@@ -536,10 +1044,18 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(proto.count).toBe 1
       expect(Object.hasOwn child, 'count').toBe yes
 
+    # Test · shadowing is refused when the inherited property is read-only, and redirected when it is a setter
+    # Setup    proto = {}
+    # Example    expect(child.fixed).toBe 'proto value'
     it 'shadowing is refused when the inherited property is read-only, and redirected when it is a setter', ->
       proto = {}
       Object.defineProperty proto, 'fixed', {value: 'proto value', writable: no}
       received = []
+      # Function · set
+      # Append the next entry to received in encounter order so shadowing is refused when the inherited
+      # property is read-only, and redirected when it is a setter can inspect what happened during the
+      # callback.
+      # Example    set v
       Object.defineProperty proto, 'tracked', {set: (v) -> received.push v}
       child = Object.create proto
       child.fixed = 'attempt'
@@ -549,7 +1065,13 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(Object.hasOwn child, 'tracked').toBe no
       expect(received).toEqual ['sent up']
 
+    # Test · every function has a prototype object whose constructor property points back; make links new objects to it
+    # Setup    Thing = -> return
+    # Example    expect(typeof Thing.prototype).toBe 'object'
     it 'every function has a prototype object whose constructor property points back; make links new objects to it', ->
+      # Function · Thing
+      # Work with local state in this-objects.spec.
+      # Example    Thing()
       Thing = -> return
       expect(typeof Thing.prototype).toBe 'object'
       expect(Thing.prototype.constructor).toBe Thing
@@ -558,37 +1080,86 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(t.constructor).toBe Thing
       expect(Object.hasOwn t, 'constructor').toBe no
 
+    # Test · constructor is just an inherited property: replacing the prototype object breaks it unless restored
+    # Setup    Thing = -> return
+    # Example    expect(t.constructor).toBe Object
     it 'constructor is just an inherited property: replacing the prototype object breaks it unless restored', ->
+      # Function · Thing
+      # Work with local state in this-objects.spec.
+      # Example    Thing()
       Thing = -> return
+      # Function · describe
+      # Supply the fixed value 'replaced' to isolate the behavior of constructor is just an inherited
+      # property: replacing the prototype object breaks it unless restored from varying input.
+      # Example    gadget.describe()
       Thing.prototype = {describe: -> 'replaced'}
       t = make Thing
       expect(t.constructor).toBe Object
       Object.defineProperty Thing.prototype, 'constructor', {value: Thing, enumerable: no}
       expect(t.constructor).toBe Thing
 
+    # Test · :: is the shorthand for .prototype. and must be followed by a member
+    # Setup    blueprint Stack
+    # Example    expect(Stack::push).toBe Stack.prototype.push
     it ':: is the shorthand for .prototype. and must be followed by a member', ->
+      # Blueprint · Stack
+      # Define Stack for the surrounding test fixture.
+      # Example    make Stack
       blueprint Stack
+        # Method · Stack.constructor
+        # Initialize Stack.
+        # In the body    @items = []
+        # Example    make Stack
         constructor: -> @items = []
+      # Function · Stack::push
+      # Append the next entry to @items in encounter order so :: is the shorthand for .prototype. and
+      # must be followed by a member can inspect what happened during the callback.
+      # Example    Stack::push x
       Stack::push = (x) -> @items.push x; this
+      # Function · Stack::peek
+      # In :: is the shorthand for .prototype. and must be followed by a member, Stack::peek evaluates
+      # @items[@items.length - 1].
+      # Example    Stack::peek()
       Stack::peek = -> @items[@items.length - 1]
       expect(Stack::push).toBe Stack.prototype.push
       s = (make Stack).push(1).push 2
       expect(s.peek()).toBe 2
 
+    # Test · inheritance by hand: Object.create the parent prototype, then restore constructor
+    # Setup    Parent = (@name) -> return
+    # Example    expect(k.shout()).toBe 'HELLO KID'
     it 'inheritance by hand: Object.create the parent prototype, then restore constructor', ->
+      # Function · Parent
+      # Work with name in this-objects.spec.
+      # Example    Parent name
       Parent = (@name) -> return
+      # Function · Parent::hello
+      # Supply the fixed value "hello #{@name}" to isolate the behavior of inheritance by hand:
+      # Object.create the parent prototype, then restore constructor from varying input.
+      # Example    Parent::hello()
       Parent::hello = -> "hello #{@name}"
+      # Function · Kid
+      # Delegate initialization to the parent with the newly created child as the receiver.
+      # First step    Parent.call this, name
+      # Example    Kid name
       Kid = (name) ->
         Parent.call this, name
         return
       Kid.prototype = Object.create Parent.prototype
       Kid.prototype.constructor = Kid
+      # Function · Kid::shout
+      # In inheritance by hand: Object.create the parent prototype, then restore constructor,
+      # Kid::shout evaluates @hello().toUpperCase().
+      # Example    Kid::shout()
       Kid::shout = -> @hello().toUpperCase()
       k = make Kid 'kid'
       expect(k.shout()).toBe 'HELLO KID'
       expect(k areYouA Parent).toBe yes
       expect(k.constructor).toBe Kid
 
+    # Test · Object.setPrototypeOf relinks an existing object; a cycle is refused
+    # Setup    a = {fromA: 1}
+    # Example    expect(c.fromA).toBe missing
     it 'Object.setPrototypeOf relinks an existing object; a cycle is refused', ->
       a = {fromA: 1}
       b = {fromB: 2}
@@ -596,10 +1167,23 @@ describe 'ydkjs: this & Object Prototypes', ->
       Object.setPrototypeOf c, b
       expect(c.fromA).toBe missing
       expect(c.fromB).toBe 2
+      # Callback · expect
+      # Invoke the operation inside the error assertion for “Object.setPrototypeOf relinks an existing
+      # object; a cycle is refused” so a missing exception fails the test.
+      # Example    Object.setPrototypeOf b, c
       expect(-> Object.setPrototypeOf b, c).toThrow TypeError
 
+    # Test · introspection: areYouA follows the chain from a constructor, isPrototypeOf from an object
+    # Setup    blueprint Animal
+    # Example    expect(kitty areYouA Cat).toBe yes
     it 'introspection: areYouA follows the chain from a constructor, isPrototypeOf from an object', ->
+      # Blueprint · Animal
+      # Define Animal for the surrounding test fixture.
+      # Example    make Animal
       blueprint Animal
+      # Blueprint · Cat
+      # Define Cat for the surrounding test fixture.
+      # Example    make Cat
       blueprint Cat inheritsFrom Animal
       kitty = make Cat
       expect(kitty areYouA Cat).toBe yes
@@ -611,6 +1195,9 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(plainProto.isPrototypeOf linked).toBe yes
       expect(Object.prototype.isPrototypeOf linked).toBe yes
 
+    # Test · forEvery k of walks inherited enumerable keys; own filters them; Object.keys is own only
+    # Setup    proto = {inherited: 1}
+    # Example    expect((k for k of child)).toEqual ['mine', 'inherited']
     it 'forEvery k of walks inherited enumerable keys; own filters them; Object.keys is own only', ->
       proto = {inherited: 1}
       child = Object.create proto
@@ -621,6 +1208,9 @@ describe 'ydkjs: this & Object Prototypes', ->
       ownPairs = ([k, v] for own k, v of child)
       expect(ownPairs).toEqual [['mine', 2]]
 
+    # Test · Object.create with descriptors, and a dictionary with no prototype for untrusted keys
+    # Setup    configured = Object.create {}, {fixed: {value: 'f', enumerable: yes}}
+    # Example    expect(configured.fixed).toBe 'f'
     it 'Object.create with descriptors, and a dictionary with no prototype for untrusted keys', ->
       configured = Object.create {}, {fixed: {value: 'f', enumerable: yes}}
       expect(configured.fixed).toBe 'f'
@@ -632,22 +1222,54 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(dict has 'toString').toBe no
       expect(Object.keys dict).toEqual ['constructor', 'hasOwnProperty']
 
+    # Test · instances see methods added to the prototype after they were created
+    # Setup    blueprint Late
+    # Example    expect(instance.added()).toBe 'added later'
     it 'instances see methods added to the prototype after they were created', ->
+      # Blueprint · Late
+      # Define Late for the surrounding test fixture.
+      # Example    make Late
       blueprint Late
       instance = make Late
+      # Function · Late::added
+      # Supply the fixed value 'added later' to isolate the behavior of instances see methods added to
+      # the prototype after they were created from varying input.
+      # Example    Late::added()
       Late::added = -> 'added later'
       expect(instance.added()).toBe 'added later'
     return
 
   # Chapter 6: Behavior Delegation — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/this%20%26%20object%20prototypes/ch6.md
   # (2nd edition: Objects & Classes ch5 "Delegation" — https://github.com/getify/You-Dont-Know-JS/blob/2nd-ed/objects-classes/ch5.md)
+  # Suite · ch6 behaviour delegation
+  # Includes duck typing: checking for a capability instead of a lineage.
+  # Example    npm test -- --runInBand tdd/ydkjs/this-objects.spec.mamba
   describe 'ch6 behaviour delegation', ->
+    # Test · OLOO: plain objects linked with Object.create, with distinct method names instead of overriding
+    # Setup    setId: (id) -> @id = id; this
+    # Example    expect(job.describeUrgent()).toBe 'task 7 (urgent)'
     it 'OLOO: plain objects linked with Object.create, with distinct method names instead of overriding', ->
       Task =
+        # Function · setId
+        # Set id.
+        # In the body    @id = id; this
+        # Example    @setId(id)
         setId: (id) -> @id = id; this
+        # Function · describe
+        # Supply the fixed value "task #{@id}" to isolate the behavior of OLOO: plain objects linked
+        # with Object.create, with distinct method names instead of overriding from varying input.
+        # Example    gadget.describe()
         describe: -> "task #{@id}"
       UrgentTask = Object.create Task
+      # Function · UrgentTask.prepare
+      # In OLOO: plain objects linked with Object.create, with distinct method names instead of
+      # overriding, UrgentTask.prepare evaluates @setId(id).priority = 'high'; this.
+      # Example    job.prepare 7
       UrgentTask.prepare = (id) -> @setId(id).priority = 'high'; this
+      # Function · UrgentTask.describeUrgent
+      # In OLOO: plain objects linked with Object.create, with distinct method names instead of
+      # overriding, UrgentTask.describeUrgent evaluates @describe() + ' (urgent)'.
+      # Example    job.describeUrgent()
       UrgentTask.describeUrgent = -> @describe() + ' (urgent)'
       job = Object.create UrgentTask
       job.prepare 7
@@ -655,33 +1277,85 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(job.priority).toBe 'high'
       expect(Object.hasOwn job, 'describe').toBe no
 
+    # Test · the same design as a blueprint hierarchy gives the same observable results
+    # Setup    blueprint Widget
+    # Example    expect(delegating).toBe classy
     it 'the same design as a blueprint hierarchy gives the same observable results', ->
+      # Blueprint · Widget
+      # Define Widget for the surrounding test fixture.
+      # Methods    render
+      # Example    make Widget width, height
       blueprint Widget
+        # Method · Widget.constructor
+        # Initialize Widget with width, height.
+        # Example    make Widget width, height
         constructor: (@width, @height) ->
+        # Method · Widget.render
+        # Supply the fixed value "#{@width}x#{@height}" to isolate the behavior of Widget from varying
+        # input.
+        # Example    @render()
         render: -> "#{@width}x#{@height}"
+      # Blueprint · LabelledWidget
+      # Define LabelledWidget for the surrounding test fixture.
+      # Methods    render
+      # Example    make LabelledWidget width, height, label
       blueprint LabelledWidget inheritsFrom Widget
+        # Method · LabelledWidget.constructor
+        # Initialize LabelledWidget with width, height, label.
+        # In the body    super width, height
+        # Example    make LabelledWidget width, height, label
         constructor: (width, height, @label) ->
           super width, height
+        # Method · LabelledWidget.render
+        # Delegate to the inherited implementation in LabelledWidget, preserving the receiver for this
+        # override.
+        # Example    @render()
         render: -> super() + " '#{@label}'"
       classy = (make LabelledWidget 10, 20, 'ok').render()
       WidgetProto =
+        # Function · init
+        # Expose the actual receiver so “LabelledWidget” can distinguish bound calls from ordinary
+        # calls.
+        # Example    @init w, h
         init: (@width, @height) -> this
+        # Function · size
+        # Supply the fixed value "#{@width}x#{@height}" to isolate the behavior of LabelledWidget from
+        # varying input.
+        # Example    @size()
         size: -> "#{@width}x#{@height}"
       LabelledProto = Object.create WidgetProto
+      # Function · LabelledProto.setup
+      # In the same design as a blueprint hierarchy gives the same observable results,
+      # LabelledProto.setup evaluates @init w, h.
+      # Example    LabelledProto.setup w, h, label
       LabelledProto.setup = (w, h, @label) -> @init w, h
+      # Function · LabelledProto.render
+      # In the same design as a blueprint hierarchy gives the same observable results,
+      # LabelledProto.render evaluates @size() + " '#{@label}'".
+      # Example    LabelledProto.render()
       LabelledProto.render = -> @size() + " '#{@label}'"
       delegating = Object.create(LabelledProto).setup(10, 20, 'ok').render()
       expect(delegating).toBe classy
       expect(classy).toBe "10x20 'ok'"
 
+    # Test · state lives on the delegating object; this is the receiver even when the method is found up the chain
+    # Setup    bump: -> @n = (@n or 0) + 1; @n
+    # Example    expect([a.n, b.n, Counter.n]).toEqual [2, 1, missing]
     it 'state lives on the delegating object; this is the receiver even when the method is found up the chain', ->
       Counter =
+        # Function · bump
+        # In state lives on the delegating object; this is the receiver even when the method is found
+        # up the chain, bump evaluates @n = (@n or 0) + 1; @n.
+        # Example    counter.bump()
         bump: -> @n = (@n or 0) + 1; @n
       a = Object.create Counter
       b = Object.create Counter
       a.bump(); a.bump(); b.bump()
       expect([a.n, b.n, Counter.n]).toEqual [2, 1, missing]
 
+    # Test · introspection for delegation: isPrototypeOf and getPrototypeOf instead of areYouA
+    # Setup    Base = {}
+    # Example    expect(Base.isPrototypeOf leaf).toBe yes
     it 'introspection for delegation: isPrototypeOf and getPrototypeOf instead of areYouA', ->
       Base = {}
       Derived = Object.create Base
@@ -691,18 +1365,49 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(Object.getPrototypeOf leaf).toBe Derived
       expect(Object.getPrototypeOf Object.getPrototypeOf leaf).toBe Base
 
+    # Test · duck typing: checking for a capability instead of a lineage
+    # Setup    isThenable = (v) -> v? and typeof v.then is 'function'
+    # Example    expect(isThenable Promise.resolve 1).toBe yes
     it 'duck typing: checking for a capability instead of a lineage', ->
+      # Function · isThenable
+      # In duck typing: checking for a capability instead of a lineage, isThenable evaluates v? and
+      # typeof v.then is 'function'.
+      # Example    isThenable Promise.resolve 1
       isThenable = (v) -> v? and typeof v.then is 'function'
       expect(isThenable Promise.resolve 1).toBe yes
+      # Function · then
+      # Supply the fixed value 1 to isolate the behavior of duck typing: checking for a capability
+      # instead of a lineage from varying input.
+      # Example    then()
       expect(isThenable {then: -> 1}).toBe yes
       expect(isThenable {}).toBe no
       expect(isThenable nothing).toBe no
+      # Function · quack
+      # Check typeof o.quack is 'function' then o.quack() otherwise 'silent' before continuing in
+      # this-objects.spec.
+      # Condition    if typeof o.quack is 'function' then o.quack() otherwise 'silent'
+      # Example    o.quack()
       quack = (o) -> if typeof o.quack is 'function' then o.quack() otherwise 'silent'
+      # Function · quack
+      # Supply the fixed value 'quack!' to isolate the behavior of duck typing: checking for a
+      # capability instead of a lineage from varying input.
+      # Example    o.quack()
       expect(quack {quack: -> 'quack!'}).toBe 'quack!'
       expect(quack {}).toBe 'silent'
 
+    # Test · composition: behaviours from several sources assembled onto one delegating object
+    # Setup    CanWalk = {walk: -> "#{@name} walks"}
+    # Example    expect([donald.walk(), donald.swim()]).toEqual ['Donald walks', 'Donald swims']
     it 'composition: behaviours from several sources assembled onto one delegating object', ->
+      # Function · walk
+      # Supply the fixed value "#{@name} walks" to isolate the behavior of composition: behaviours from
+      # several sources assembled onto one delegating object from varying input.
+      # Example    donald.walk()
       CanWalk = {walk: -> "#{@name} walks"}
+      # Function · swim
+      # Supply the fixed value "#{@name} swims" to isolate the behavior of composition: behaviours from
+      # several sources assembled onto one delegating object from varying input.
+      # Example    donald.swim()
       CanSwim = {swim: -> "#{@name} swims"}
       Duck = Object.assign Object.create({name: 'generic'}), CanWalk, CanSwim
       donald = Object.create Duck
@@ -710,19 +1415,40 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect([donald.walk(), donald.swim()]).toEqual ['Donald walks', 'Donald swims']
       expect(Object.getPrototypeOf(Duck).name).toBe 'generic'
 
+    # Test · toString and valueOf hooks decide how an object coerces; Symbol.toPrimitive overrides both
+    # Setup    money = {amount: 5, toString: -> "$#{@amount}", valueOf: -> @amount}
+    # Example    expect(String money).toBe '$5'
     it 'toString and valueOf hooks decide how an object coerces; Symbol.toPrimitive overrides both', ->
+      # Function · toString
+      # Supply the fixed value "$#{@amount}" to isolate the behavior of toString and valueOf hooks
+      # decide how an object coerces; Symbol.toPrimitive overrides both from varying input.
+      # Example    toString()
       money = {amount: 5, toString: -> "$#{@amount}", valueOf: -> @amount}
       expect(String money).toBe '$5'
       expect(money + 1).toBe 6
       expect(money * 2).toBe 10
+      # Function · Symbol.toPrimitive
+      # Check hint is 'number' then 42 otherwise 'forty-two' before continuing in this-objects.spec.
+      # Condition    if hint is 'number' then 42 otherwise 'forty-two'
+      # Example    Symbol.toPrimitive hint
       primitive = {[Symbol.toPrimitive]: (hint) -> if hint is 'number' then 42 otherwise 'forty-two'}
       expect(+primitive).toBe 42
       expect(String primitive).toBe 'forty-two'
       expect(primitive + '').toBe 'forty-two'
 
+    # Test · Symbol.iterator with a generator makes a delegating object iterable with forEvery x from
+    # Setup    init: (@lo, @hi) -> this
+    # Example    expect(collected).toEqual [1, 2, 3, 4]
     it 'Symbol.iterator with a generator makes a delegating object iterable with forEvery x from', ->
       Range = {
+        # Function · init
+        # Expose the actual receiver so “Symbol.iterator with a generator makes a delegating object
+        # iterable with forEvery x from” can distinguish bound calls from ordinary calls.
+        # Example    @init w, h
         init: (@lo, @hi) -> this
+        # Function · Symbol.iterator
+        # Create an iterator that yields the instance's inclusive range in order.
+        # Example    Symbol.iterator()
         [Symbol.iterator]: ->
           n = @lo
           while n <= @hi
@@ -737,14 +1463,30 @@ describe 'ydkjs: this & Object Prototypes', ->
       expect(collected).toEqual [1, 2, 3, 4]
       expect((x * 10 for x from Object.create(Range).init 1, 2)).toEqual [10, 20]
 
+    # Test · a blueprint can also be made iterable by assigning Symbol.iterator on its prototype
+    # Setup    blueprint Deck
+    # Example    expect(Array.from d).toEqual ['A', 'K']
     it 'a blueprint can also be made iterable by assigning Symbol.iterator on its prototype', ->
+      # Blueprint · Deck
+      # Define Deck for the surrounding test fixture.
+      # Example    make Deck cards
       blueprint Deck
+        # Method · Deck.constructor
+        # Initialize Deck with cards.
+        # Example    make Deck cards
         constructor: (@cards) ->
+      # Function · Deck::[Symbol.iterator]
+      # In a blueprint can also be made iterable by assigning Symbol.iterator on its prototype,
+      # Deck::[Symbol.iterator] evaluates @cards.values().
+      # Example    Deck::[Symbol.iterator]()
       Deck::[Symbol.iterator] = -> @cards.values()
       d = make Deck ['A', 'K']
       expect(Array.from d).toEqual ['A', 'K']
       expect((card for card from d)).toEqual ['A', 'K']
 
+    # Test · delegation keeps the parent object live: changing it changes what the children see
+    # Setup    Settings = {theme: 'dark'}
+    # Example    expect(page.theme).toBe 'dark'
     it 'delegation keeps the parent object live: changing it changes what the children see', ->
       Settings = {theme: 'dark'}
       page = Object.create Settings

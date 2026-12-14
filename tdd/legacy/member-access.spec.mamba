@@ -1,9 +1,19 @@
+# MambaScript · member-access.spec.mamba
+# Exercise member access through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/member-access.spec.mamba
+
 require './_harness'
 
+# Suite · Member Access
+# Includes various basic member accesses, dynamically accessing non-identifierNames.
+# Example    npm test -- --runInBand tdd/legacy/member-access.spec.mamba
 suite 'Member Access', ->
 
   # TODO: all of the things
 
+  # Test · various basic member accesses
+  # Setup    nonceA = {}
+  # Example    eq nonceA, obj.a
   test 'various basic member accesses', ->
     nonceA = {}
     nonceB = {a: nonceA}
@@ -17,6 +27,10 @@ suite 'Member Access', ->
     eq nonceA, obj?.a
     eq nonceB, obj?.a.b
     eq nonceB, obj?.a[b]
+    # Callback · throws
+    # Invoke the operation inside the error assertion for “various basic member accesses” so a missing
+    # exception fails the test.
+    # Example    nil.a
     throws -> nil.a
     eq undefined, nil?.a
     eq undefined, nil?.a.b
@@ -26,6 +40,10 @@ suite 'Member Access', ->
     eq nonceA, obj?[a]
     eq nonceB, obj?[a].b
     eq nonceB, obj?[a][b]
+    # Callback · throws
+    # Invoke the operation inside the error assertion for “various basic member accesses” so a missing
+    # exception fails the test.
+    # Example    nil[a]
     throws -> nil[a]
     eq undefined, nil?[a]
     eq undefined, nil?[a].b
@@ -35,6 +53,10 @@ suite 'Member Access', ->
     eq nonceB, obj?::b
     eq nonceA, obj?::b.a
     eq nonceA, obj?::b[a]
+    # Callback · throws
+    # Invoke the operation inside the error assertion for “various basic member accesses” so a missing
+    # exception fails the test.
+    # Example    nil::b
     throws -> nil::b
     eq undefined, nil?::b
     eq undefined, nil?::b.a
@@ -44,6 +66,10 @@ suite 'Member Access', ->
     eq nonceB, obj?::[b]
     eq nonceA, obj?::[b].a
     eq nonceA, obj?::[b][a]
+    # Callback · throws
+    # Invoke the operation inside the error assertion for “various basic member accesses” so a missing
+    # exception fails the test.
+    # Example    nil::[b]
     throws -> nil::[b]
     eq undefined, nil?::[b]
     eq undefined, nil?::[b].a
@@ -51,6 +77,9 @@ suite 'Member Access', ->
 
   # TODO: combinations of soaked member accesses
 
+  # Test · dynamically accessing non-identifierNames
+  # Setup    nonceA = {}
+  # Example    eq nonceA, obj['a-b']
   test 'dynamically accessing non-identifierNames', ->
     nonceA = {}
     nonceB = {}
@@ -59,12 +88,22 @@ suite 'Member Access', ->
     obj['c-d'] = nonceB
     eq nonceB, obj['c-d']
 
+  # Test · #171: dynamic member access on list comprehensions
+  # Compare the evaluated operands in “#171: dynamic member access on list comprehensions” using the
+  # compatibility harness's equality checks.
+  # Example    eq 4, (x ** 2 for x in [0..4])[2]
   test '#171: dynamic member access on list comprehensions', ->
     eq 4, (x ** 2 for x in [0..4])[2]
 
+  # Test · indented member access
+  # Setup    nonce = {}
+  # Example    eq nonce, o.a().b.c()
   test 'indented member access', ->
     nonce = {}
 
+    # Function · a
+    # Return an object containing a second callable property to test chained invocation.
+    # Example    o.a().b.c()
     o = a: -> b: c: -> nonce
     eq nonce, o.a().b.c()
     eq nonce, o
@@ -85,6 +124,9 @@ suite 'Member Access', ->
           .c()
     eq nonce, o.a().b.c()
 
+    # Function · a
+    # In indented member access, a evaluates b: c: nonce.
+    # Example    o.a().b.c()
     o = a: -> b: c: nonce
     eq nonce, o.a().b.c
     eq nonce, o

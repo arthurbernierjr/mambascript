@@ -1,3 +1,8 @@
+# MambaScript · module.mamba
+# Assemble the public MambaScript package. Expose the compiler, template and element builders, standard
+# library and Node registration hook.
+# Entry points and helpers    MambaScript.register
+
 # The public MambaScript module: the compiler core from light-module plus
 # MambaView (HTML templates), Decision (React / pragma element builder),
 # the underscore standard library and the `require` hook.
@@ -6,8 +11,8 @@ MambaView = require './black'
 Decision = require './decision'
 stdlib = require './underscore'
 
-MambaScript = {}
-MambaScript[key] = val for own key, val of core
+# Copy descriptors so exposing the full API does not evaluate the PEG getter.
+MambaScript = Object.defineProperties {}, Object.getOwnPropertyDescriptors(core)
 
 MambaScript.MambaScript = MambaScript
 MambaScript.MambaView = MambaView
@@ -15,12 +20,17 @@ MambaScript.BlackMamba = MambaView
 MambaScript.Decision = Decision
 MambaScript.stdlib = stdlib
 
-# Loading the package installs the `require` hook, so `require 'mambascript'`
-# is all a program needs before requiring `.mamba` files. `register()` stays
-# for older code; calling it again is harmless.
-MambaScript.register = -> require './register'
-
-module.exports = MambaScript
-
-if require.extensions?['.node']?
+# Function · installHook
+# Automatic registration belongs only to hosts with the Node extension
+# table. An explicit request also supports hosts with custom loader tables.
+# Example    installHook yes skips automatic registration in a browser bundle.
+installHook = (automatic) ->
+  return no if automatic and not Object.hasOwn(Object(require.extensions), '.node')
   require './register'
+
+# Function · MambaScript.register
+# Install the CommonJS loader explicitly. Older callers can repeat the request.
+# Example    MambaScript.register()
+MambaScript.register = -> installHook no
+module.exports = MambaScript
+installHook yes

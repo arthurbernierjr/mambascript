@@ -1,9 +1,22 @@
+# MambaScript · test.spec.mamba
+# Exercise chunk through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/chunk/test.spec.mamba
+
 chunk = require './index.mamba'
 
+# Suite · chunk
+# Includes is a function, can create chunked arrays.
+# Example    npm test -- --runInBand tdd/chunk/test.spec.mamba
 describe 'chunk', ->
+  # Test · is a function
+  # Check that chunk is callable before relying on it in the remaining examples.
+  # Example    expect(typeof chunk == 'function' ).toBeTruthy()
   test 'is a function', ->
     expect(typeof chunk == 'function' ).toBeTruthy()
     return
+  # Test · can create chunked arrays
+  # Check the full result for “can create chunked arrays”, including the contents of any nested values.
+  # Example    expect(chunk [1, 2, 3, 4], 2).toEqual([[1,2], [3,4]])
   test 'can create chunked arrays', ->
     expect(chunk [1, 2, 3, 4], 2).toEqual([[1,2], [3,4]])
     return
