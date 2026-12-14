@@ -1,0 +1,82 @@
+# MambaView renders templates repeatedly in the same process. Check exact HTML
+# for separate inputs, cached templates and the legacy Express integration.
+grab view from '../../mambaview'
+
+# Suite · HTML output
+# Render the actual template language, including nested helpers and callbacks.
+# Example    npm test -- tdd/mambaview/rendering.spec.mamba
+describe 'MambaView rendering boundaries', ->
+  # Test · Isolate cached templates
+  # Exercise a miss, a hit and a change to local bindings. Render data belongs
+  # to one request, even when the template text is identical.
+  # Example    p @title must print the second title on the second render.
+  it 'isolates output, hardcoded helpers and locals across cache hits', ->
+    source = 'p @title'
+    expect(view.render source, {title: 'A'}, {cache: yes}).toBe '<p>A</p>'
+    expect(view.render source, {title: 'B'}, {cache: yes}).toBe '<p>B</p>'
+    forEvery title in ['First', 'Next']
+      expected = "<p>#{title}</p>"
+      expect(view.render 'p title', {cache: yes, hardcode: {title}}).toBe expected
+      expect(view.render 'p title', {cache: yes, locals: {title}}).toBe expected
+    return
+
+  # Test · Attribute values
+  # A present zero differs from a missing value. A false boolean omits the
+  # attribute. Selector and attribute strings share the configured escaping rule.
+  # Example    tabindex: 0 remains visible to keyboard users.
+  it 'preserves empty and numeric data and escapes selectors', ->
+    attrs = {tabindex: 0, value: '', hidden: no, disabled: yes, data: {count: 0}, title: nothing}
+    expect(view.render 'input @attrs', {attrs}).toBe '<input tabindex="0" value="" disabled="disabled" data-count="0" />'
+    html = view.render "div @selector, 'ok'", {selector: '#x".a&b.a&b', autoescape: yes}
+    expect(html).toBe '<div id="x&quot;" class="a&amp;b a&amp;b">ok</div>'
+    expect(view.render 'p 0').toBe '<p>0</p>'
+    expect(view.render 'p false').toBe '<p>false</p>'
+
+  # Test · Rendering helpers
+  # Exercise indentation, a void tag and buffered fragments. A captured fragment
+  # must appear exactly once when inserted into the parent buffer.
+  # Example    yieldMe -> strong 'Hi'
+  it 'indents nested content and isolates captured output', ->
+    markup = "doctype '5'\ndiv ->\n  br()\n  p -> 'Hi'"
+    expect(view.render markup, {format: yes}).toBe '<!DOCTYPE html>\n<div>\n  <br />\n  <p>\n    Hi\n  </p>\n</div>\n'
+    expect(view.render "text yieldMe -> strong 'Hi'").toBe '<strong>Hi</strong>'
+    expect(view.render "comment 'note'\nie 'IE', 'old'", {format: yes}).toBe '<!--note-->\n<!--[if IE]>old<![endif]-->\n'
+    expect(view.render "text h '<&>'").toBe '&lt;&amp;&gt;'
+    expect(view.compile('')()).toBe ''
+
+  # Test · Embedded scripts
+  # Rendering the same settings object twice must leave the caller's fields unchanged.
+  # Example    mambascript {src: 'app.mamba'}
+  it 'supports source text, callbacks and script descriptions', ->
+    attrs = {src: 'app.mamba'}
+    expect(view.render 'mambascript @attrs', {attrs}).toBe '<script src="app.mamba" type="text/mambascript"></script>'
+    expect(attrs).toEqual {src: 'app.mamba'}
+    expect(view.render "mambascript 'x = 1'").toBe '<script type="text/mambascript">x = 1</script>'
+    expect(view.render 'mambascript -> 42').toContain 'return 42'
+    expect(view.render "button {onclick: -> 1}, 'go'").toContain '.call(this);'
+
+  # Test · Express adapter
+  # Verify partial output and make compilation failures distinguishable from a
+  # missing helper at render time. Include the template name in both messages.
+  # Example    the page template calls partial 'card' using its own receiver.
+  it 'reports Express adapter failures at the correct phase', ->
+    adapter = view.adapters.express
+    render = adapter.compile "partial 'card'"
+    # Function · partial
+    # Stand in for a view lookup.
+    # Example    partial 'card' returns the card markup.
+    partial = (name) -> "<b>#{name}</b>"
+    expect(render {partial}).toBe '<b>card</b>'
+    options = {filename: 'page.mamba'}
+    # Function · invalid
+    # Delay compilation until Jest can observe the error.
+    # Example    expect(invalid).toThrow()
+    invalid = -> adapter.compile 'if', options
+    expect(invalid).toThrow /Error compiling page\.mamba/
+    broken = adapter.compile 'p @unknown()', options
+    # Function · renderBroken
+    # Supply data without the expected helper.
+    # Example    renderBroken() raises TemplateError.
+    renderBroken = -> broken {}
+    expect(renderBroken).toThrow /Error rendering page\.mamba/
+    expect(renderBroken).toThrow adapter.TemplateError

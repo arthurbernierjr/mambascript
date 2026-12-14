@@ -1,3 +1,8 @@
+# MambaScript · fast-parser.mamba
+# Parse lexer tokens into positioned MambaScript syntax trees. The default parser must agree with the
+# PEG grammar on valid input.
+# Entry points and helpers    isWordKind, templateParts, binaryNode, isChainable, isLeftAssoc, foldBinaryExpr
+
 # Hand-written parser for MambaScript.
 #
 # Recursive descent over the token stream of src/lexer.mamba, with a
@@ -36,6 +41,9 @@ IDENT = T.IDENT
 FIRST_WORD = T.AND
 LAST_WORD = T.RESERVED
 
+# Function · isWordKind
+# Identify tokens that can act as words before deciding whether a name is valid at this position.
+# Example    isWordKind(pk)
 isWordKind = (k) -> k is IDENT or (k >= FIRST_WORD and k <= LAST_WORD)
 
 # Words that need something after them; used by `unexpected` when a line ends right after one.
@@ -89,21 +97,21 @@ for kindId in [T.RETURN, T.BREAK, T.CONTINUE, T.THROW, T.PANIC, T.DEBUGGER, T.GR
   CAN_START_STATEMENT[kindId] = 1
 CONTROL_FLOW = new Uint8Array KIND_NAMES.length
 
-# Split the pieces of a tagged template's string into quasis (string literals, one more than the
-# expressions) and expressions, merging adjacent strings and inserting empty strings between
-# adjacent expressions. Shared by both parsers through the parity gate (the grammar has a copy).
+# Function · templateParts
+# The lexer emits one literal per gap, flushing it only before an interpolation
+# or the closing quote. An absent gap still needs an empty literal for the tag.
+# Interpolations are wrapped so an embedded string stays an expression.
+# Example    tag"#{left}#{right}" passes three empty literals and two values.
 templateParts = (pieces) ->
   quasis = []
   expressions = []
-  current = null
-  for piece in pieces
+  forEvery piece in pieces
     if piece instanceof CS.String
-      if current? then current.data += piece.data else current = piece
-    else
-      quasis.push (current ? (new CS.String '').g())
-      expressions.push (piece.expr ? piece)
-      current = null
-  quasis.push (current ? (new CS.String '').g())
+      quasis.push piece
+    otherwise
+      quasis.push (make CS.String '').g() if quasis.length is expressions.length
+      expressions.push piece.expr
+  quasis.push (make CS.String '').g() if quasis.length is expressions.length
   {quasis, expressions}
 for kindId in [T.IF, T.UNLESS, T.WHILE, T.UNTIL, T.LOOP, T.FOR, T.FOREVERY, T.SWITCH]
   CONTROL_FLOW[kindId] = 1
@@ -117,6 +125,9 @@ MEMBER_ACCESS = [
 # Helpers ported from the grammar's initialiser (grammar.pegjs lines 141-290)
 # ---------------------------------------------------------------------------
 
+# Function · binaryNode
+# Construct the operator-specific syntax node from its left and right operands.
+# Example    binaryNode(op.slice(4), left, right)
 binaryNode = (op, left, right) ->
   if op.length > 4 and op.slice(0, 4) is 'not '
     return new CS.LogicalNotOp binaryNode(op.slice(4), left, right)
@@ -124,13 +135,23 @@ binaryNode = (op, left, right) ->
     return new CS.OfOp right, left
   new CS[BINARY_OP_CLASS[op]] left, right
 
+# Function · isChainable
+# Identify operators that can share a middle operand across adjacent comparisons.
+# Example    isChainable(operator)
 isChainable = (op) -> CHAINABLE.indexOf(op) >= 0
 # operators in the precedence table are left-associative unless listed in
 # RIGHT_ASSOC; `extends` / `inheritsFrom` are in neither table, so the fold
 # never reduces them early and they end up right-associative, as in the PEG
+# Function · isLeftAssoc
+# Decide which equal-precedence operations must be grouped on the left.
+# Example    isLeftAssoc operator
 isLeftAssoc = (op) -> PRECEDENCE[op]? and RIGHT_ASSOC.indexOf(op) < 0
 
 # foldBinaryExpr (grammar.pegjs:141-199), including the chained-comparison quirk
+# Function · foldBinaryExpr
+# Fold a flat sequence according to operator precedence and associativity. Preserve chained
+# comparisons.
+# Example    foldBinaryExpr(chainStack, yes)
 foldBinaryExpr = (parts, ignoreChains) ->
   return parts[0] if parts.length < 3
   stack = parts.slice 0, 3
@@ -175,6 +196,9 @@ foldBinaryExpr = (parts, ignoreChains) ->
     expr = binaryNode op, stack.pop(), expr
   expr
 
+# Function · copyPosition
+# Preserve the original line, column and offset when constructing a replacement node.
+# Example    copyPosition left, s
 copyPosition = (to, from) ->
   to.line = from.line
   to.column = from.column
@@ -182,6 +206,9 @@ copyPosition = (to, from) ->
   to
 
 # createInterpolation (grammar.pegjs:201-222)
+# Function · createInterpolationIn
+# Combine literal segments and expressions into a single value while preserving string concatenation.
+# Example    createInterpolationIn(pieces, @raw)
 createInterpolationIn = (es, raw) ->
   init = (new CS.String '').g()
   memo = init
@@ -191,7 +218,7 @@ createInterpolationIn = (es, raw) ->
       merged = no
       while left
         if left instanceof CS.String
-          if left is init
+          if left is init and left.generated
             copyPosition left, s if raw
             delete left.generated
           left.data = left.data + s.data
@@ -206,6 +233,9 @@ createInterpolationIn = (es, raw) ->
   memo
 
 # stripLeadingWhitespace (grammar.pegjs:247-259)
+# Function · stripLeadingWhitespace
+# Remove common heredoc indentation without changing the relative alignment of its lines.
+# Example    stripLeadingWhitespace data
 stripLeadingWhitespace = (str) ->
   str = str.replace /\s+$/, ''
   indent = null
@@ -220,6 +250,10 @@ stripLeadingWhitespace = (str) ->
   str
 
 # stripLeadingWhitespaceInterpolation (grammar.pegjs:262-288)
+# Function · stripLeadingWhitespaceInterpolation
+# Find shared indentation across text segments without treating embedded expressions as source
+# whitespace.
+# Example    stripLeadingWhitespaceInterpolation pieces
 stripLeadingWhitespaceInterpolation = (pieces) ->
   indent = null
   l = pieces.length
@@ -246,6 +280,9 @@ stripLeadingWhitespaceInterpolation = (pieces) ->
       i++
   pieces
 
+# Function · typeIdentifierNode
+# Represent a type name in the node form expected by the annotation parser.
+# Example    typeIdentifierNode identifier
 typeIdentifierNode = (identifier) ->
   node = new CS.Int 0
   node.identifier = identifier
@@ -255,7 +292,15 @@ typeIdentifierNode = (identifier) ->
 # ---------------------------------------------------------------------------
 # Parser
 # ---------------------------------------------------------------------------
+# Blueprint · Parser
+# Consume the lexer's parallel token arrays and construct a MambaScript tree. Each instance owns
+# its cursor, lookahead and best diagnostic.
+# Example    parser = make Parser 'present 42', {raw: yes}
 class Parser
+  # Method · Parser.constructor
+  # Tokenize one source buffer and start at its first token. Keep offsets for raw slices and
+  # diagnostics even when the parser looks ahead.
+  # Example    parser = make Parser 'present 42', {raw: yes}
   constructor: (src, options) ->
     @src = src
     @options = options or {}
@@ -276,17 +321,43 @@ class Parser
 
   # ---- token access -------------------------------------------------------
 
+  # Method · Parser.kind
+  # Inspect the token at the cursor without consuming it. Dispatch can choose a production before
+  # committing to a parse.
+  # Example    kind = @kind()
   kind: -> @kinds[@i]
+  # Method · Parser.kindAt
+  # Read a token kind at an absolute index. Return the EOF sentinel past the buffer so lookahead
+  # stays bounded.
+  # Example    following = @kindAt @i + 1
   kindAt: (t) -> if t < @n then @kinds[t] else EOF
+  # Method · Parser.at
+  # Test the current token against a candidate kind without advancing. This lets optional productions
+  # leave the next token for their caller.
+  # Example    @at DEDENT
   at: (k) -> @kinds[@i] is k
+  # Method · Parser.text
+  # Recover the exact spelling of a token from its source range without reconstructing its value.
+  # Example    @text t
   text: (t) -> @src.slice @starts[t], @ends[t]
+  # Method · Parser.spaceBefore
+  # Read the whitespace flag on a token. A gap can distinguish an implicit argument from a
+  # continuation of the preceding expression.
+  # Example    @spaceBefore(t + 1)
   spaceBefore: (t) -> (@flags[t] & FLAG_SPACE_BEFORE) isnt 0
   # whitespace, a newline or the end of input follows token t
+  # Method · Parser.spaceAfter
+  # Check separation from the next token before deciding whether an implicit call is possible.
+  # Example    @spaceAfter t
   spaceAfter: (t) ->
     k = @kindAt t + 1
     k is NEWLINE or k is EOF or k is INDENT or k is DEDENT or @spaceBefore(t + 1)
 
   # consume the current (significant) token
+  # Method · Parser.next
+  # Remember the previous token's end offset and advance the cursor, returning the consumed token
+  # index.
+  # Example    @next()
   next: ->
     t = @i
     @lastEnd = @ends[t]
@@ -294,18 +365,29 @@ class Parser
     t
 
   # consume a layout token without moving `lastEnd`
+  # Method · Parser.skip
+  # Advance the token cursor once after the caller has recognized the current token.
+  # Example    @skip()
   skip: -> @i++
 
+  # Method · Parser.skipNewline
+  # Skip newline at the current input position.
+  # Example    @skipNewline()
   skipNewline: ->
     @i++ if @kinds[@i] is NEWLINE
     return
 
+  # Method · Parser.expect
+  # Consume a required token or report what was expected at the current position.
+  # Example    @expect T.RPAREN, ') to close import('
   expect: (k, what) ->
     unless @kinds[@i] is k
       @fail "expected #{what}, found #{@describe @i}", null, {code: 'MS1103', why: "The parser needed #{what} to continue the construct it was reading and found #{@describe @i} instead.", fix: 'check the construct around this point: a missing bracket, comma or keyword usually explains it.'}
     @next()
 
+  # Method · Parser.unexpected
   # The generic "this token cannot be here" error, worded by what was found.
+  # Example    @unexpected @i
   unexpected: (t = @i) ->
     k = @kindAt t
     if @furthest? and @furthestMark <= @starts[t] <= @furthest.offset
@@ -365,6 +447,9 @@ class Parser
   # NEWLINE? DEDENT (every DEDENT is followed by a NEWLINE in the token stream).
   # The grammar's DEDENT rule consumes the newline (and any comment lines)
   # before the marker, so text consumed by a block ends at the dedent position.
+  # Method · Parser.expectDedent
+  # Expect dedent at the current input position.
+  # Example    @expectDedent()
   expectDedent: ->
     @skipNewline()
     unless @at DEDENT
@@ -372,6 +457,9 @@ class Parser
     @lastEnd = @starts[@i]
     @skip()
 
+  # Method · Parser.describe
+  # Produce a readable name for a token in a diagnostic, including boundary tokens without source text.
+  # Example    @describe @i
   describe: (t) ->
     switch @kindAt t
       when EOF then 'end of input'
@@ -381,8 +469,10 @@ class Parser
       when T.STRING_START, T.STRING_PIECE, T.STRING_END then 'a string'
       else "'#{@text t}'"
 
-  # `extra`: {code, why, fix, endColumn, opener, openerLabel} — see src/diagnostics.mamba.
-  # `opener` is a token index whose span is shown as a second frame ("opened here").
+  # Method · Parser.fail
+  # `extra`: {code, why, fix, endColumn, opener, openerLabel} — see src/diagnostics.mamba. `opener` is a
+  # token index whose span is shown as a second frame ("opened here").
+  # Example    @fail message, t, extra
   fail: (message, t, extra = {}) ->
     t = @i unless t?
     t = @n - 1 if t >= @n
@@ -414,6 +504,10 @@ class Parser
 
   # ---- positions ----------------------------------------------------------
 
+  # Method · Parser.rp
+  # Attach the original source slice and position when raw mode is active. Both refer to the same
+  # starting token.
+  # Example    @rp new CS.Block(statements), start
   rp: (node, t) ->
     if @raw
       node.line = @lines[t]
@@ -422,6 +516,10 @@ class Parser
       node.raw = @src.slice @starts[t], @lastEnd
     node
 
+  # Method · Parser.p
+  # Attach the source position without copying the matched text. Later diagnostic passes can still
+  # locate the node.
+  # Example    @p (new CS.String v.memberName).g(), t
   p: (node, t) ->
     if @raw
       node.line = @lines[t]
@@ -429,15 +527,26 @@ class Parser
       node.offset = @starts[t]
     node
 
+  # Method · Parser.r
+  # Attach the source text for a completed token span so tools can recover its original spelling.
+  # Example    @r e.clone(), t
   r: (node, t) ->
     if @raw then node.raw = @src.slice @starts[t], @lastEnd
     node
 
+  # Method · Parser.c
+  # Copy the origin of an existing node to a replacement so diagnostics remain anchored to the
+  # original source.
+  # Example    @c new CS.Identifier('Error'), e
   c: (to, from) ->
     if @raw then copyPosition to, from
     to
 
   # speculative parse: run fn, restore the position if it throws a syntax error
+  # Method · Parser.speculate
+  # Try an ambiguous production. Restore the cursor and split-token state on a syntax error while
+  # retaining the deepest diagnostic. Internal errors must propagate.
+  # Example    @speculate => @parseFunctionLiteral()
   speculate: (fn) ->
     mark = @i
     le = @lastEnd
@@ -448,7 +557,9 @@ class Parser
       throw e unless e instanceof MambaSyntaxError
       # remember the error from the deepest failed guess: when the ordinary parse then fails
       # inside the same span, that inner error names the real problem (`unexpected` rethrows it)
-      if e.offset? and e.offset > @starts[mark] and (not @furthest? or e.offset > @furthest.offset)
+      # When the same error escapes a second guess, widen its span to cover
+      # that outer guess too. A nested reserved name still owns the failure.
+      if e.offset? and e.offset > @starts[mark] and (not @furthest? or e.offset > @furthest.offset or e is @furthest)
         @furthest = e
         @furthestMark = @starts[mark]
       @i = mark
@@ -459,6 +570,9 @@ class Parser
   # ---- lookahead predicates ------------------------------------------------
 
   # `key :` where key is a word, string or number (ObjectInitialiserKeys)
+  # Method · Parser.isObjectKeyStart
+  # Identify the beginning of a named or computed object property.
+  # Example    @isObjectKeyStart t
   isObjectKeyStart: (t) ->
     k = @kindAt t
     if isWordKind(k) or k is T.NUMBER_INT or k is T.NUMBER_FLOAT
@@ -468,6 +582,9 @@ class Parser
     no
 
   # does the token at t begin a function literal? `->`, `=>`, `(params) ->`, `:: T ->`
+  # Method · Parser.isFunctionStart
+  # Look ahead for a function header so a grouped expression is not mistaken for a parameter list.
+  # Example    @isFunctionStart t
   isFunctionStart: (t) ->
     k = @kindAt t
     return yes if k is T.ARROW or k is T.FAT_ARROW or k is T.DCOLON
@@ -479,6 +596,10 @@ class Parser
     no
 
   # the grammar's `expressionworthy` alternatives, in order
+  # Method · Parser.startsExpressionworthy
+  # Check whether this token can start a value-producing construct before trying the corresponding
+  # grammar.
+  # Example    @startsExpressionworthy @i
   startsExpressionworthy: (t) ->
     return yes if @isObjectKeyStart t
     k = @kindAt t
@@ -488,14 +609,22 @@ class Parser
   # expressionworthy with the PEG's fallback behaviour: a `(params) ->` guess
   # or a control-flow keyword used as a value may fail to parse and then the
   # input is parsed the ordinary way instead
+  # Method · Parser.parseExpressionworthyOrNull
+  # Parse expressionworthy or null at the current input position.
+  # Example    @parseExpressionworthyOrNull no
   parseExpressionworthyOrNull: (noObj) ->
     k = @kind()
     if (k is T.LPAREN or CONTROL_FLOW[k] is 1) and not @isObjectKeyStart(@i)
+      # Callback · @speculate
+      # Try a value-producing expression and restore the cursor if this interpretation fails.
+      # Example    @parseExpressionworthy noObj
       return @speculate => @parseExpressionworthy noObj
     @parseExpressionworthy noObj
 
-  # for a control-flow keyword used where the grammar needs a body: is there a
-  # `then` on this line or an indented block after it?
+  # Method · Parser.controlFlowArgPossible
+  # for a control-flow keyword used where the grammar needs a body: is there a `then` on this line or an
+  # indented block after it?
+  # Example    @controlFlowArgPossible t
   controlFlowArgPossible: (t) ->
     j = t + 1
     while j < @n
@@ -512,10 +641,16 @@ class Parser
     no
 
   # a keyword directly followed by `:` is an object key (`f for: 1`, `label then: x`)
+  # Method · Parser.isKeywordObjectKey
+  # Recognize a keyword used as a property name when the surrounding object syntax permits it.
+  # Example    @isKeywordObjectKey t
   isKeywordObjectKey: (t) ->
     k = @kindAt t
     k isnt IDENT and isWordKind(k) and @kindAt(t + 1) is T.COLON
 
+  # Method · Parser.canStartExpression
+  # Test whether the token can begin an expression before choosing an operand parser.
+  # Example    @canStartExpression(t)
   canStartExpression: (t) ->
     k = @kindAt t
     return yes if @isKeywordObjectKey t
@@ -524,6 +659,9 @@ class Parser
     yes
 
   # secondaryArgumentList: `__ !([+-/] __) secondaryArgument`
+  # Method · Parser.canStartImplicitArg
+  # Decide whether an expression can follow a callee without argument parentheses.
+  # Example    @canStartImplicitArg(t + 1, noObj)
   canStartImplicitArg: (t, noObj) ->
     return no unless @spaceBefore t
     k = @kindAt t
@@ -541,6 +679,10 @@ class Parser
 
   # ---- program and blocks (grammar.pegjs:355-369) ---------------------------
 
+  # Method · Parser.parseProgram
+  # Build the outer program from top-level statements and check the end of input. Trailing junk must
+  # not be accepted as a successful prefix.
+  # Example    program = parser.parseProgram()
   parseProgram: ->
     @skipNewline()
     if @at EOF
@@ -558,6 +700,10 @@ class Parser
       prog.raw = @src.slice 0, @lastEnd
     prog
 
+  # Method · Parser.parseBlock
+  # Collect statements up to the end of the current indentation level. Leave the parent free to
+  # continue with its own siblings.
+  # Example    @parseBlock yes
   parseBlock: (toplevel) ->
     start = @i
     statements = []
@@ -576,6 +722,9 @@ class Parser
     @rp new CS.Block(statements), start
 
   # statement (grammar.pegjs:371-381)
+  # Method · Parser.parseStatement
+  # Parse statement at the current input position.
+  # Example    @parseStatement()
   parseStatement: ->
     k = @kind()
     switch k
@@ -584,11 +733,17 @@ class Parser
       when T.SHARE then return @parseShare()
       when IDENT
         if @text(@i) is 'module' and @spaceBefore(@i + 1) and isWordKind(@kindAt @i + 1)
+          # Callback · @speculate
+          # Recognize a module declaration at statement level before parsing the next expression.
+          # Example    @parseModule()
           node = @speculate => @parseModule()
           return node if node?
     @parseExpression()
 
   # expression = expressionworthy / seqExpression
+  # Method · Parser.parseExpression
+  # Parse expression at the current input position.
+  # Example    @parseExpression()
   parseExpression: ->
     if @startsExpressionworthy @i
       node = @parseExpressionworthyOrNull no
@@ -602,6 +757,9 @@ class Parser
       return @rp new CS.SeqOp(left, right), start
     left
 
+  # Method · Parser.parseExpressionworthy
+  # Parse expressionworthy at the current input position.
+  # Example    @parseExpressionworthy noObj
   parseExpressionworthy: (noObj) ->
     return @parseImplicitObjectLiteral() if @isObjectKeyStart @i
     k = @kind()
@@ -616,6 +774,9 @@ class Parser
       else @parseFunctionLiteral()
 
   # postfixControlFlowExpression (grammar.pegjs:419-475)
+  # Method · Parser.parsePostfixControlFlow
+  # Parse postfix control flow at the current input position.
+  # Example    @parsePostfixControlFlow()
   parsePostfixControlFlow: ->
     start = @i
     expr = @parseSecondaryStatement()
@@ -649,6 +810,9 @@ class Parser
     expr
 
   # secondaryStatement (grammar.pegjs:384-392)
+  # Method · Parser.parseSecondaryStatement
+  # Parse secondary statement at the current input position.
+  # Example    @parseSecondaryStatement()
   parseSecondaryStatement: ->
     start = @i
     switch @kind()
@@ -659,6 +823,10 @@ class Parser
         e = null
         if @canStartExpression @i
           if CONTROL_FLOW[@kind()] is 1
+            # Callback · @speculate
+            # Try the secondary expression without committing tokens needed by a different statement
+            # form.
+            # Example    @parseSecondaryExpression no
             e = @speculate => @parseSecondaryExpression no
           else
             e = @parseSecondaryExpression no
@@ -689,6 +857,9 @@ class Parser
       else @parseSecondaryExpression no
 
   # secondaryExpression = expressionworthy / vardef / assignmentExpression
+  # Method · Parser.parseSecondaryExpression
+  # Parse secondary expression at the current input position.
+  # Example    @parseSecondaryExpression no
   parseSecondaryExpression: (noObj) ->
     return @parseYield noObj if @at T.YIELD
     if @startsExpressionworthy @i
@@ -697,6 +868,9 @@ class Parser
     @parseAssignment noObj
 
   # `yield`, `yield value`, `yield from iterable`: the enclosing function becomes a generator
+  # Method · Parser.parseYield
+  # Distinguish yielding a single value from delegating to another iterator with yield from.
+  # Example    @parseYield noObj
   parseYield: (noObj) ->
     t = @i
     @next()
@@ -714,6 +888,10 @@ class Parser
 
   # ---- assignment (grammar.pegjs:476-529) ----------------------------------
 
+  # Method · Parser.parseAssignment
+  # Resolve assignment targets and their right-hand sides. Keep the no-implicit-object restriction
+  # when parsing a condition.
+  # Example    @parseAssignment no
   parseAssignment: (noObj) ->
     start = @i
     left = @parseBinary noObj
@@ -745,6 +923,9 @@ class Parser
     left
 
   # TERMINDENT secondaryExpression DEDENT / TERMINATOR? secondaryExpression
+  # Method · Parser.parseAssignmentRhs
+  # Parse assignment rhs at the current input position.
+  # Example    @parseAssignmentRhs noObj
   parseAssignmentRhs: (noObj) ->
     if @at NEWLINE
       if @kindAt(@i + 1) is INDENT
@@ -756,6 +937,9 @@ class Parser
       @skip()
     @parseSecondaryExpression noObj
 
+  # Method · Parser.isCompoundAssignable
+  # Check node instanceof CS.Identifier before continuing in Parser.
+  # Example    @isCompoundAssignable left
   isCompoundAssignable: (node) ->
     if node instanceof CS.Identifier
       return node.data isnt 'arguments' and node.data isnt 'eval'
@@ -764,6 +948,9 @@ class Parser
     no
 
   # validate and convert an expression into an assignment target in place
+  # Method · Parser.toAssignable
+  # Convert an expression into an assignment target and reject forms that cannot receive a value.
+  # Example    @toAssignable left
   toAssignable: (node) ->
     if node instanceof CS.Identifier
       if node.data is 'arguments' or node.data is 'eval'
@@ -834,6 +1021,9 @@ class Parser
 
   # `a = 1` inside a pattern: the assignment becomes a DefaultParam (the same node the
   # parameter list builds), positioned like the assignment it came from
+  # Method · Parser.defaulted
+  # Convert a parameter assignment into a default-value node so the fallback runs only when needed.
+  # Example    @defaulted m
   defaulted: (assign) ->
     d = new CS.DefaultParam @toAssignable(assign.assignee), assign.expression
     d.line = assign.line
@@ -844,6 +1034,9 @@ class Parser
 
   # an optional loop label after bail / keepGoing (`bail outer`); the compiler checks that an
   # enclosing loop carries it (`outer: forEvery …`)
+  # Method · Parser.parseLoopLabel
+  # Parse loop label at the current input position.
+  # Example    @parseLoopLabel 'keepGoing'
   parseLoopLabel: (word) ->
     return null unless @at(IDENT) and @spaceBefore(@i) and @lines[@i] is @lines[@i - 1]
     label = @text @i
@@ -851,6 +1044,9 @@ class Parser
     label
 
   # vardef (grammar.pegjs:1433): `name :: Type` without `=`
+  # Method · Parser.vardefNode
+  # Represent a typed declaration and distinguish a static member from a local name.
+  # Example    @vardefNode left, type, start
   vardefNode: (left, type, start) ->
     isStatic = no
     if left instanceof CS.MemberAccessOp and left.expression instanceof CS.This
@@ -873,6 +1069,9 @@ class Parser
   # ---- binary expressions (grammar.pegjs:531-551) ---------------------------
 
   # the binary operator at the current position, or null
+  # Method · Parser.binaryOpHere
+  # Identify a binary operator at the cursor before precedence determines which expression consumes it.
+  # Example    @binaryOpHere()
   binaryOpHere: ->
     k = @kind()
     op = BINARY_OP_OF_KIND[k]
@@ -886,6 +1085,10 @@ class Parser
         return 'not ' + BINARY_OP_OF_KIND[nk]
     null
 
+  # Method · Parser.parseBinary
+  # Collect infix operands and operators for precedence folding. In a + b * c the product must be
+  # evaluated first.
+  # Example    @parseBinary noObj
   parseBinary: (noObj) ->
     start = @i
     left = @parsePrefix noObj
@@ -911,11 +1114,17 @@ class Parser
 
   # ---- prefix expressions (grammar.pegjs:553-572) ---------------------------
 
+  # Method · Parser.parsePrefix
+  # Parse prefix at the current input position.
+  # Example    @parsePrefix noObj
   parsePrefix: (noObj) ->
     start = @i
     k = @kind()
     if k is T.DO
       @next()
+      # Callback · @speculate
+      # Look ahead for a named function expression without consuming a normal grouping on failure.
+      # Example    @parseNfe start + 1
       e = @speculate => @parseNfe start + 1
       if not e? and @startsExpressionworthy @i
         e = @parseExpressionworthyOrNull noObj
@@ -947,6 +1156,9 @@ class Parser
     @parsePostfix noObj
 
   # nfe: `do f = -> ...` (a named function expression)
+  # Method · Parser.parseNfe
+  # Parse the binding and required assignment of a named function expression.
+  # Example    @parseNfe start + 1
   parseNfe: (start) ->
     a = @parseAssignable()
     @fail 'expected = in the named function expression', null, {code: 'MS1116', why: 'A named function is written name = (args) -> body.', fix: 'add the = between the name and the function.'} unless @at T.ASSIGN
@@ -957,6 +1169,9 @@ class Parser
 
   # ---- postfix expressions (grammar.pegjs:574-585) --------------------------
 
+  # Method · Parser.parsePostfix
+  # Parse postfix at the current input position.
+  # Example    @parsePostfix noObj
   parsePostfix: (noObj) ->
     start = @i
     e = @parseCall noObj
@@ -983,6 +1198,10 @@ class Parser
 
   # ---- calls and member access (grammar.pegjs:587-749) ----------------------
 
+  # Method · Parser.parseCall
+  # Attach argument lists and chained accesses to a receiver. Whitespace matters when arguments are
+  # written without parentheses.
+  # Example    @parseCall noObj
   parseCall: (noObj) ->
     start = @i
     k = @kind()
@@ -1004,6 +1223,9 @@ class Parser
     @parseChain e, start, noObj, yes
 
   # NEW __ e (grammar.pegjs:664-694)
+  # Method · Parser.parseNew
+  # Resolve the constructor and its argument list before constructing the instantiation node.
+  # Example    @parseNew noObj
   parseNew: (noObj) ->
     start = @i
     @next()
@@ -1027,6 +1249,9 @@ class Parser
       ctor = @parsePrimary noObj
       ctor = @parseChain ctor, ctorStart, noObj, no unless parenthesised
     if @at(T.LT) and not @spaceBefore(@i)
+      # Callback · @speculate
+      # Try type arguments first and let the comparison parser recover the angle bracket on failure.
+      # Example    @parseTypeArgumentList()
       typeArgs = @speculate => @parseTypeArgumentList()
     else
       typeArgs = null
@@ -1053,6 +1278,10 @@ class Parser
 
   # member accesses, calls and generics following a primary expression;
   # `allowCalls` is false for the constructor of `new`
+  # Method · Parser.chain
+  # Extend the source span from the original base through the latest access so diagnostics cover the
+  # whole chain.
+  # Example    @chain new CS.MemberAccessOp(e, name), base, e, accessStart, accessEnd
   chain: (node, base, prev, accessStart, accessEnd) ->
     if @raw
       node.line = base.line
@@ -1065,8 +1294,10 @@ class Parser
   # blockState: 0 = not inside an indented chain block; 1 = at the first
   # access of a block that contains calls (callExpressionAccesses: the
   # TERMINDENT is consumed outside, so the access text starts at the token);
-  # 3 = at the first access of a call-free block (MemberAccessOps alt 1: the
-  # access text spans the whole block, newline to dedent); 2 = later accesses
+  # 2 = later accesses
+  # Method · Parser.parseChain
+  # Extend a base expression with successive property accesses, indices and permitted calls.
+  # Example    @parseChain node, start, noObj, yes
   parseChain: (e, start, noObj, allowCalls, blockState) ->
     base = e
     first = yes
@@ -1078,12 +1309,9 @@ class Parser
       accessEnd = -1
       if blockState is 1
         accessStart = @starts[t]
-      else if blockState is 3
-        accessStart = @blockRawStart
-        accessEnd = @blockRawEnd
       else
         accessStart = @lastEnd
-      blockState = 2 if blockState is 1 or blockState is 3
+      blockState = 2 if blockState is 1
       if k is T.DOT
         @next()
         # `a.\nb`: a trailing dot continues the access on the next line (PEG: MemberAccessOps)
@@ -1092,21 +1320,20 @@ class Parser
         name = @parseMemberName()
         e = @chain new CS.MemberAccessOp(e, name), base, e, accessStart, accessEnd
       else if k is NEWLINE and @kindAt(t + 1) is T.DOT
+        # Do not attach the next method to a single-line callback body.
+        return e if not blockState and @inDotBlock
         @skip()
         continue
       else if k is NEWLINE and (@flags[t] & FLAG_NL_BEFORE_INDENT) isnt 0 and @kindAt(t + 2) is T.DOT and allowCalls
         # an indented chain of accesses and calls (callExpressionAccesses)
-        dedent = @blockDedent t + 1
-        if @blockHasCalls t + 2, dedent
+        previous = @inDotBlock
+        @inDotBlock = yes
+        attempt
           @skip()
           @skip()
           e = @parseChain e, start, noObj, yes, 1
-        else
-          @blockRawStart = @starts[t]
-          @blockRawEnd = @starts[dedent]
-          @skip()
-          @skip()
-          e = @parseChain e, start, noObj, yes, 3
+        regardless
+          @inDotBlock = previous
         @expectDedent()
         # a nested block inside a chain block is just more of the chain
         return e if blockState is 0
@@ -1178,11 +1405,14 @@ class Parser
         {quasis, expressions} = @parseTemplatePieces()
         e = @chain new CS.TaggedTemplate(e, quasis, expressions), base, e, accessStart, accessEnd
       else if k is T.JSLITERAL and not sp and allowCalls
-        @fail 'backticks are embedded JavaScript, not a template', null, {code: 'MS1132', why: 'In MambaScript a backtick string is raw JavaScript pasted into the output; a tagged template is written with an ordinary string glued to the tag.', fix: "write #{@text(t - 1) ? 'tag'}\"…\" for a tagged template, or put a space before the backtick to pass raw JavaScript to a call."}
+        @fail 'backticks are embedded JavaScript, not a template', null, {code: 'MS1132', why: 'In MambaScript a backtick string is raw JavaScript pasted into the output; a tagged template is written with an ordinary string glued to the tag.', fix: "write #{if t > 0 then @text(t - 1) otherwise 'tag'}\"…\" for a tagged template, or put a space before the backtick to pass raw JavaScript to a call."}
       else if k is T.LPAREN and not sp and allowCalls
         args = @parseArgumentList()
         e = @chain new CS.FunctionApplication(e, args), base, e, accessStart, accessEnd
       else if k is T.LT and not sp and first
+        # Callback · @speculate
+        # Read optional type arguments without losing the original cursor if this is a comparison.
+        # Example    @parseTypeArgumentList()
         typeArgs = @speculate => @parseTypeArgumentList()
         if typeArgs?
           e.typeArguments = typeArgs
@@ -1191,6 +1421,9 @@ class Parser
       else if allowCalls and @canStartImplicitArg(t, noObj)
         args = @implicitArgumentsOrNull t, noObj
         return e unless args?
+        if blockState
+          e = @chain new CS.FunctionApplication(e, args), base, e, accessStart, accessEnd
+          continue
         return @rp new CS.FunctionApplication(e, args), start
       else if allowCalls and not noObj and k is NEWLINE and (@flags[t] & FLAG_NL_BEFORE_INDENT) isnt 0 and @isObjectKeyStart(t + 2)
         # `f\n  key: value` (secondaryArgumentList, second alternative)
@@ -1204,27 +1437,9 @@ class Parser
       first = no
     return
 
-  # index of the DEDENT closing the INDENT at `indentTok`
-  blockDedent: (indentTok) ->
-    depth = 0
-    j = indentTok
-    while j < @n
-      k = @kinds[j]
-      if k is INDENT then depth++
-      else if k is DEDENT
-        depth--
-        return j if depth is 0
-      j++
-    @n - 1
-
-  # does the chain block between the two token indexes contain a call `(`?
-  blockHasCalls: (from, to) ->
-    j = from
-    while j < to
-      return yes if @kinds[j] is T.LPAREN and not @spaceBefore(j)
-      j++
-    no
-
+  # Method · Parser.parseMemberName
+  # Parse member name at the current input position.
+  # Example    @parseMemberName()
   parseMemberName: ->
     k = @kind()
     unless isWordKind k
@@ -1232,6 +1447,9 @@ class Parser
     @text @next()
 
   # `[ ... ]` after an expression: dynamic member access or slice
+  # Method · Parser.parseIndexOrSlice
+  # Parse index or slice at the current input position.
+  # Example    @parseIndexOrSlice e, base, accessStart, accessEnd
   parseIndexOrSlice: (e, base, accessStart, accessEnd) ->
     k = @kind()
     if k is T.DOTDOT or k is T.ELLIPSIS
@@ -1252,6 +1470,9 @@ class Parser
     @chain new CS.DynamicMemberAccessOp(e, left), base, e, accessStart, accessEnd
 
   # argumentList (grammar.pegjs:591-606): at `(`
+  # Method · Parser.parseArgumentList
+  # Parse argument list at the current input position.
+  # Example    @parseArgumentList()
   parseArgumentList: ->
     open = @i
     @next()
@@ -1282,6 +1503,9 @@ class Parser
     args
 
   # argument = spread / expression
+  # Method · Parser.parseArgument
+  # Parse argument at the current input position.
+  # Example    @parseArgument()
   parseArgument: ->
     start = @i
     e = @parseExpression()
@@ -1292,13 +1516,22 @@ class Parser
 
   # implicit arguments when the token at t can start one; a control-flow
   # keyword is tried speculatively (it needs a body to parse as a value)
+  # Method · Parser.implicitArgumentsOrNull
+  # Attempt an unparenthesized argument list. Signal absence when the enclosing expression should continue instead.
+  # Example    @implicitArgumentsOrNull @i, noObj
   implicitArgumentsOrNull: (t, noObj) ->
     return null unless @canStartImplicitArg t, noObj
     if CONTROL_FLOW[@kindAt t] is 1 and not @isObjectKeyStart t
+      # Callback · @speculate
+      # Try a space-separated call while allowing the caller to resume if no argument list fits.
+      # Example    @parseImplicitArguments noObj
       return @speculate => @parseImplicitArguments noObj
     @parseImplicitArguments noObj
 
   # secondaryArgumentList (grammar.pegjs:607-617): implicit call arguments
+  # Method · Parser.parseImplicitArguments
+  # Parse implicit arguments at the current input position.
+  # Example    @parseImplicitArguments noObj
   parseImplicitArguments: (noObj) ->
     args = []
     loop
@@ -1311,28 +1544,28 @@ class Parser
           @next()
           e = @rp new CS.Spread(e), start
         args.push e
-      if @at T.COMMA
-        @next()
-        if @at NEWLINE
-          if @kindAt(@i + 1) is INDENT
-            if not noObj and @isObjectKeyStart(@i + 2)
-              @skip()
-              @skip()
-              args.push @parseImplicitObjectLiteral()
-              @expectDedent()
-            break
+      # A trailing object can follow an argument with or without a comma.
+      # Keep its indentation intact until the complete object has been read.
+      comma = @at T.COMMA
+      @next() if comma
+      if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
+        if not noObj and @isObjectKeyStart(@i + 2)
           @skip()
+          @skip()
+          args.push @parseImplicitObjectLiteral()
+          @expectDedent()
+      otherwise if comma
+        @skipNewline()
         continue
-      if not noObj and @at(NEWLINE) and @kindAt(@i + 1) is INDENT and @isObjectKeyStart(@i + 2)
-        @skip()
-        @skip()
-        args.push @parseImplicitObjectLiteral()
-        @expectDedent()
       break
     args
 
   # ---- primary expressions (grammar.pegjs:732-757) --------------------------
 
+  # Method · Parser.parsePrimary
+  # Choose the expression that starts at the current token before applying member access, calls or
+  # operators.
+  # Example    @parsePrimary noObj
   parsePrimary: (noObj) ->
     t = @i
     k = @kind()
@@ -1345,14 +1578,9 @@ class Parser
       when T.NUMBER_INT
         @next()
         text = @text(t).replace /_/g, ''
-        value = if text.charCodeAt(0) is 48 and text.length > 1
-          switch text.charCodeAt 1
-            when 120 then parseInt text.slice(2), 16
-            when 111 then parseInt text.slice(2), 8
-            when 98 then parseInt text.slice(2), 2
-            else +text
-        else +text
-        return @rp new CS.Int(value), t
+        # The lexer validates radix and separator placement. Numeric conversion
+        # handles decimal, binary, octal and hexadecimal without a second scan.
+        return @rp new CS.Int(+text), t
       when T.NUMBER_FLOAT
         @next()
         return @rp new CS.Float(parseFloat @text(t).replace(/_/g, '')), t
@@ -1404,6 +1632,9 @@ class Parser
       when T.HEREGEX_START then return @parseHeregex()
       when T.LPAREN
         if @isFunctionStart t
+          # Callback · @speculate
+          # Try a function expression at this position before interpreting the tokens as an ordinary expression.
+          # Example    @parseFunctionLiteral()
           fn = @speculate => @parseFunctionLiteral()
           return fn if fn?
         @next()
@@ -1434,6 +1665,9 @@ class Parser
       @unexpected @i
     @unexpected @i
 
+  # Method · Parser.parseMacro
+  # Expand a recognized source macro at the token's original position.
+  # Example    @parseMacro()
   parseMacro: ->
     t = @i
     name = @text @next()
@@ -1448,6 +1682,9 @@ class Parser
 
   # ---- array literals and ranges (grammar.pegjs:986-1012) -------------------
 
+  # Method · Parser.parseArrayOrRange
+  # Parse array or range at the current input position.
+  # Example    @parseArrayOrRange()
   parseArrayOrRange: ->
     t = @i
     @next()
@@ -1493,7 +1730,14 @@ class Parser
         continue
       if @at T.COMMA
         @next()
-        @skipNewline() unless @kindAt(@i + 1) is INDENT
+        # A comma followed by a comment can begin an indented continuation
+        # even when the first member shared the opening bracket's line.
+        if @at(NEWLINE) and @kindAt(@i + 1) is INDENT and not indented and not @isObjectKeyStart(@i + 2)
+          @skip()
+          @skip()
+          indented = yes
+        otherwise
+          @skipNewline() unless @kindAt(@i + 1) is INDENT
         continue
       break
     if indented
@@ -1507,6 +1751,9 @@ class Parser
   # ---- object literals (grammar.pegjs:1015-1070) ----------------------------
 
   # ObjectInitialiserKeys = identifierName / string / Numbers
+  # Method · Parser.parseObjectKey
+  # Parse object key at the current input position.
+  # Example    @parseObjectKey()
   parseObjectKey: ->
     t = @i
     k = @kind()
@@ -1522,6 +1769,9 @@ class Parser
       return node
     @fail "expected an object key, found #{@describe @i}", null, {code: 'MS1113', why: 'Inside {…} each member is key: value or a shorthand name.', fix: 'add a key before the colon, or remove the stray comma.'}
 
+  # Method · Parser.parseObjectLiteral
+  # Parse object literal at the current input position.
+  # Example    @parseObjectLiteral()
   parseObjectLiteral: ->
     t = @i
     @next()
@@ -1544,7 +1794,14 @@ class Parser
         continue
       if @at T.COMMA
         @next()
-        @skipNewline() unless @kindAt(@i + 1) is INDENT
+        # A comma followed by a comment can begin an indented continuation
+        # even when the first member shared the opening bracket's line.
+        if @at(NEWLINE) and @kindAt(@i + 1) is INDENT and not indented
+          @skip()
+          @skip()
+          indented = yes
+        otherwise
+          @skipNewline() unless @kindAt(@i + 1) is INDENT
         continue
       break
     if indented
@@ -1555,6 +1812,9 @@ class Parser
     @next()
     @rp new CS.ObjectInitialiser(members), t
 
+  # Method · Parser.parseObjectLiteralMember
+  # Parse object literal member at the current input position.
+  # Example    @parseObjectLiteralMember()
   parseObjectLiteralMember: ->
     t = @i
     if @at T.LBRACKET
@@ -1614,6 +1874,9 @@ class Parser
     @rp new CS.ObjectInitialiserMember(v, v), t
 
   # implicitObjectLiteralMember: key _ ":" _ value
+  # Method · Parser.parseImplicitObjectMember
+  # Parse implicit object member at the current input position.
+  # Example    @parseImplicitObjectMember()
   parseImplicitObjectMember: ->
     t = @i
     key = @parseObjectKey()
@@ -1630,6 +1893,9 @@ class Parser
     @rp new CS.ObjectInitialiserMember(key, val), t
 
   # implicitObjectLiteral: members separated by `TERMINATOR ","?` or `"," TERMINATOR?`
+  # Method · Parser.parseImplicitObjectLiteral
+  # Parse implicit object literal at the current input position.
+  # Example    @parseImplicitObjectLiteral()
   parseImplicitObjectLiteral: ->
     t = @i
     members = [@parseImplicitObjectMember()]
@@ -1650,6 +1916,9 @@ class Parser
       members.push @parseImplicitObjectMember()
     @rp new CS.ObjectInitialiser(members), t
 
+  # Method · Parser.parseSingleLineImplicitObjectLiteral
+  # Parse single line implicit object literal at the current input position.
+  # Example    @parseSingleLineImplicitObjectLiteral()
   parseSingleLineImplicitObjectLiteral: ->
     t = @i
     members = [@parseImplicitObjectMember()]
@@ -1660,73 +1929,55 @@ class Parser
 
   # ---- strings (grammar.pegjs:1113-1150) ------------------------------------
 
+  # Method · Parser.readStringParts
+  # Consume the quoted token stream once. A tag needs the distinction
+  # between a literal segment and an expression that evaluates to a string.
+  # Example    tag"left#{'center'}right" retains two segments and one expression.
+  readStringParts: (tagged) ->
+    flags = @flags[@next()]
+    pieces = []
+    until @at T.STRING_END
+      if @at T.STRING_PIECE
+        pt = @next()
+        pieces.push @rp new CS.String(@vals[pt]), pt
+      otherwise
+        @expect T.INTERP_START, 'the start of a string interpolation'
+        value = @parseExpression()
+        pieces.push if tagged then {expr:value} otherwise value
+        @expect T.INTERP_END, '} to close the interpolation'
+    @next()
+    if (flags & FLAG_HEREDOC) isnt 0 and pieces.length
+      if (flags & FLAG_DOUBLE_QUOTE) isnt 0
+        stripLeadingWhitespaceInterpolation pieces
+      otherwise
+        pieces[0].data = stripLeadingWhitespace pieces[0].data
+    pieces
+
+  # Method · Parser.parseString
+  # Attach the entire spelling to the final expression, including its quotes.
+  # Example    The empty literal still has a source span.
   parseString: ->
     t = @i
-    flags = @flags[t]
-    heredoc = (flags & FLAG_HEREDOC) isnt 0
-    dq = (flags & FLAG_DOUBLE_QUOTE) isnt 0
-    @next()
-    pieces = []
-    interpolated = no
-    until @at T.STRING_END
-      k = @kind()
-      if k is T.STRING_PIECE
-        pt = @next()
-        pieces.push @rp new CS.String(@vals[pt]), pt
-      else if k is T.INTERP_START
-        interpolated = yes
-        @next()
-        pieces.push @parseExpression()
-        @expect T.INTERP_END, '} to close the interpolation'
-      else
-        @fail "unexpected #{@describe @i} inside a string interpolation", null, {code: 'MS1011', why: 'Inside #{…} there is exactly one expression, then the closing }.', fix: 'close the interpolation with }, or check the expression inside it.'}
-    @next()
-    if pieces.length is 0
-      return @rp new CS.String(''), t
-    if dq
-      # the `interpolation` rule: every non-empty "..." goes through createInterpolation
-      stripLeadingWhitespaceInterpolation pieces if heredoc
+    pieces = @readStringParts no
+    return @rp new CS.String(''), t unless pieces.length
+    if (@flags[t] & FLAG_DOUBLE_QUOTE) isnt 0
       return @rp createInterpolationIn(pieces, @raw), t
-    data = pieces[0].data
-    data = stripLeadingWhitespace data if heredoc
-    @rp new CS.String(data), t
+    @rp new CS.String(pieces[0].data), t
 
-  # the pieces of the string that follows a tag: cooked quasis (always one more than the
-  # expressions) and the interpolated expressions
-  parseTemplatePieces: ->
-    t = @i
-    flags = @flags[t]
-    heredoc = (flags & FLAG_HEREDOC) isnt 0
-    dq = (flags & FLAG_DOUBLE_QUOTE) isnt 0
-    @next()
-    pieces = []
-    until @at T.STRING_END
-      k = @kind()
-      if k is T.STRING_PIECE
-        pt = @next()
-        pieces.push @rp new CS.String(@vals[pt]), pt
-      else if k is T.INTERP_START
-        @next()
-        # wrapped so a string-valued interpolation (#{'x'}) is not mistaken for template text
-        pieces.push {expr: @parseExpression()}
-        @expect T.INTERP_END, '} to close the interpolation'
-      else
-        @fail "unexpected #{@describe @i} inside a string interpolation", null, {code: 'MS1011', why: 'Inside #{…} there is exactly one expression, then the closing }.', fix: 'close the interpolation with }, or check the expression inside it.'}
-    @next()
-    if heredoc
-      if dq
-        stripLeadingWhitespaceInterpolation pieces
-      else if pieces.length
-        pieces[0].data = stripLeadingWhitespace pieces[0].data
-    templateParts pieces
+  # Method · Parser.parseTemplatePieces
+  # Separate literal text from substitutions for a tag function.
+  # Example    An empty template has one empty segment and no expressions.
+  parseTemplatePieces: -> templateParts @readStringParts yes
 
   # ---- heregexes (grammar.pegjs:1152-1183) ----------------------------------
 
+  # Method · Parser.parseHeregex
+  # Parse heregex at the current input position.
+  # Example    @parseHeregex()
   parseHeregex: ->
     t = @i
     @next()
     pieces = []
-    classStart = -1
     until @at T.HEREGEX_END
       k = @kind()
       if k is T.HEREGEX_PIECE
@@ -1735,20 +1986,14 @@ class Parser
         s = new CS.String @vals[pt]
         if sub is HEREGEX_WS or sub is HEREGEX_TEXT
           pieces.push @rp s.g(), pt
-        else if sub is HEREGEX_CLASS_OPEN
-          classStart = pt
+        else if sub in [HEREGEX_CLASS_OPEN, HEREGEX_CLASS, HEREGEX_CLASS_CLOSE]
           pieces.push @p s, pt
-        else if sub is HEREGEX_CLASS or sub is HEREGEX_CLASS_CLOSE
-          pieces.push @p s, (if classStart is -1 then pt else classStart)
-          classStart = -1 if sub is HEREGEX_CLASS_CLOSE
         else
           pieces.push @rp s, pt
-      else if k is T.INTERP_START
-        @next()
+      otherwise
+        @expect T.INTERP_START, 'the start of a heregex interpolation'
         pieces.push @parseExpression()
         @expect T.INTERP_END, '} to close the interpolation'
-      else
-        @fail "unexpected #{@describe @i} inside a heregex interpolation", null, {code: 'MS1018', why: 'Inside #{…} in a heregex there is exactly one expression, then the closing }.', fix: 'close the interpolation with }, or check the expression inside it.'}
     endTok = @next()
     flags = @vals[endTok].split ''
     interp = if pieces.length is 0 then new CS.String('') else createInterpolationIn(pieces, @raw)
@@ -1758,6 +2003,9 @@ class Parser
 
   # ---- functions (grammar.pegjs:951-983) ------------------------------------
 
+  # Method · Parser.parseFunctionLiteral
+  # Parse function literal at the current input position.
+  # Example    @parseFunctionLiteral()
   parseFunctionLiteral: ->
     t = @i
     params = []
@@ -1801,6 +2049,9 @@ class Parser
     node
 
   # parameterList: parameter ((","  TERMINATOR? / TERMINATOR) parameter)*
+  # Method · Parser.parseParameterList
+  # Parse parameter list at the current input position.
+  # Example    @parseParameterList()
   parseParameterList: ->
     params = []
     loop
@@ -1813,6 +2064,8 @@ class Parser
       else if @at(T.ELLIPSIS) and not @spaceBefore(@i)
         @next()
         a = @rp new CS.Rest(a), start
+      otherwise if a.typeAnnotation?
+        a = @rp CS.parameter(a), start
       params.push a
       if @at T.COMMA
         @next()
@@ -1825,6 +2078,9 @@ class Parser
     params
 
   # Assignable (grammar.pegjs:1231-1271)
+  # Method · Parser.parseAssignable
+  # Parse assignable at the current input position.
+  # Example    @parseAssignable()
   parseAssignable: ->
     t = @i
     k = @kind()
@@ -1856,6 +2112,9 @@ class Parser
   # ---- control flow (grammar.pegjs:763-810, 896-949) ------------------------
 
   # conditionalBody: TERMINDENT block DEDENT / TERMINATOR? then statement / then
+  # Method · Parser.parseConditionalBody
+  # Parse conditional body at the current input position.
+  # Example    @parseConditionalBody()
   parseConditionalBody: ->
     if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
       @skip()
@@ -1873,6 +2132,9 @@ class Parser
     @fail "expected an indented block or then, found #{@describe @i}", null, {code: 'MS1119', why: 'if, unless, while, until, forEvery and consider need a body: an indented block on the next line, or then followed by one statement on the same line.', fix: 'indent the body on the next line, or write then and the statement on this line.'}
 
   # functionBody: TERMINDENT block DEDENT / statement
+  # Method · Parser.parseFunctionBody
+  # Parse function body at the current input position.
+  # Example    @parseFunctionBody()
   parseFunctionBody: ->
     if @at(NEWLINE) and @kindAt(@i + 1) is INDENT
       @skip()
@@ -1882,6 +2144,9 @@ class Parser
       return b
     @parseStatement()
 
+  # Method · Parser.parseConditional
+  # Parse conditional at the current input position.
+  # Example    @parseConditional()
   parseConditional: ->
     t = @i
     negated = @at T.UNLESS
@@ -1899,6 +2164,9 @@ class Parser
       return @rp new CS.NegatedConditional(cond, body, alt), t
     @rp new CS.Conditional(cond, body, alt), t
 
+  # Method · Parser.parseWhile
+  # Parse a conditional repetition and preserve the inverted condition used by until.
+  # Example    @parseWhile()
   parseWhile: ->
     t = @i
     negated = @at T.UNTIL
@@ -1910,12 +2178,18 @@ class Parser
       return @rp new CS.NegatedWhile(cond, body), t
     @rp new CS.While(cond, body), t
 
+  # Method · Parser.parseLoop
+  # Collect the unconditional loop body and attach the original loop position.
+  # Example    @parseLoop()
   parseLoop: ->
     t = @i
     @next()
     body = @parseConditionalBody()
     @rp new CS.Loop(body), t
 
+  # Method · Parser.parseTry
+  # Associate the protected body with its optional failure binding, handler and cleanup block.
+  # Example    @parseTry()
   parseTry: ->
     t = @i
     @next()
@@ -1941,6 +2215,9 @@ class Parser
         finallyBody = @parseFunctionBody()
     @rp new CS.Try(body, assignee, catchBody, finallyBody), t
 
+  # Method · Parser.parseSwitch
+  # Parse switch at the current input position.
+  # Example    @parseSwitch()
   parseSwitch: ->
     t = @i
     @next()
@@ -1973,6 +2250,9 @@ class Parser
       @fail "expected an indented block of when branches, found #{@describe @i}", null, {code: 'MS1120', why: 'consider needs at least one when branch, indented under it.', fix: 'add an indented when value line with its body.'}
     @rp new CS.Switch(e, cases, alt), t
 
+  # Method · Parser.parseCase
+  # Group the conditions following when with the result they select.
+  # Example    @parseCase()
   parseCase: ->
     t = @i
     @expect T.WHEN, 'when'
@@ -1985,6 +2265,10 @@ class Parser
 
   # the head of a for loop after FOR/FOREVERY; `prefix` is true for the
   # statement form (conditions use the NoImplicitObjectCall variants)
+  # Method · Parser.parseForHead
+  # Read loop bindings, source, optional step and filter. Prefix and trailing loops share this syntax
+  # even though their bodies appear in different positions.
+  # Example    @parseForHead k is T.FOREVERY, no
   parseForHead: (isEvery, prefix) ->
     own = no
     isAwait = no
@@ -1995,12 +2279,12 @@ class Parser
     k = @kind()
     if k is IDENT and @text(@i) is 'own'
       nk = @kindAt @i + 1
-      if (nk is IDENT or nk is T.AT or nk is T.LBRACKET or nk is T.LBRACE) and not (nk is T.OF or nk is T.IN)
+      if nk in [IDENT,T.AT,T.LBRACKET,T.LBRACE]
         own = yes
         @next()
     first = null
     second = null
-    unless @at T.IN
+    unless @at(T.IN) or @at(T.OF)
       first = @parseAssignable()
       if @at T.COMMA
         @next()
@@ -2046,6 +2330,9 @@ class Parser
       return {isIn: no, own, key: first, val: second, target, filter}
     @fail "expected in or of in the loop header, found #{@describe @i}", null, {code: 'MS1121', why: 'A loop header is forEvery item in list (values), or forEvery key, value of object (keys).', fix: 'add in or of after the loop variables.'}
 
+  # Method · Parser.parseFor
+  # Combine the iteration header and body while retaining the distinction between loop spellings.
+  # Example    @parseFor()
   parseFor: ->
     t = @i
     isEvery = @at T.FOREVERY
@@ -2060,6 +2347,10 @@ class Parser
 
   # ---- classes (grammar.pegjs:813-892) --------------------------------------
 
+  # Method · Parser.parseClass
+  # Build the blueprint node with its name, base type and body so later passes can check members and
+  # inheritance.
+  # Example    @parseClass()
   parseClass: ->
     t = @i
     isBlueprint = @at T.BLUEPRINT
@@ -2074,6 +2365,9 @@ class Parser
       name = @parseAssignable()
     typeArgs = null
     if @at(T.LT) and not @spaceBefore(@i)
+      # Callback · @speculate
+      # Speculatively parse generic arguments before committing to the typed form.
+      # Example    @parseTypeArgumentList()
       typeArgs = @speculate => @parseTypeArgumentList()
     parent = null
     if (isBlueprint and @at T.INHERITSFROM) or (not isBlueprint and @at T.EXTENDS)
@@ -2110,6 +2404,9 @@ class Parser
     node.typeArguments = if typeArgs? then typeArgs else []
     node
 
+  # Method · Parser.parseClassBlock
+  # Parse class block at the current input position.
+  # Example    @parseClassBlock()
   parseClassBlock: ->
     start = @i
     statements = []
@@ -2124,6 +2421,9 @@ class Parser
     @rp new CS.Block(statements), start
 
   # classStatement = classProtoAssignment / staticAssignment / constructor / expression
+  # Method · Parser.parseClassStatement
+  # Parse class statement at the current input position.
+  # Example    @parseClassStatement()
   parseClassStatement: ->
     t = @i
     if @isObjectKeyStart t
@@ -2171,6 +2471,10 @@ class Parser
 
   # ---- 2.0 statements (grammar.pegjs:1187-1217) -----------------------------
 
+  # Method · Parser.parseGrab
+  # Parse imported names and their source module. Preserve aliases so a local binding can differ from
+  # the exported name.
+  # Example    @parseGrab()
   parseGrab: ->
     t = @i
     @next()
@@ -2203,6 +2507,10 @@ class Parser
     node.cjs = @rp new CS.AssignOp(a, req), t
     node
 
+  # Method · Parser.parseShare
+  # Read an export declaration. Its named bindings are used later to generate the selected module
+  # format.
+  # Example    @parseShare()
   parseShare: ->
     t = @i
     @next()
@@ -2236,25 +2544,30 @@ class Parser
     node
 
   # the CommonJS form of a share statement (module.exports assignments), kept byte-identical
+  # Method · Parser.shareDesugar
+  # Lower a share declaration into the module operations required by the compiler.
+  # Example    @shareDesugar e, source, t
   shareDesugar: (e, source, t) ->
+    # Function · exportsRef
+    # Create the exports reference used when lowering a shared name into a CommonJS binding.
+    # Example    exportsRef()
     exportsRef = => @c new CS.MemberAccessOp(@c(new CS.Identifier('module'), e), 'exports'), e
-    if e instanceof CS.ObjectInitialiser and e.members.length > 0
-      allNamed = yes
-      for m in e.members
-        allNamed = no unless m.key instanceof CS.Identifier or m.key instanceof CS.String
-      if allNamed
-        assigns = for m in e.members
-          value = if source?
-            req = @c new CS.FunctionApplication(@c(new CS.Identifier('require'), source), [source]), source
-            @c new CS.MemberAccessOp(req, m.key.data), m
-          else
-            m.expression
-          @c new CS.AssignOp(@c(new CS.MemberAccessOp(exportsRef(), m.key.data), m), value), m
-        return @rp new CS.Block(assigns), t
+    if CS.isNamedShare e
+      assigns = for m in e.members
+        value = if source?
+          req = @c new CS.FunctionApplication(@c(new CS.Identifier('require'), source), [source]), source
+          @c new CS.MemberAccessOp(req, m.key.data), m
+        else
+          m.expression
+        @c new CS.AssignOp(@c(new CS.MemberAccessOp(exportsRef(), m.key.data), m), value), m
+      return @rp new CS.Block(assigns), t
     @rp new CS.AssignOp(exportsRef(), e), t
 
   # ---- modules, structs and types (grammar.pegjs:1418-1544) -----------------
 
+  # Method · Parser.parseModule
+  # Parse module at the current input position.
+  # Example    @parseModule()
   parseModule: ->
     t = @i
     @next()
@@ -2269,6 +2582,9 @@ class Parser
     @expectDedent()
     @rp new CS.Module(ident, block), t
 
+  # Method · Parser.parseStructDef
+  # Parse struct def at the current input position.
+  # Example    @parseStructDef()
   parseStructDef: ->
     t = @i
     @next()
@@ -2289,6 +2605,9 @@ class Parser
     s
 
   # typeBlock: "{" members "}" or an indented member list
+  # Method · Parser.parseTypeBlock
+  # Parse type block at the current input position.
+  # Example    @parseTypeBlock()
   parseTypeBlock: ->
     members = []
     if @at T.LBRACE
@@ -2310,10 +2629,13 @@ class Parser
       @skip()
       members = @parseTypeBlockMembers()
       @expectDedent()
-    else if isWordKind @kind()
-      members = @parseTypeBlockMembers()
+    otherwise
+      @fail "expected a type block, found #{@describe @i}", nothing, {code: "MS1123", why: "A struct needs an indented member list or braces.", fix: "Indent the fields on the next line or use {} for an empty struct."}
     {properties: members, nodeType: 'members'}
 
+  # Method · Parser.parseTypeBlockMembers
+  # Parse type block members at the current input position.
+  # Example    @parseTypeBlockMembers()
   parseTypeBlockMembers: ->
     members = []
     loop
@@ -2340,6 +2662,10 @@ class Parser
     members
 
   # typeExpr = primaryTypeFunction / typeFunction / typeBlock / typeIdentifier
+  # Method · Parser.parseTypeExpr
+  # Read an annotation independently from runtime expression parsing. The type checker needs the
+  # structure even though emitted JavaScript omits it.
+  # Example    @parseTypeExpr()
   parseTypeExpr: ->
     k = @kind()
     if k is T.LBRACE or (k is NEWLINE and @kindAt(@i + 1) is INDENT)
@@ -2367,6 +2693,9 @@ class Parser
     @parseTypeFunctionTail [id]
 
   # `A * B -> C` or `A -> C` after the first argument type; otherwise the type itself
+  # Method · Parser.parseTypeFunctionTail
+  # Parse type function tail at the current input position.
+  # Example    @parseTypeFunctionTail [void_]
   parseTypeFunctionTail: (args) ->
     while @at T.STAR
       @next()
@@ -2380,6 +2709,9 @@ class Parser
     args[0]
 
   # returnTypeExpr = typeBlock / "(" typeFunction ")" / typeIdentifier
+  # Method · Parser.parseReturnTypeExpr
+  # Parse return type expr at the current input position.
+  # Example    @parseReturnTypeExpr()
   parseReturnTypeExpr: ->
     k = @kind()
     if k is T.LBRACE or (k is NEWLINE and @kindAt(@i + 1) is INDENT)
@@ -2396,7 +2728,9 @@ class Parser
       return inner
     @parseTypeIdentifier()
 
+  # Method · Parser.parseTypeIdentifier
   # typeIdentifier: typeRef typeArguments? "?"? "[]"? "?"? "..."?
+  # Example    @parseTypeIdentifier()
   parseTypeIdentifier: ->
     t = @i
     unless isWordKind @kind()
@@ -2437,6 +2771,9 @@ class Parser
     @rp typeIdentifierNode(obj), t
 
   # "<" typeExpr ((","|"*") typeExpr)* ">"
+  # Method · Parser.parseTypeArgumentList
+  # Parse type argument list at the current input position.
+  # Example    @parseTypeArgumentList()
   parseTypeArgumentList: ->
     @expect T.LT, '<'
     args = [@parseTypeExpr()]
@@ -2447,6 +2784,9 @@ class Parser
     args
 
   # a `>` that may be the first half of a `>>` or `>>>` token (nested generics)
+  # Method · Parser.expectGt
+  # Consume one closing angle bracket at a time so nested generic types can share a shift token.
+  # Example    @expectGt()
   expectGt: ->
     k = @kind()
     if k is T.GT
@@ -2464,9 +2804,18 @@ class Parser
 # ---------------------------------------------------------------------------
 # Public API: same surface as the PEG parser module (lib/parser.js)
 # ---------------------------------------------------------------------------
+# Function · parse
+# @reference syntax
+# A parser groups tokens according to grammar rules. Each call starts a fresh parser for one
+# source string and returns a program tree. Request raw mode to inspect source spelling and
+# positions. An unfinished expression produces a syntax error before any JavaScript runs.
+# Example    tree = parse 'present 42', {raw: yes}
 parse = (src, options) ->
   parser = new Parser src, options
   parser.parseProgram()
 
+# Function · createInterpolation
+# Build an interpolation expression from the supplied sequence of text and value nodes.
+# Example    createInterpolation es
 createInterpolation = (es) -> createInterpolationIn es, yes
 module.exports = {parse, Parser, SyntaxError: MambaSyntaxError, foldBinaryExpr, createInterpolation}

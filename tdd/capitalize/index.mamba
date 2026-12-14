@@ -1,3 +1,7 @@
+# MambaScript · index.mamba
+# Support capitalize with the index module.
+# Entry points and helpers    capitalize
+
 # --- Directions
 # Write a function that accepts a string.  The function should
 # capitalize the first letter of each word in the string then
@@ -7,9 +11,16 @@
 #   capitalize('a lazy fox') --> 'A Lazy Fox'
 #   capitalize('look, it is working!') --> 'Look, It Is Working!'
 
+# Function · capitalize
+# Turn each word's initial character into a capital while keeping the remainder in order.
+# In the body    .join(' ')
+# Example    capitalize str
 capitalize = (str :: String) ->
   str
     .split(' ')
+    # Callback · str.split(' ') .map
+    # In capitalize, the callback evaluates word[0].toUpperCase() + word.substr(1, word.length - 1).
+    # Example    word[0].toUpperCase() + word.substr(1, word.length - 1)
     .map((word) -> word[0].toUpperCase() + word.substr(1, word.length - 1))
     .join(' ')
 

@@ -1,45 +1,86 @@
+# MambaScript · types.spec.mamba
+# Exercise types through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/types.spec.mamba
+
 # The type checker as a language feature: annotations, structs, nullable, arrays, function types,
 # generics, implements, modes. Both parsers.
-{parsers, MambaScript, agree} = require './_support'
+{parsers, MambaScript, agree, first} = require './_support'
 
 # compile with the checker in error mode; returns the thrown error or null
+# Function · check
+# Run MambaScript.parse on the check input so types can check how the compiler handles it.
+# In the body    {error: e, warnings}
+# Example    check src, parser
 check = (src, parser, mode = 'error') ->
   warnings = []
   try
+    # Function · warn
+    # Append the next entry to warnings in encounter order so check can inspect what happened during
+    # the callback.
+    # Example    warn m
     MambaScript.parse src, {parser, typeCheck: mode, raw: yes, optimise: no, filename: 'inline.mamba', warn: (m) -> warnings.push m}
     {error: null, warnings}
   catch e
     {error: e, warnings}
 
+# Function · passes
+# Require the selected parser to accept the source without a diagnostic.
+# First step    {error} = check src, parser
+# Example    passes "x :: Int = 1\nx = 2", parser
 passes = (src, parser) ->
   {error} = check src, parser
   expect(error?.message ? null).toBe null
 
+# Function · fails
+# Require the selected parser to reject the source and explain the mismatch.
+# First step    {error} = check src, parser
+# Example    fails "x :: Int = 'a'", parser, /declared as Int.*String/
 fails = (src, parser, pattern) ->
   {error} = check src, parser
   expect(error).not.toBe null
   expect(error.message).toMatch pattern if pattern
   return
 
+# Suite · types (%s)
+# Includes annotations, a declared variable must keep its type.
+# Example    npm test -- --runInBand tdd/lang/types.spec.mamba
 describe.each(parsers) 'types (%s)', (parser) ->
+  # Suite · annotations
+  # Includes a declared variable must keep its type, untyped values flow anywhere (gradual typing).
+  # Example    npm test -- --runInBand tdd/lang/types.spec.mamba
   describe 'annotations', ->
+    # Test · a declared variable must keep its type
+    # Check the annotated program against the strict type checker.
+    # Example    passes "x :: Int = 1\nx = 2", parser
     it 'a declared variable must keep its type', ->
       passes "x :: Int = 1\nx = 2", parser
       fails "x :: Int = 'a'", parser, /declared as Int.*String/
       fails "x :: Int = 1\nx = 'later'", parser, /Int/
 
+    # Test · Int, Float and Number form a chain; String and Boolean are separate
+    # Check the annotated program against the strict type checker.
+    # Example    passes "a :: Float = 1\nb :: Number = 1.5\nc :: Boolean = yes\nd :: String = 'x'", parser
     it 'Int, Float and Number form a chain; String and Boolean are separate', ->
       passes "a :: Float = 1\nb :: Number = 1.5\nc :: Boolean = yes\nd :: String = 'x'", parser
       fails "n :: Int = 1.5", parser, /Int/
       fails "b :: Boolean = 'yes'", parser, /Boolean/
 
+    # Test · untyped values flow anywhere (gradual typing)
+    # Check the annotated program against the strict type checker.
+    # Example    passes "anything = JSON.parse '1'\nn :: Int = anything", parser
     it 'untyped values flow anywhere (gradual typing)', ->
       passes "anything = JSON.parse '1'\nn :: Int = anything", parser
 
+    # Test · nullable types accept nothing; plain types do not
+    # Check the annotated program against the strict type checker.
+    # Example    passes "x :: Int? = nothing\nx = 3", parser
     it 'nullable types accept nothing; plain types do not', ->
       passes "x :: Int? = nothing\nx = 3", parser
       fails "y :: Int = nothing", parser, /Int/
 
+    # Test · an unknown type name is reported, with nearby names
+    # Setup    {error} = check "x :: Wat = nothing", parser
+    # Example    expect(error.message).toMatch /Wat is not a known type/
     it 'an unknown type name is reported, with nearby names', ->
       {error} = check "x :: Wat = nothing", parser
       expect(error.message).toMatch /Wat is not a known type/
@@ -53,22 +94,34 @@ describe.each(parsers) 'types (%s)', (parser) ->
       expect(objectError.message).toMatch /declared as Object/
       expect(objectError.message).not.toMatch /not a known type/
 
+    # Test · arrays of a type
+    # Check the annotated program against the strict type checker.
+    # Example    passes "xs :: Int[] = [1, 2]\nnames :: String[] = []", parser
     it 'arrays of a type', ->
       passes "xs :: Int[] = [1, 2]\nnames :: String[] = []", parser
       fails "xs :: Int[] = ['two']", parser, /Int\[\]/
       fails "xs :: Int[] = [1]\nxs = ['a']", parser, /Int\[\]/
 
+    # Test · a mixed array literal is rejected; it fits Any[]; objects differing in optional members fit a struct array
+    # Check the annotated program against the strict type checker.
+    # Example    fails "xs :: Int[] = [1, 'two']", parser, /list of mixed values \(Int, String\)/
     it 'a mixed array literal is rejected; it fits Any[]; objects differing in optional members fit a struct array', ->
       fails "xs :: Int[] = [1, 'two']", parser, /list of mixed values \(Int, String\)/
       passes "xs :: Any[] = [1, 'two']", parser
       passes "struct Day\n  id :: String\n  chips :: String[]?\ndays :: Day[] = [{id: 'a', chips: ['x']}, {id: 'b'}]", parser
       fails "struct Day\n  id :: String\n  chips :: String[]?\ndays :: Day[] = [{id: 'a'}, {id: 2}]", parser, /Day\[\]/
 
+    # Test · an if or consider used as a value must agree with the annotation in every branch
+    # Check the annotated program against the strict type checker.
+    # Example    fails "n :: Int = if yes then 1 else ''", parser, /Int.*Mixed/
     it 'an if or consider used as a value must agree with the annotation in every branch', ->
       fails "n :: Int = if yes then 1 else ''", parser, /Int.*Mixed/
       passes "n :: Int = if yes then 1 else 2", parser
       fails "arr :: Number[] = (i for i in [1, 2, ''])", parser, /list of mixed values/
 
+    # Test · nested array types: T[][] and deeper
+    # Check the annotated program against the strict type checker.
+    # Example    fails "grid :: String[][] = ['a']", parser, /String\[\]\[\], but this value is String\[\]/
     it 'nested array types: T[][] and deeper', ->
       passes "grid :: String[][] = [['a'], ['b', 'c']]\ncube :: Int[][][] = [[[1]]]\nempty :: Int[][] = []", parser
       fails "grid :: String[][] = ['a']", parser, /String\[\]\[\], but this value is String\[\]/
@@ -79,38 +132,72 @@ describe.each(parsers) 'types (%s)', (parser) ->
       passes "sum = (m :: Int[][]) :: Int -> 0\nsum [[1], [2]]\nstruct Board\n  cells :: String[][]\nb :: Board = {cells: [['x']]}\nm :: Int[][]? = nothing\nstruct Box<T>\n  value :: T\nbx :: Box<Int[][]> = {value: [[1]]}", parser
       fails "sum = (m :: Int[][]) :: Int -> 0\nsum [1, 2]", parser, /expected Int\[\]\[\], but this value is Int\[\]/
 
+    # Test · structural object types
+    # Check the annotated program against the strict type checker.
+    # Example    passes "p :: {x :: Int, y :: Int} = {x: 1, y: 2}", parser
     it 'structural object types', ->
       passes "p :: {x :: Int, y :: Int} = {x: 1, y: 2}", parser
       fails "p :: {x :: Int, y :: Int} = {x: 1}", parser, /y/
 
+  # Suite · functions
+  # Includes parameter and return types are checked at the call and in the body, function types on
+  # variables, in both spellings.
+  # Example    npm test -- --runInBand tdd/lang/types.spec.mamba
   describe 'functions', ->
+    # Test · parameter and return types are checked at the call and in the body
+    # Check the annotated program against the strict type checker.
+    # Example    passes "add = (a :: Int, b :: Int) :: Int -> a + b\nadd 1, 2", parser
     it 'parameter and return types are checked at the call and in the body', ->
       passes "add = (a :: Int, b :: Int) :: Int -> a + b\nadd 1, 2", parser
       fails "add = (a :: Int, b :: Int) :: Int -> a + b\nadd 1, 'x'", parser, /Int/
       fails "f = (n :: Int) :: String -> n", parser, /String/
 
+    # Test · function types on variables, in both spellings
+    # Check the annotated program against the strict type checker.
+    # Example    fails "f :: (Int) -> Int = (a) -> 'no'", parser, /Int/
     it 'function types on variables, in both spellings', ->
       passes "f :: (Int, Int) -> Int = (a, b) -> a + b\ng :: Int * Int -> Int = (a, b) -> a * b", parser
       fails "f :: (Int) -> Int = (a) -> 'no'", parser, /Int/
 
+    # Test · a callback passed to a typed parameter is checked
+    # Exercise annotation checking for “a callback passed to a typed parameter is checked” as part of
+    # compiling this fixture.
+    # Example    npm test -- --runInBand tdd/lang/types.spec.mamba
     it 'a callback passed to a typed parameter is checked', ->
       fails "each = (xs :: Int[], f :: (Int) -> Int) -> f x for x in xs\neach [1], (x) -> 'bad'", parser, /Int/
 
+  # Suite · structs and blueprints
+  # Includes struct declares a named structural type, implements checks a blueprint against a struct.
+  # Example    npm test -- --runInBand tdd/lang/types.spec.mamba
   describe 'structs and blueprints', ->
+    # Test · struct declares a named structural type
+    # Setup    src = "struct Point\n  x :: Int\n  y :: Int\np :: Point = {x: 1, y: 2}"
+    # Example    passes src, parser
     it 'struct declares a named structural type', ->
       src = "struct Point\n  x :: Int\n  y :: Int\np :: Point = {x: 1, y: 2}"
       passes src, parser
       fails "struct Point\n  x :: Int\n  y :: Int\np :: Point = {x: 1}", parser, /y/
 
+    # Test · implements checks a blueprint against a struct
+    # Exercise annotation checking for “implements checks a blueprint against a struct” as part of
+    # compiling this fixture.
+    # Example    npm test -- --runInBand tdd/lang/types.spec.mamba
     it 'implements checks a blueprint against a struct', ->
       passes "struct Named\n  name :: String\nblueprint User implements Named\n  name :: String\n  constructor: (@name) ->", parser
       fails "struct Named\n  name :: String\nblueprint G implements Named\n  name :: Int\n  constructor: ->", parser, /name/
 
+    # Test · a blueprint must define every member of the struct it implements
+    # Exercise annotation checking for “a blueprint must define every member of the struct it
+    # implements” as part of compiling this fixture.
+    # Example    npm test -- --runInBand tdd/lang/types.spec.mamba
     it 'a blueprint must define every member of the struct it implements', ->
       fails "struct Named\n  name :: String\nblueprint Ghost implements Named\n  constructor: ->", parser, /Ghost implements Named but does not define name/
       passes "struct Named\n  name :: String\nblueprint U implements Named\n  constructor: (@name) ->", parser
       passes "struct Greeter\n  greet :: () -> String\nblueprint G implements Greeter\n  greet: -> 'hi'", parser
 
+    # Test · a member the type does not have is an error: structs, blueprint instances and @
+    # Check the annotated program against the strict type checker.
+    # Example    fails "struct Point\n  x :: Int\nf = (p :: Point) -> p.q", parser, /Point has no member q/
     it 'a member the type does not have is an error: structs, blueprint instances and @', ->
       fails "struct Point\n  x :: Int\n  y :: Int\np :: Point = {x: 1, y: 2}\nz = p.z", parser, /Point has no member z/
       fails "struct Point\n  x :: Int\nf = (p :: Point) -> p.q", parser, /Point has no member q/
@@ -120,56 +207,166 @@ describe.each(parsers) 'types (%s)', (parser) ->
       fails "blueprint A\n  constructor: -> @a = 1\nblueprint B inheritsFrom A\n  constructor: -> @b = 2\nx :: A = make B\ny = x.b", parser, /A has no member b/
       passes "struct Point\n  x :: Int\np :: Point = {x: 1}\ns = p.toString()\nh = p.hasOwnProperty 'x'", parser
 
+    # Test · inherited fluent methods preserve the receiver without weakening member checks
+    # Exercise a grandchild, a sibling and the base instance against one shared method definition.
+    # Example    a deposit on Savings still permits addInterest, while Account rejects it.
+    it 'specializes a direct receiver return at each call site', ->
+      accounts = '''
+        blueprint Account
+          constructor: (@balance = 0) ->
+          deposit: (amount :: Int) ->
+            panic 'invalid' unless amount > 0
+            @balance += amount
+            @
+          identity: -> return @
+          nested: ->
+            callback = -> return make Account
+            count :: Int
+            count = 1
+            return @ if count is 1
+            @
+          touch: => @
+        blueprint Savings inheritsFrom Account
+          addInterest: -> @balance * 2
+        blueprint Bonus inheritsFrom Savings
+          bonus: -> 3
+        blueprint Checking inheritsFrom Account
+          check: -> 'ok'
+        account = make Account
+        saver = make Savings
+        gold = make Bonus
+        other = make Checking
+      '''
+      chain = accounts + "\npresent saver.deposit(100).identity().touch().addInterest()"
+      passes chain, parser
+      passes accounts + "\nsaver.nested().addInterest()", parser
+      expect(first(chain, parser)).toBe 200
+      passes accounts + "\ngold.deposit(1).bonus()\nother.deposit(2).check()", parser
+      fails accounts + "\nsaver.deposit(1).addInterest()\naccount.deposit(1).addInterest()", parser, /Account has no member addInterest/
+      fails accounts + "\ngold.deposit(1).addInterst()", parser, /Bonus has no member addInterst/
+      fails accounts + "\nsaver.deposit('bad').addInterest()", parser, /Int.*String/
+      return
+
+    # Test · returning a different object does not imply a fluent contract
+    # Keep an explicit result type, an alternate exit or an overriding body from borrowing child members.
+    # Example    copy returns a new Parent, which cannot call a Child method.
+    it 'keeps ordinary results and overrides distinct from the receiver', ->
+      base = '''
+        blueprint Parent
+          copy: -> make Parent
+          declared: () :: Parent -> @
+          separate :: () -> Parent
+          separate: -> @
+          paused: ->
+            waitForIt work()
+            @
+          sequence: ->
+            yield 1
+            @
+          iterate: ->
+            forEvery waitForIt item from items
+              present item
+            @
+          choose: (flag) ->
+            return make Parent if flag
+            @
+          fluent: -> @
+        blueprint Child inheritsFrom Parent
+          fluent: -> make Parent
+          childOnly: -> 1
+        c = make Child
+      '''
+      passes base, parser
+      forEvery call in ['copy()', 'declared()', 'separate()', 'choose(yes)', 'fluent()', 'paused()', 'sequence()', 'iterate()']
+        fails base + "\nc.#{call}.childOnly()", parser, /Parent has no member childOnly/
+      return
+
+    # Test · members a blueprint defines anywhere are known: methods in any order, @ assignments in methods, :: patching, inheritance,…
+    # Check the annotated program against the strict type checker.
+    # Example    passes "blueprint P\np = make P\nP::late = -> 'late'\nx = p.late()", parser
     it 'members a blueprint defines anywhere are known: methods in any order, @ assignments in methods, :: patching, inheritance, implements', ->
       passes "blueprint Dog\n  constructor: (@name) ->\n  rename: (n) -> @nick = n\n  show: -> @nick\n  a: -> @b()\n  b: -> 1\nd = make Dog 'rex'\nd.speak = 1\nd.nick\nd.a()", parser
       passes "blueprint P\np = make P\nP::late = -> 'late'\nx = p.late()", parser
       passes "blueprint A\n  constructor: (@a) ->\nblueprint B inheritsFrom A\n  constructor: -> super 1\n  f: -> @a\nb = make B\nv = b.a", parser
       passes "struct Named\n  name :: String\nblueprint U implements Named\n  constructor: (@name) ->\nu = make U 'a'\nv = u.name", parser
 
+    # Test · a blueprint with an unknown parent, a plain object literal and an Any value stay open
+    # Check the annotated program against the strict type checker.
+    # Example    passes "o = {a: 1}\nb = o.b\no.c = 3\nx = JSON.parse '{}'\ny = x.anything", parser
     it 'a blueprint with an unknown parent, a plain object literal and an Any value stay open', ->
       passes "blueprint AppError inheritsFrom Error\n  constructor: (@code) ->\ne = make AppError 1\nm = e.message", parser
       passes "blueprint Form inheritsFrom React.Component\n  render: -> @props.name\nf = make Form\nf.setState {}", parser
       passes "o = {a: 1}\nb = o.b\no.c = 3\nx = JSON.parse '{}'\ny = x.anything", parser
 
+    # Test · a member the program gives an instance from outside is not a typo (structs stay strict)
+    # Exercise annotation checking for “a member the program gives an instance from outside is not a
+    # typo (structs stay strict)” as part of compiling this fixture.
+    # Example    npm test -- --runInBand tdd/lang/types.spec.mamba
     it 'a member the program gives an instance from outside is not a typo (structs stay strict)', ->
       passes "blueprint Doc\n  save: -> @model.put @\nblueprint Store\n  hydrate: (row) ->\n    d = make Doc\n    Object.defineProperty d, 'model', {value: this}\n    d", parser
       fails "struct Point\n  x :: Int\np :: Point = {x: 1}\no = {}\no.z = 1\nq = p.z", parser, /Point has no member z/
 
+    # Test · typed constructor parameters give make its argument types
+    # Check the annotated program against the strict type checker.
+    # Example    passes "blueprint G\n  constructor: (@name) ->\ng = make G 5", parser
     it 'typed constructor parameters give make its argument types', ->
       fails "blueprint G\n  constructor: (@name :: String) ->\ng = make G 5", parser, /expected String, but this value is Int/
       passes "blueprint G\n  constructor: (@name :: String, @age :: Int = 1) ->\ng = make G 'Ana', 2", parser
       passes "blueprint G\n  constructor: (@name) ->\ng = make G 5", parser
 
+    # Test · a rest @ parameter is an array member, and make checks the other arguments
+    # Exercise annotation checking for “a rest @ parameter is an array member, and make checks the
+    # other arguments” as part of compiling this fixture.
+    # Example    npm test -- --runInBand tdd/lang/types.spec.mamba
     it 'a rest @ parameter is an array member, and make checks the other arguments', ->
       passes "blueprint Guild\n  constructor: (@members...) ->\n  size: -> @members.length\ng = make Guild 1, 2\nn = g.size()", parser
       fails "blueprint Guild\n  constructor: (@members...) ->\n  bad: ->\n    s :: String = @members", parser, /Any\[\]/
       passes "blueprint G\n  constructor: (@tag :: String, @names...) ->\ng = make G 'ok', 1, 2", parser
       fails "blueprint G\n  constructor: (@tag :: String, @names...) ->\ng = make G 1", parser, /expected String, but this value is Int/
 
+    # Test · the instance carries the constructor\'s @ members, so it can be destructured
+    # Exercise annotation checking for “the instance carries the constructor\'s @ members, so it can be
+    # destructured” as part of compiling this fixture.
+    # Example    npm test -- --runInBand tdd/lang/types.spec.mamba
     it 'the instance carries the constructor\'s @ members, so it can be destructured', ->
       passes "blueprint Point\n  constructor: (@x, @y) ->\npt = make Point 3, 4\n{x, y} = pt", parser
       passes "blueprint Point\n  constructor: (x) ->\n    @x = x\npt = make Point 3\n{x} = pt", parser
       passes "blueprint Player\n  constructor: (options) -> {@name, @level} = options\np = make Player {name: 'Cy', level: 2}\nv = p.name", parser
       passes "blueprint Generated\n  forEvery name in ['red']\n    @::[name] = -> 1\ng = make Generated\nv = g.red()", parser
 
+    # Test · @ inside a plain -> callback is Any; inside a method it is the instance
+    # Exercise annotation checking for “@ inside a plain -> callback is Any; inside a method it is the
+    # instance” as part of compiling this fixture.
+    # Example    npm test -- --runInBand tdd/lang/types.spec.mamba
     it '@ inside a plain -> callback is Any; inside a method it is the instance', ->
       passes "struct OS\n  id :: Int\nf = (o :: OS) -> o.id\ns = {get: (cb) -> cb.call {id: 1}}\ns.get -> f @", parser
       fails "struct OS\n  id :: Int\nf = (o :: OS) -> o.id\nblueprint K\n  name :: String\n  m: -> f @", parser, /expected OS/
 
+    # Test · a pattern member with a default may be missing from a literal; one without may not
+    # Check the annotated program against the strict type checker.
+    # Example    passes "{width, height = width} = {width: 8}", parser
     it 'a pattern member with a default may be missing from a literal; one without may not', ->
       passes "{width, height = width} = {width: 8}", parser
       fails "{missingKey} = {a: 1}", parser, /missingKey/
 
+    # Test · a nullable array member (T[]?) is optional
+    # Check the annotated program against the strict type checker.
+    # Example    passes "struct Day\n  id :: String\n  chips :: String[]?\nd :: Day = {id: 'c'}", parser
     it 'a nullable array member (T[]?) is optional', ->
       passes "struct Day\n  id :: String\n  chips :: String[]?\nd :: Day = {id: 'c'}", parser
       fails "struct Day\n  chips :: String[]?\nd :: Day = {chips: 1}", parser, /Day/
 
+    # Test · generic functions declared on two lines, called with or without type arguments
+    # Check the annotated program against the strict type checker.
+    # Example    passes "parseInt<T> :: String -> T\nn = parseInt '3'", parser
     it 'generic functions declared on two lines, called with or without type arguments', ->
       passes "parseInt<T> :: String -> T\nn = parseInt '3'", parser
       passes "identity<T> :: T -> T\nidentity = (x) -> x\ny :: Int = identity<Int> 5\nz = identity 5", parser
       fails "identity<T> :: T -> T\nidentity = (x) -> x\ny :: String = identity<Int> 5", parser, /String.*Int/
 
-    # the PEG fallback does not parse the one-line generic declaration (todos.md)
+    # Test · generic functions declared on one line, with structural and generic return types
+    # Check the annotated program against the strict type checker.
+    # Example    passes "identity<T> :: T -> T = (x) -> x\ny :: Int = identity<Int> 5\nz = identity 5", parser
     it 'generic functions declared on one line, with structural and generic return types', ->
       return unless parser is 'fast'
       passes "identity<T> :: T -> T = (x) -> x\ny :: Int = identity<Int> 5\nz = identity 5", parser
@@ -178,23 +375,45 @@ describe.each(parsers) 'types (%s)', (parser) ->
       passes "struct Box<T>\n  value :: T\nwrap<T> :: T -> Box<T> = (v) -> {value: v}\nb :: Box<Int> = wrap<Int> 1", parser
       fails "struct Box<T>\n  value :: T\nwrap<T> :: T -> Box<T> = (v) -> {value: v}\nb :: Box<String> = wrap<Int> 1", parser, /Box<String>.*Box<Int>/
 
+    # Test · generics instantiated with an array type keep the array
+    # Check the annotated program against the strict type checker.
+    # Example    passes "struct Box<T>\n  value :: T\nwords :: Box<String[]> = {value: ['one']}", parser
     it 'generics instantiated with an array type keep the array', ->
       passes "struct Box<T>\n  value :: T\nwords :: Box<String[]> = {value: ['one']}", parser
       fails "struct Box<T>\n  value :: T\nwords :: Box<String[]> = {value: 1}", parser, /Box<String\[\]>/
 
+    # Test · generic structs are instantiated at the use site
+    # Check the annotated program against the strict type checker.
+    # Example    passes "struct Box<T>\n  value :: T\nb :: Box<Int> = {value: 1}", parser
     it 'generic structs are instantiated at the use site', ->
       passes "struct Box<T>\n  value :: T\nb :: Box<Int> = {value: 1}", parser
       fails "struct Box<T>\n  value :: T\nb :: Box<Int> = {value: 'x'}", parser, /Int/
 
+    # Test · a redeclaration with another type is an error; plain reassignment is not
+    # Check the annotated program against the strict type checker.
+    # Example    fails "x :: Int = 1\nx :: String = 'a'", parser, /x/
     it 'a redeclaration with another type is an error; plain reassignment is not', ->
       fails "x :: Int = 1\nx :: String = 'a'", parser, /x/
       passes "x :: Int = 1\nx = 2", parser
 
+  # Suite · odd shapes the checker must survive
+  # Run related cases under the same fixture and compiler options.
+  # Example    npm test -- --runInBand tdd/lang/types.spec.mamba
   describe 'odd shapes the checker must survive', ->
-    it 'make of a parenthesised call expression (the PEG fallback rejects the form)', ->
-      passes "blueprint Dog\n  constructor: (@n) ->\n  describe: -> @n\nd = make(Dog 'x', 4)\nd.describe()", parser if parser is 'fast'
+    # Test · make of a parenthesised call expression
+    # Check that a factory call can supply a constructor.
+    # Example    npm test -- --runInBand tdd/lang/types.spec.mamba
+    it 'make of a parenthesised call expression', ->
+      passes "blueprint Dog\n  constructor: (@n) ->\n  describe: -> @n\nd = make(Dog 'x', 4)\nd.describe()", parser
 
+  # Suite · modes
+  # Includes warn mode reports and continues; off mode skips the checker, the message names the file,
+  # position, both types and a fix.
+  # Example    npm test -- --runInBand tdd/lang/types.spec.mamba
   describe 'modes', ->
+    # Test · warn mode reports and continues; off mode skips the checker
+    # Setup    {error, warnings} = check "x :: Int = 'a'", parser, 'warn'
+    # Example    expect(error).toBe null
     it 'warn mode reports and continues; off mode skips the checker', ->
       {error, warnings} = check "x :: Int = 'a'", parser, 'warn'
       expect(error).toBe null
@@ -204,6 +423,9 @@ describe.each(parsers) 'types (%s)', (parser) ->
       expect(error).toBe null
       expect(warnings).toEqual []
 
+    # Test · the message names the file, position, both types and a fix
+    # Setup    {error} = check "age :: Int = 'thirty'", parser
+    # Example    expect(error.message).toMatch /inline\.mamba:1:\d+\s+TypeError/
     it 'the message names the file, position, both types and a fix', ->
       {error} = check "age :: Int = 'thirty'", parser
       expect(error.message).toMatch /inline\.mamba:1:\d+\s+TypeError/
@@ -211,13 +433,377 @@ describe.each(parsers) 'types (%s)', (parser) ->
       expect(error.message).toMatch /String/
       expect(error.message).toMatch /Fix:/
 
+  # Suite · output
+  # Includes types leave no trace in the JavaScript, parity.
+  # Example    npm test -- --runInBand tdd/lang/types.spec.mamba
   describe 'output', ->
+    # Test · types leave no trace in the JavaScript
+    # Setup    out = MambaScript.js MambaScript.compile ast, {bare: yes}
+    # Example    expect(out).not.toMatch /Int/
     it 'types leave no trace in the JavaScript', ->
       ast = MambaScript.parse "n :: Int = 3\nf = (a :: Int) :: Int -> a", {parser, typeCheck: 'error', raw: yes, optimise: yes}
       out = MambaScript.js MambaScript.compile ast, {bare: yes}
       expect(out).not.toMatch /Int/
       expect(out).toMatch /n = 3;/
 
+    # Test · parity
+    # Compare the two parsers on the same input to catch a change that only one parser accepts.
+    # Example    npm test -- --runInBand tdd/lang/types.spec.mamba
     it 'parity', ->
       agree "struct P<T>\n  v :: T\nx :: Int? = nothing\nf = (a :: Int, b :: String[]) :: P<Int> -> {v: a}\nblueprint C implements P\n  v :: Int\n  constructor: (@v) ->"
   return
+
+# Suite · nested heterogeneous records (%s)
+# Includes still rejects a mixed row assigned to a concrete number matrix.
+# Example    npm test -- --runInBand tdd/lang/types.spec.mamba
+describe.each(parsers) 'nested heterogeneous records (%s)', (parser) ->
+  # Test · does not diagnose the identical inferred array as incompatible with itself
+  # Check the full result for “does not diagnose the identical inferred array as incompatible with
+  # itself”, including the contents of any nested values.
+  # Example    expect(result.error).toBeNull()
+  it 'does not diagnose the identical inferred array as incompatible with itself', ->
+    result = check 'initial = -> {region: "All", rows: [["East", 500], ["East", -120], ["West", 100]]}', parser
+    expect(result.error).toBeNull()
+    expect(result.warnings).toEqual []
+
+  # Test · still rejects a mixed row assigned to a concrete number matrix
+  # Setup    result = check 'rows :: Number[][] = [["East", 500]]', parser
+  # Example    expect(result.error).toBeTruthy()
+  it 'still rejects a mixed row assigned to a concrete number matrix', ->
+    result = check 'rows :: Number[][] = [["East", 500]]', parser
+    expect(result.error).toBeTruthy()
+
+# Suite · Generic declarations and required parameters (%s)
+# Includes binds inline generic parameters before parsing the return type, uses the child constructor
+# signature when a blueprint adds a field.
+# Example    npm test -- --runInBand tdd/lang/types.spec.mamba
+describe.each([['fast'], ['peg']]) 'Generic declarations and required parameters (%s)', (parser) ->
+  # Test · binds inline generic parameters before parsing the return type
+  # Setup    source = 'first<T> :: T[] -> T = (list) -> list[0]\nanswer = first [1, 2]'
+  # Example    expect(tree.body.statements[0].assignee.typeArguments[0].identifier.typeRef).toBe 'T'
+  it 'binds inline generic parameters before parsing the return type', ->
+    source = 'first<T> :: T[] -> T = (list) -> list[0]\nanswer = first [1, 2]'
+    tree = MambaScript.parse source, {parser, raw: yes, typeCheck: 'error'}
+    expect(tree.body.statements[0].assignee.typeArguments[0].identifier.typeRef).toBe 'T'
+    return
+
+  # Test · uses the child constructor signature when a blueprint adds a field
+  # Setup    blueprint Animal
+  # Example    expect(-> compile "'sit'").not.toThrow()
+  it 'uses the child constructor signature when a blueprint adds a field', ->
+    source = """
+      blueprint Animal
+        constructor: (@name :: String) ->
+      blueprint Dog inheritsFrom Animal
+        constructor: (name, @trick :: String) -> super name
+      """
+    # Function · compile
+    # Use MambaScript.parse "#{source}\ndog = make Dog 'Rex', #{arg}", {parser, typeCheck: 'error'} to
+    # compute the value needed by types.spec.
+    # Example    MambaScript.compile ast, {bare: yes}
+    compile = (arg) -> MambaScript.parse "#{source}\ndog = make Dog 'Rex', #{arg}", {parser, typeCheck: 'error'}
+    # Callback · expect
+    # Delay execution until the assertion can confirm that “uses the child constructor signature when a
+    # blueprint adds a field” completes without an exception.
+    # Example    compile "'sit'"
+    expect(-> compile "'sit'").not.toThrow()
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “uses the child constructor signature when a
+    # blueprint adds a field” so a missing exception fails the test.
+    # Example    compile '5'
+    expect(-> compile '5').toThrow /TypeError/
+    return
+
+# Suite · Generic substitutions
+# Each use of a struct must get its own bindings regardless of declaration order.
+# Example    A page of numbers and a page of strings can coexist.
+describe.each(parsers) 'generic type isolation (%s)', (parser) ->
+  box = 'struct Box<T>\n  value :: T\n'
+  simple = 'y :: Box<String> = {value:"ok"}\n'
+
+  # Test · Unknown type constructors
+  # Route unresolved names through the requested diagnostic policy.
+  # Example    Nope<Int> reports the missing constructor even when Int is known.
+  it 'honours strict, warning and disabled modes for unknown generic names', ->
+    forEvery src in ['p :: Nope<Int> = 2',box + 'p :: Box<Nope> = {value:4}']
+      {error} = check src,parser
+      expect(error.name).toBe 'MambaTypeError'
+      expect(error.errors[0].code).toBe 'MS2010'
+      warned = check src,parser,'warn'
+      expect(warned.error).toBeNull()
+      expect(warned.warnings.join('\n')).toContain 'Nope'
+      expect(check(src,parser,'off')).toEqual {error:nothing,warnings:[]}
+    return
+
+  # Test · Nested arguments
+  # A substitution must preserve the inner type without changing the shared definition.
+  # Example    Box<Box<Int>> rejects a string in the inner box.
+  it 'checks nested bindings in both orders and rejects the wrong leaf', ->
+    outer = 'struct Outer<T>\n  inner :: Box<T>\na :: Outer<Int> = {inner:{value:3}}\n'
+    nested = 'x :: Box<Box<Int>> = {value:{value:7}}\n'
+    forEvery fragment in [outer,nested,'z :: Box<Int?> = {value:nothing}\n']
+      passes box + fragment + simple,parser
+      passes box + simple + fragment,parser
+    {error} = check box + simple + nested.replace('7','"wrong"'),parser
+    expect(error.errors[0].code).toBe 'MS2001'
+    expect(error.message).toContain 'Box<Box<Int>>'
+    return
+
+  # Test · Partial binding
+  # Missing arguments stay unconstrained while explicit arguments remain enforced.
+  # Example    Pair<Int> accepts a string only on its unbound right side.
+  it 'retains the declared type when another parameter is omitted', ->
+    pair = 'struct Pair<T,U>\n  left :: T\n  right :: U\n'
+    passes pair + 'x :: Pair<Int> = {left:1,right:"x"}',parser
+    fails pair + 'x :: Pair<Int> = {left:"x",right:1}',parser,/Pair<Int>/
+    return
+
+  # Test · Struct boundaries
+  # A missing body must never swallow a following declaration or infer an empty struct.
+  # Example    Use struct Empty {} to declare a type without fields.
+  it 'requires braces or an indented block after a struct name', ->
+    passes 'struct Empty {}',parser
+    passes 'struct Point {x :: Int}',parser
+    forEvery src in ['struct Empty','struct X implements Y','struct Point x :: Int','struct X\nnextValue = 1']
+      {error} = check src,parser
+      expect(error?.message).toMatch /SyntaxError/
+      expect(error.code).toBe 'MS1123' if parser is 'fast'
+    return
+
+  # Test · Parentheses and the void result
+  # Keep grouping distinct from an empty return type in both type and constructor arguments.
+  # Example    emit takes an integer and returns no value.
+  it 'erases grouped types and void arguments identically', ->
+    forEvery src in ['n :: (Int) = 4','emit :: Int -> () = (x) -> present x','a :: Box<(Int)> = 1','a :: Box<()> = 1']
+      agree src
+    passes 'n :: (Int) = 4',parser
+    fails 'n :: (Int) = "wrong"',parser,/Int/
+    return
+
+  # Test · Repeated grouping
+  # Each parser must retain the inner type in a generic binding even with extra parentheses.
+  # Example    Box<((Int))> accepts integers and rejects strings.
+  it 'keeps a redundantly grouped argument concrete', ->
+    src = box + 'x :: Box<((Int))> = {value:9}'
+    agree src
+    passes src,parser
+    fails src.replace('9','"wrong"'),parser,/Box<Int>/
+    return
+
+  # Test · Multiple interface requirements
+  # Each inherited field must be checked independently of its position.
+  # Example    A picture has dimensions and a caption.
+  it 'keeps both requirements on a struct implementing two shapes', ->
+    src = '''
+      struct Size
+        width :: Int
+      struct Caption
+        title :: String
+      struct Picture implements Size, Caption
+        width :: Int
+        title :: String
+      item :: Picture = {width:3,title:"Test"}
+    '''
+    agree src
+    passes src,parser
+    fails src.replace('title:"Test"','title:4'),parser,/Picture/
+    return
+
+# Suite · Pattern bindings and constructor resolution
+# Run every declaration against both front ends. Checking a later statement
+# exposes stale bindings that cannot be observed by compiling just the function.
+# Example    The label of a row and a later variable named label can differ.
+describe.each(parsers) 'binding boundaries (%s)', (parser) ->
+  # Test · Local array names
+  # A parameter shadows an existing variable and expires when its function ends.
+  # Example    The local count is an integer while the outer count is a string.
+  it 'keeps destructured names local without weakening their types', ->
+    pick = 'pick :: Int[] -> Int = ([count]) -> count\n'
+    passes pick + 'count :: String = "outer"',parser
+    passes 'count :: String = "outer"\n' + pick + 'count = "ok"',parser
+    passes 'pick = ([count]) -> count\ncount :: String = "outer"',parser
+    fails pick.trim() + ' = "bad"',parser,/declared as Int.*String/
+    return
+
+  # Test · Nested object aliases
+  # Resolve each input field before introducing its local alias, then check the
+  # returned value against the declared signature.
+  # Example    profile.name becomes label only within read.
+  it 'follows a nested typed alias without leaking the alias or field name', ->
+    profile = 'struct Profile\n  name :: String\nstruct Row\n  profile :: Profile\n'
+    read = 'read :: Row -> String = ({profile: {name: label}}) -> label\n'
+    passes profile + read + 'label :: Int = 7\nname :: Boolean = yes',parser
+    fails profile + read.replace('-> String','-> Int'),parser,/expected Int.*String/
+    return
+
+  # Test · Defaults, rest and matrix parameters
+  # An element loses one array dimension, a remaining slice keeps it, and a
+  # default still introduces a local typed value.
+  # Example    A rest parameter from Int[] remains an Int[].
+  it 'keeps array depth through nested, rest and default patterns', ->
+    passes 'read :: Int[][] -> Int = ([[value]]) -> value\nvalue :: String = "free"',parser
+    fails 'read :: Int[][] -> String = ([[value]]) -> value',parser,/expected String.*Int/
+    passes 'read :: Int[] -> Int[] = ([x, tail...]) -> tail',parser
+    fails 'read :: Int[] -> Int = ([x, tail...]) -> tail',parser,/expected Int.*Int\[\]/
+    fails 'read :: Int[] -> String = ([x = 1]) -> x',parser,/expected String.*Int/
+    return
+
+  # Test · Nested modules
+  # All three path segments must survive lookup, both for the constructor
+  # contract and for fields read from the resulting instance.
+  # Example    Store.Stock.Local.Box has an integer quantity.
+  it 'finds a constructor and checks its fields through a three-part namespace', ->
+    box = 'module Store.Stock.Local\n  blueprint Box\n    constructor: (@qty :: Int) ->\n'
+    valid = box + 'b = make Store.Stock.Local.Box 2\n'
+    passes valid + 'quantity :: Int = b.qty',parser
+    fails box + 'b = make Store.Stock.Local.Box "bad"',parser,/expected Int.*String/
+    fails valid + 'quantity :: String = b.qty',parser,/declared as String.*Int/
+    return
+
+  # Test · Constructor type arguments
+  # Resolve the same binding whether its annotation belongs to the constructor
+  # or the call. An external value has no local signature to specialise.
+  # Example    make (Bag)<Int> 1 and make Bag<Int> 1 have the same contract.
+  it 'checks generic constructors in both spellings and accepts external constructors', ->
+    decl = 'blueprint Bag<T>\n  constructor: (@value :: T) ->\n'
+    forEvery name in ['Bag','(Bag)']
+      code = decl + "b = make #{name}<Int> "
+      passes code + '1',parser
+      fails code + '"wrong"',parser,/expected Int.*String/
+    passes 'b = make External<Item> 3',parser
+    passes 'b = make (externalFactory()).Item',parser
+    return
+
+  # Test · Module reopening
+  # Reopening must consult existing declarations, including those attached to @.
+  # Example    A string field cannot be redeclared as Int the second time around.
+  it 'retains declarations across repeated module blocks', ->
+    passes 'module Main\n  @count = 1\nmodule Main\n  @next = 2',parser
+    passes 'module Main\n  blueprint @Card\n    title: -> 3',parser
+    fails 'module Main\n  @title :: String\nmodule Main\n  @title :: Int',parser,/declared again/
+    return
+
+  # Test · Prototype extensions
+  # Unknown members on a closed shape are errors. Assigning a method or mixing
+  # in additional members changes the accessible shape before the next call.
+  # Example    Card::extra adds a method without changing its constructor.
+  it 'tracks declared methods and prototype mixins', ->
+    card = 'blueprint Card\n  constructor: (@title) ->\n'
+    call = 'card = make Card "x"\ncard.extra()'
+    fails card + call,parser,/no member extra/
+    passes card + 'Card::extra = -> 1\n' + call,parser
+    passes card + 'Object.assign Card.prototype, {extra: -> 1}\n' + call,parser
+    passes 'blueprint Account\n  constructor: (@name = "Jane") ->\na = make Account\na.name',parser
+    return
+
+  # Test · Dynamic operands
+  # Objects and function values have structural signatures. Arithmetic must not
+  # crash the checker on operands without a primitive identifier.
+  # Example    A host object may provide its own numeric conversion.
+  it 'accepts operands with member and callback annotations', ->
+    passes 'x = {a: 1} + {b: 2}',parser
+    passes 'f = (-> 1) + (-> 2)',parser
+    return
+
+# Suite · Data that crosses a binding
+# Exercise both parsers with complete programs. Check the first subsequent
+# use so a mistakenly inferred Any cannot satisfy every assertion.
+# Example    A number extracted from Int[] cannot initialize a String.
+describe.each(parsers) 'inferred bindings through %s', (parser) ->
+  # Test · Array positions
+  # Preserve element types when a pattern combines names, a rest and a tail.
+  # Example    [first, middle..., last] keeps middle as an array.
+  it 'distinguishes elements, nested arrays and the collected portion', ->
+    prefix = 'xs :: Int[] = [1,2,3]\n[first, middle..., last] = xs\n'
+    passes prefix+'a :: Int = first\nb :: Int[] = middle\nc :: Int = last',parser
+    fails prefix+'a :: String = first',parser,/String.*Int/
+    fails prefix+'a :: String = middle',parser,/String.*Int\[\]/
+    fails 'rows :: Int[][] = [[1],[2]]\n[[n],rest...] = rows\na :: String = n',parser,/String.*Int/
+    return
+
+  # Test · Mixed tuples
+  # A common array type cannot identify the values on the two sides of a rest.
+  # Example    [id, fields..., active] takes active from the end of the tuple.
+  it 'uses the position of each literal even when the rest changes length', ->
+    row = '[id,fields...,active] = [2,"Ada","Lee",yes]\n'
+    passes row+'n :: Int = id\nflag :: Boolean = active',parser
+    fails row+'n :: Int = active',parser,/Int.*Boolean/
+    fails '[n,s] = [2,"Ada"]\nx :: String = n',parser,/String.*Int/
+    passes 'n :: Int = 1\n[s,n] = ["a",2]',parser
+    fails 'n :: Int = 1\n[s,n] = [2,"a"]',parser,/Int.*String/
+    return
+
+  # Test · Object field aliases
+  # A destructured key carries its source type through a rename, even when
+  # the object uses a named struct or the binding supplies a default.
+  # Example    {amount:cost} binds cost, leaving amount available to the caller.
+  it 'retains renamed, nested and defaulted numeric properties', ->
+    order = 'struct Order {amount :: Int}\no :: Order = {amount:1}\n{amount:cost} = o\n'
+    passes order+'amount :: String = "label"\nx :: Int = cost',parser
+    fails order+'x :: String = cost',parser,/String.*Int/
+    fails 'item :: {stats :: {n :: Int}} = {stats:{n:2}}\n{stats:{n:count}} = item\nx :: String = count',parser,/String.*Int/
+    fails 'row :: {x :: Int} = {x:1}\n{x:n = 3} = row\nx :: String = n',parser,/String.*Int/
+    return
+
+  # Test · Method registration
+  # Calls after the class definition should use the final method signature.
+  # A replacement declaration must not rewrite an earlier instance.
+  # Example    A second Counter can have a different method from the first.
+  it 'updates method results and keeps previous instances independent', ->
+    src = 'blueprint Counter\n  read: -> 1\nold = make Counter\n'
+    fails src+'s :: String = old.read()',parser,/String.*Int/
+    passes src+'blueprint Counter\n  label: -> "new"\nfresh = make Counter\nx :: String = fresh.label()\nn :: Int = old.read()',parser
+    passes 'blueprint Stock\n  constructor: (row) ->\n    {qty: @qty = 1} = row\nitem = make Stock {}\nn = item.qty',parser
+    return
+
+  # Test · Consider fallback
+  # The otherwise branch participates in result inference just like each when.
+  # Example    A String fallback prevents assigning the result to Int.
+  it 'includes otherwise in the result type of consider', ->
+    src = 'amount :: Int = consider n\n  when 1 then 1\n  otherwise '
+    passes src+'2',parser
+    fails src+'"off"',parser,/Int.*Mixed/
+    return
+
+  # Test · Callback contracts
+  # Only a function signature can supply types to a callback. An untyped
+  # slot accepts callable values, including ones with no body.
+  # Example    apply expects a callback returning an Int.
+  it 'handles empty callback bodies, untyped slots and nested signatures', ->
+    passes 'f :: Any -> Int = (g) -> 1\nv = f (x) -> x',parser
+    src = 'apply :: (Int -> Int) -> Int = (g) -> g 1\nv = apply '
+    passes src+'->',parser
+    passes src+'(x) -> x',parser
+    fails src+'(x) -> "oops"',parser,/Int.*String/
+    passes 'f :: Int * {a :: Int} -> Int = (x, row) -> x',parser
+    return
+
+  # Test · Optional method probes
+  # A guarded call intentionally asks if a method exists. The following
+  # unguarded access must still be checked on the same closed blueprint.
+  # Example    box.open?() is optional, but box.open() requires a method.
+  it 'resumes member checking after an optional call on an empty blueprint', ->
+    src = 'blueprint Box\nbox = make Box\nbox.open?()\n'
+    passes src,parser
+    fails src+'box.open()',parser,/Box has no member open/
+    return
+
+  # Test · Nested blueprint fields
+  # Walking a method must stop collecting outer fields when a new blueprint
+  # starts. Otherwise the inner constructor can hide an invalid field read.
+  # Example    The inner code belongs to Ticket and is absent from Desk.
+  it 'isolates fields defined inside a local blueprint', ->
+    src = 'blueprint Desk\n  issue: ->\n    blueprint Ticket\n      constructor: -> @code = 1\n    make Ticket\ndesk = make Desk\n'
+    passes src+'desk.issue()',parser
+    fails src+'desk.code',parser,/Desk has no member code/
+    return
+
+  # Test · Qualified declarations
+  # Resolve a blueprint under its namespace and retain the closed instance
+  # shape when checking a constructor reached through that namespace.
+  # Example    Space.Thing declares label, so lable is a typo.
+  it 'checks members of instances created through a namespace', ->
+    src = 'Space = {}\nblueprint Space.Thing\n  label: -> "hi"\nitem = make Space.Thing\n'
+    passes src+'item.label()',parser
+    fails src+'item.lable()',parser,/Thing has no member lable/
+    return

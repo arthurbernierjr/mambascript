@@ -1,4 +1,9 @@
-{concat, concatMap, difference, foldl, map, nub} = require './functional-helpers'
+# MambaScript · helpers.mamba
+# Translate source positions and analyze declarations. The parser, optimizer and emitter need the same
+# view of names and locations.
+# Entry points and helpers    colourise, numberLines, cleanMarkers, humanReadable, @formatParserError, @formatSyntaxError
+
+{concat, concatMap, difference, foldl, map, nub, extendScope} = require './functional-helpers'
 CS = require './nodes'
 
 COLOURS =
@@ -13,10 +18,16 @@ COLOURS =
 SUPPORTS_COLOUR =
   process?.stderr?.isTTY and not process.env.NODE_DISABLE_COLORS
 
+# Function · colourise
+# Wrap a string in terminal color codes only when the destination supports them.
+# Example    colourise 'yellow', preLines[preLines.length - 1]
 @colourise = colourise = (colour, str) ->
   if SUPPORTS_COLOUR then "#{COLOURS[colour]}#{str}#{if colour is 'bold' then '\x1B[22m' else '\x1B[39m'}" else str
 
 
+# Function · numberLines
+# Prefix source lines with their original numbers so a diagnostic can show surrounding code.
+# Example    numberLines input, startLine
 @numberLines = numberLines = (input, startLine = 1) ->
   lines = input.split '\n'
   padSize = "#{lines.length + startLine - 1}".length
@@ -26,30 +37,46 @@ SUPPORTS_COLOUR =
     "#{pad}#{currLine} : #{lines[i]}"
   numbered.join '\n'
 
+# Function · cleanMarkers
+# Remove preprocessing markers from source text before displaying it to the reader.
+# Example    cleanMarkers str
 @cleanMarkers = cleanMarkers = (str) -> str.replace /[\uEFEF\uEFFE\uEFFF]/g, ''
 
+# Function · humanReadable
+# Replace invisible layout markers with readable names in compiler traces.
+# Example    humanReadable e.found
 @humanReadable = humanReadable = (str) ->
   ((str.replace /\uEFEF/g, '(INDENT)').replace /\uEFFE/g, '(DEDENT)').replace /\uEFFF/g, '(TERM)'
 
+# Function · @formatParserError
+# Translate PEG's failure location and token into a source excerpt. Distinguish end of input from a bad character.
+# Example    @formatParserError input, e
 @formatParserError = (input, e) ->
   realColumn = (cleanMarkers "#{(input.split '\n')[e.line - 1]}\n"[...e.column]).length
   unless e.found?
-    return "Syntax error on line #{e.line}, column #{realColumn}: unexpected end of input. Below you should be able to see where the error is contained, keep in mind this error normally comes from you not being mindful of your indentation, or ending lines with operators. You have to maintain the same consistent indentation throughout your program. If you think that you found a bug in the language this error is generated from src/helpers.mamba help me improve it"
+    return "Syntax error on line #{e.line}, column #{realColumn}: unexpected end of input. Check for an unfinished expression or block."
   found = JSON.stringify humanReadable e.found
   found = ((found.replace /^"|"$/g, '').replace /'/g, '\\\'').replace /\\"/g, '"'
   unicode = ((e.found.charCodeAt 0).toString 16).toUpperCase()
   unicode = "\\u#{"0000"[unicode.length..]}#{unicode}"
-  message = "Syntax error on line #{e.line}, column #{realColumn}: unexpected '#{found}' with the unicode value of (#{unicode}). Below you should be able to see where the error is contained, keep in mind this error normally comes from you not being mindful of your indentation, or ending lines with operators. You have to maintain the same consistent indentation throughout your program. If you think that you found a bug in the language this error is generated from src/helpers.mamba help me improve it"
+  message = "Syntax error on line #{e.line}, column #{realColumn}: unexpected '#{found}' (#{unicode}). Check the expression and indentation here."
   "#{message}\n#{pointToErrorLocation input, e.line, realColumn}"
 
-# Errors from the hand-written parser (src/fast-parser.mamba) already carry a
-# message naming the construct; add the location and the code frame.
+# Function · @formatSyntaxError
+# Errors from the hand-written parser (src/fast-parser.mamba) already carry a message naming the
+# construct; add the location and the code frame.
+# Example    @formatSyntaxError input, e
 @formatSyntaxError = (input, e) ->
   "Syntax error on line #{e.line}, column #{e.column}: #{e.message}\n#{pointToErrorLocation input, e.line, e.column}"
 
-# Literate MambaScript: every line that is not indented by four spaces is prose.
+# Function · @literateToCode
+# Comment out prose while retaining source line numbers. Four spaces mark executable code.
+# Example    @literateToCode input
 @literateToCode = (input) -> input.replace /^( {0,3}\S)/gm, '    #$1'
 
+# Function · pointToErrorLocation
+# Place a caret under the offending character in a numbered excerpt of the original program.
+# Example    pointToErrorLocation input, e.line, realColumn
 @pointToErrorLocation = pointToErrorLocation = (source, line, column, numLinesOfContext = 3) ->
   lines = source.split '\n'
   lines.pop() unless lines[lines.length - 1]
@@ -58,9 +85,9 @@ SUPPORTS_COLOUR =
   startLine = currentLineOffset - numLinesOfContext
   if startLine < 0 then startLine = 0
   # get the context lines
-  preLines = lines[startLine..currentLineOffset]
+  preLines = lines.slice startLine, line
   preLines[preLines.length - 1] = colourise 'yellow', preLines[preLines.length - 1]
-  postLines = lines[currentLineOffset + 1 .. currentLineOffset + numLinesOfContext]
+  postLines = lines.slice line, line + numLinesOfContext
   numberedLines = (numberLines (cleanMarkers [preLines..., postLines...].join '\n'), startLine + 1).split '\n'
   preLines = numberedLines[0...preLines.length]
   postLines = numberedLines[preLines.length...]
@@ -75,6 +102,9 @@ SUPPORTS_COLOUR =
 
 # these are the identifiers that need to be declared when the given value is
 # being used as the target of an assignment
+# Function · beingDeclared
+# Find names introduced by a binding pattern, including individual targets in destructuring assignments.
+# Example    beingDeclared assignment.expression
 @beingDeclared = beingDeclared = (assignment) -> switch
   when not assignment? then []
   when assignment.instanceof CS.Identifiers then [assignment.data]
@@ -85,12 +115,21 @@ SUPPORTS_COLOUR =
   when assignment.instanceof CS.ObjectInitialiser then concatMap assignment.vals(), beingDeclared
   else throw new Error "beingDeclared: Non-exhaustive patterns in case: #{assignment.className} 'Non-exhaustive patterns' means that you have a set of pattern matches that don't cover all possible combinations. If you're really, really certain that a case is impossible, then use something like new Error 'this will never happen because blah blah blah'. If you can't explain why it'll never happen, then you should consider handling it properly. :), All in all something is ambiguous, If you think that you found a bug in the language this error is generated from src/helpers.mamba help me improve it"
 
+# Function · @declarationsFor
+# Create assignments for declared names so an optimization can preserve visible bindings.
+# Example    @declarationsFor node, inScope
 @declarationsFor = (node, inScope) ->
   vars = envEnrichments node, inScope
+  # Callback · foldl
+  # Wrap the current expression in an assignment for each declared name that needs an initial value.
+  # Example    foldl (new CS.Undefined).g(), vars, (expr, v) -> …
   foldl (new CS.Undefined).g(), vars, (expr, v) ->
     (new CS.AssignOp (new CS.Identifier v).g(), expr).g()
 
 # TODO: name change; this tests when a node is *being used as a value*
+# Function · usedAsExpression_
+# Examine the parent context to decide whether the node's result is observed.
+# Example    usedAsExpression_ ancestors
 usedAsExpression_ = (ancestors) ->
   parent = ancestors[0]
   grandparent = ancestors[1]
@@ -109,6 +148,9 @@ usedAsExpression_ = (ancestors) ->
       no
     else yes
 
+# Function · usedAsExpression
+# Determine whether a parent needs this node's value before lowering a statement to an expression.
+# Example    usedAsExpression parent, ancestors[1..]
 @usedAsExpression = usedAsExpression = (node, ancestors) ->
   usedAsExpression_.call node, ancestors
 
@@ -121,24 +163,35 @@ usedAsExpression_ = (ancestors) ->
 # level of the optimiser and compiler walks rescanned the whole subtree below
 # it, which was close to half of a compile.
 envPossibilities = new WeakMap
+# A scope copy is allocated only when a name is added. This sentinel never
+# escapes the helper because envEnrichments returns a fresh difference.
+noBindings = Object.freeze []
+# Function · possibilitiesOf
+# Find bindings the subtree can introduce so later expressions know which names are in scope.
+# Example    possibilitiesOf node.expression
 possibilitiesOf = (node) ->
-  return [] unless node?
+  # A leaf cannot declare a name. Avoid a WeakMap entry, an empty list walk and
+  # repeated ancestry checks for every identifier and literal in both passes.
+  return noBindings unless node?.childNodes.length
   cached = envPossibilities.get node
   return cached if cached?
-  result = nub switch
-    when node.instanceof CS.AssignOp
-      concat [
+  # Dispatch concrete syntax kinds directly. Functions remain an ancestry
+  # check because both ordinary and bound functions introduce scopes.
+  kind = node.className
+  consider
+    when kind is 'AssignOp'
+      result = concat [
         beingDeclared node.assignee
         possibilitiesOf node.expression
       ]
-    when node.instanceof CS.Class
-      concat [
+    when kind is 'Class'
+      result = concat [
         beingDeclared node.nameAssignee
         possibilitiesOf node.parent
       ]
-    when node.instanceof CS.Grab, CS.Share then possibilitiesOf node.cjs
-    when node.instanceof CS.ForIn, CS.ForOf, CS.ForFrom
-      concat [
+    when kind is 'Grab' or kind is 'Share' then result = possibilitiesOf node.cjs
+    when kind is 'ForIn' or kind is 'ForOf' or kind is 'ForFrom'
+      result = concat [
         beingDeclared node.keyAssignee
         beingDeclared node.valAssignee
         possibilitiesOf node.target
@@ -146,28 +199,53 @@ possibilitiesOf = (node) ->
         possibilitiesOf node.filter
         possibilitiesOf node.body
       ]
-    when node.instanceof CS.Try
-      concat [
+    when kind is 'Try'
+      result = concat [
         beingDeclared node.catchAssignee
         possibilitiesOf node.body
         possibilitiesOf node.catchBody
         possibilitiesOf node.finallyBody
       ]
-    when node.instanceof CS.Functions then []
+    when node.instanceof CS.Functions then result = noBindings
     else
-      concatMap node.childNodes, (child) ->
-        if child in node.listMembers
-        then concatMap node[child], possibilitiesOf
-        else possibilitiesOf node[child]
+      # Gather names directly in source order. Most children introduce no
+      # names, so avoid building and concatenating a list for each edge.
+      result = noBindings
+      forEvery field in node.childNodes when node[field]?
+        if field in node.listMembers
+          forEvery member in node[field]
+            names = possibilitiesOf member
+            if names.length
+              result = [] if result is noBindings
+              result.push name forEvery name in names
+        otherwise
+          names = possibilitiesOf node[field]
+          if names.length
+            result = [] if result is noBindings
+            result.push name forEvery name in names
+  result = nub result if result.length > 1
   envPossibilities.set node, result
   result
 
-envEnrichments_ = (inScope = []) ->
-  difference (possibilitiesOf this), inScope
+# Function · scopeAfter
+# Advance to the next sibling with all bindings introduced by this subtree.
+# extendScope already checks membership, so a separate difference would scan
+# the same names twice. Keep the parent's array when the child binds nothing.
+# Example    scopeAfter ['x'], assignmentToY   # ['x', 'y']
+@scopeAfter = (inScope, node) ->
+  if node.childNodes.length then extendScope inScope, possibilitiesOf node otherwise inScope
 
-@envEnrichments = envEnrichments = (node, args...) ->
-  if node? then envEnrichments_.apply node, args else []
+# Function · envEnrichments
+# Subtract the names already in scope from the declarations reachable
+# in this subtree. A detached expression starts with an empty environment.
+# Example    envEnrichments assignment, ['existing']
+@envEnrichments = envEnrichments = (node, inScope = []) ->
+  if node? then difference (possibilitiesOf node), inScope otherwise []
 
+# Function · @debug
+# With a category and values, print only when the debug flag selects that category
+# or all categories. A single message is sent directly to the diagnostic stream.
+# Example    @debug 'walker', node
 @debug = (flag, args...) ->
 
   util = require 'util'
@@ -185,3 +263,16 @@ envEnrichments_ = (inScope = []) ->
         console.error "] ~~~~~~~~~ "
   else
     console.error flag
+
+# Function · @chainBreak
+# Is this newline inside an indented block of leading-dot accesses? Both parsers use the preprocessor's
+# indentation marker, so a plain continuation at the current indentation level stays legal.
+# Example    @chainBreak source, position
+@chainBreak = (source, position) ->
+  loop
+    start = source.lastIndexOf('\n', position - 1) + 1
+    prefix = source.slice start, position
+    return yes if /^[ \t]*\uEFEF\./.test prefix
+    break unless start and /^[ \t]*\./.test prefix
+    position = start - 1
+  no

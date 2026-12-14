@@ -1,7 +1,18 @@
+# MambaScript · shakespeare.spec.mamba
+# Exercise shakespeare through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/shakespeare.spec.mamba
+
 require './_harness'
 
+# Suite · William Shakespeare
+# Includes Hamlet.
+# Example    npm test -- --runInBand tdd/legacy/shakespeare.spec.mamba
 suite 'William Shakespeare', ->
 
+  # Test · Hamlet
+  # Parse a sentence with several operator words to exercise the legacy grammar's expression
+  # boundaries.
+  # Example    To be or not to be, that is the question
   test 'Hamlet', ->
     CoffeeScript.parse '''
       To be or not to be, that is the question

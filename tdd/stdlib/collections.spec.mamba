@@ -1,0 +1,208 @@
+# MambaScript · collections.spec.mamba
+# Exercise collections through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/stdlib/collections.spec.mamba
+
+grab {dumpTokens, tokenize} from '../../lib/lexer'
+grab helpers from '../../lib/functional-helpers'
+
+# Suite · library boundaries
+# Includes handles strict arguments objects, non-array collections and chains, defers work until the
+# current call finishes.
+# Example    npm test -- --runInBand tdd/stdlib/collections.spec.mamba
+describe 'library boundaries', ->
+  # Test · groups and indexes inherited names as ordinary data without losing entries
+  # Setup    buckets = _.groupBy rows, 'label'
+  # Example    expect(Object.hasOwn(buckets, key)).toBe yes
+  it 'groups and indexes inherited names as ordinary data without losing entries', ->
+    rows = [{label: 'constructor'}, {label: '__proto__'}, {label: 'toString'}, {label: 'constructor'}]
+    buckets = _.groupBy rows, 'label'
+    counts = _.countBy rows, 'label'
+    last = _.indexBy rows, 'label'
+    forEvery key in ['constructor', '__proto__', 'toString']
+      expect(Object.hasOwn(buckets, key)).toBe yes
+      expect(counts[key]).toBe buckets[key].length
+      expect(last[key]).toBe buckets[key].at(-1)
+    expect(Object.getPrototypeOf(last)).toBe Object.prototype
+    expect(counts.constructor).toBe 2
+    # Callback · _.memoize
+    # Pass key through unchanged to isolate the surrounding behavior of groups and indexes inherited
+    # names as ordinary data without losing entries.
+    # Example    key
+    expect(_.memoize((key) -> key)('constructor')).toBe 'constructor'
+    return
+
+  # Test · keeps function arguments separate through a wrapper and preserves the receiver
+  # Setup    add = (a, b) -> a + b
+  # Example    expect(wrapped.call({scale: 2}, 3, 4)).toBe 14
+  it 'keeps function arguments separate through a wrapper and preserves the receiver', ->
+    # Function · add
+    # Evaluate the arithmetic expression a + b with the operands supplied by keeps function arguments
+    # separate through a wrapper and preserves the receiver.
+    # Example    add a, b
+    add = (a, b) -> a + b
+    # Function · wrap
+    # In keeps function arguments separate through a wrapper and preserves the receiver, wrap evaluates
+    # @scale * fn(a, b).
+    # Example    _.wrap add, wrap
+    wrap = (fn, a, b) -> @scale * fn(a, b)
+    wrapped = _.wrap add, wrap
+    expect(wrapped.call({scale: 2}, 3, 4)).toBe 14
+    # Callback · _.compose
+    # Handle _.compose inside collections.spec with v.
+    # Example    expect(_.compose(((v) -> v * 2), add)(2, 3)).toBe 10
+    expect(_.compose(((v) -> v * 2), add)(2, 3)).toBe 10
+    # Function · read
+    # Read name from the current receiver so keeps function arguments separate through a wrapper and
+    # preserves the receiver can distinguish instance data from a local binding.
+    # Example    read()
+    object = {name: 'Ink', read: -> @name}
+    _.bindAll object
+    read = object.read
+    expect(read()).toBe 'Ink'
+    # Callback · _.after
+    # Pass v through unchanged to isolate the surrounding behavior of keeps function arguments separate
+    # through a wrapper and preserves the receiver.
+    # Example    v
+    later = _.after 2, (v) -> v
+    expect(later(1)).toBe missing
+    expect(later(2)).toBe 2
+    # Callback · _.after
+    # Supply the fixed value 'ready' to isolate the behavior of keeps function arguments separate
+    # through a wrapper and preserves the receiver from varying input.
+    # Example    'ready'
+    expect(_.after(0, -> 'ready')).toBe 'ready'
+    return
+
+  # Test · uses consistent array-like indexes, including index zero and absent values
+  # Setup    list = {0: 'a', 1: 'b', 2: 'b', length: 3}
+  # Example    expect(_.lastIndexOf(list, 'a')).toBe 0
+  it 'uses consistent array-like indexes, including index zero and absent values', ->
+    list = {0: 'a', 1: 'b', 2: 'b', length: 3}
+    expect(_.lastIndexOf(list, 'a')).toBe 0
+    expect(_.lastIndexOf(list, 'b')).toBe 2
+    expect(_.lastIndexOf(list, missing)).toBe -1
+    expect(_.indexOf(list, 'b')).toBe 1
+    expect(_.indexOf(list, 'c')).toBe -1
+    expect(_.first([1, 2], 0)).toEqual []
+    expect(_.zip()).toEqual []
+    expect(_.zip([1, 2], ['a'])).toEqual [[1, 'a'], [2, missing]]
+    expect(_.sortedIndex([1, 3, 5], 4)).toBe 2
+    # Callback · _.sortedIndex
+    # In uses consistent array-like indexes, including index zero and absent values, the callback
+    # evaluates row.age.
+    # Example    row.age
+    expect(_.sortedIndex([{age: 8}], {age: 7}, (row) -> row.age)).toBe 0
+    expect(_.intersect([2, 1, 2], [1, 2], [2])).toEqual [2]
+    expect(_.without([1, 2, 3], 1, 3)).toEqual [2]
+    expect(_.uniq([1, 1, 2], yes)).toEqual [1, 2]
+    return
+
+  # Test · handles strict arguments objects, non-array collections and chains
+  # Setup    args = make Function "'use strict'; return arguments"
+  # Example    expect(_.toArray(args(3, 4))).toEqual [3, 4]
+  it 'handles strict arguments objects, non-array collections and chains', ->
+    args = make Function "'use strict'; return arguments"
+    expect(_.toArray(args(3, 4))).toEqual [3, 4]
+    # Function · toArray
+    # In handles strict arguments objects, non-array collections and chains, toArray evaluates [3].
+    # Example    _.toArray(args(3, 4))
+    expect(_.toArray({toArray: -> [3]})).toEqual [3]
+    expect(_.toArray(nothing)).toEqual []
+    obj = {a: 1, b: 2}
+    # Function · even
+    # In handles strict arguments objects, non-array collections and chains, even evaluates n % 2 is 0.
+    # Example    even n
+    even = (n) -> n % 2 is 0
+    # Function · add
+    # Evaluate the arithmetic expression a + b with the operands supplied by handles strict arguments
+    # objects, non-array collections and chains.
+    # Example    add a, b
+    add = (a, b) -> a + b
+    expect(_.reduceRight(obj, add, 0)).toBe 3
+    expect(_.reduceRight([1, 2], add, 0, {})).toBe 3
+    expect(_.reduce(obj, add, 0)).toBe 3
+    expect(_.reject(obj, even)).toEqual [1]
+    expect(_.every(obj, even)).toBe no
+    expect(_.some(obj, even)).toBe yes
+    expect(_.size(obj)).toBe 2
+    expect(_.contains(obj, 2)).toBe yes
+    expect(_.contains(obj, 3)).toBe no
+    expect(_.invoke(['abc', 'def'], 'slice', 1)).toEqual ['bc', 'ef']
+    # Callback · _.min
+    # In handles strict arguments objects, non-array collections and chains, the callback evaluates -v.
+    # Example    -v
+    expect(_.min(obj, (v) -> -v)).toBe 2
+    expect(_.min([4, 2])).toBe 2
+    expect(_.defaults({a: 0}, obj)).toEqual {a: 0, b: 2}
+    expect(_([1, 2]).chain().push(4).filter(even).reverse().join('-').value()).toBe '4-2'
+    expect(_([1, 2]).slice(1)).toEqual [2]
+    expect(_.noConflict()).toBe _
+    return
+
+  # Test · preserves equality and distinguishes empty data and different object shapes
+  # Require yes as the exact result of _.isEqual({x: [1]}, {x: [1]}).
+  # Example    expect(_.isEqual({x: [1]}, {x: [1]})).toBe yes
+  it 'preserves equality and distinguishes empty data and different object shapes', ->
+    expect(_.isEqual({x: [1]}, {x: [1]})).toBe yes
+    expect(_.isEqual({x: 1}, {y: 1})).toBe no
+    expect(_.isEqual({}, {x: 1})).toBe no
+    expect(_.isEqual([1], [])).toBe no
+    expect(_.isEqual(make Date(0), make Date(0))).toBe yes
+    expect(_.isEqual(/a/i, /a/g)).toBe no
+    expect(_.isEqual(1, '1')).toBe no
+    expect(_.isEmpty({})).toBe yes
+    expect(_.isEmpty({x: 1})).toBe no
+    expect(_.isEmpty('data')).toBe no
+    expect(_.isElement({nodeType: 1})).toBeTruthy()
+    expect(_.isBoolean(no)).toBe yes
+    expect(_.isNull(nothing)).toBe yes
+    expect(_.isNumber(0)).toBe yes
+    expect(_.uniqueId('a') isnt _.uniqueId('a')).toBe yes
+    seen = []
+    # Function · collect
+    # Append the next entry to seen in encounter order so preserves equality and distinguishes empty
+    # data and different object shapes can inspect what happened during the callback.
+    # Example    collect v
+    collect = (v) -> seen.push v
+    expect(_.tap(1, collect)).toBe 1
+    _.times 2, collect
+    expect(seen).toEqual [1, 0, 1]
+    return
+
+  # Test · defers work until the current call finishes
+  # Setup    ordered = []
+  # Example    expect(ordered).toEqual [1, 2]
+  it 'defers work until the current call finishes', ->
+    ordered = []
+    # Callback · promise
+    # In defers work until the current call finishes, the callback evaluates _.defer resolve, 2.
+    # Example    _.defer resolve, 2
+    promise = make Promise (resolve) -> _.defer resolve, 2
+    ordered.push 1
+    value = waitForIt promise
+    ordered.push value
+    expect(ordered).toEqual [1, 2]
+    return
+
+  # Test · grows every token buffer without losing flags, values or line positions
+  # Setup    source = '1+'.repeat(400) + '2\nnext = 3'
+  # Example    expect(tokens.n).toBeGreaterThan 800
+  it 'grows every token buffer without losing flags, values or line positions', ->
+    source = '1+'.repeat(400) + '2\nnext = 3'
+    tokens = tokenize source
+    expect(tokens.n).toBeGreaterThan 800
+    dump = dumpTokens source
+    expect(dump).toMatch /1:801 /
+    expect(dump).toMatch /2:1 .*next/
+    expect(dump).toMatch /space/
+    # Callback · helpers.all
+    # In grows every token buffer without losing flags, values or line positions, the callback
+    # evaluates n % 2 is 0.
+    # Example    n % 2 is 0
+    expect(helpers.all([2, 4], (n) -> n % 2 is 0)).toBe yes
+    # Callback · helpers.all
+    # In grows every token buffer without losing flags, values or line positions, the callback
+    # evaluates n % 2 is 0.
+    # Example    n % 2 is 0
+    expect(helpers.all([1], (n) -> n % 2 is 0)).toBe no
+    return

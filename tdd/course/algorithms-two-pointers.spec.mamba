@@ -1,3 +1,7 @@
+# MambaScript · algorithms-two-pointers.spec.mamba
+# Exercise algorithms two pointers through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/algorithms-two-pointers.spec.mamba
+
 # Course corpus: algorithms/two-pointers.js from the Super Coder prep library, in MambaScript 2.0.
 # WHAT   : two indices moving toward each other (or same direction) to replace a nested loop.
 # TELL   : "sorted array", "pair/triplet with sum", "in place", "remove duplicates",
@@ -6,8 +10,18 @@
 #          partition (Lomuto / Hoare), skip duplicates, invariant.
 # BIG-O  : O(n) per pass; 3-sum is O(n^2); sort first costs O(n log n).
 
+# Suite · course: algorithms/two-pointers
+# Run related cases under the same fixture and compiler options.
+# Example    npm test -- --runInBand tdd/course/algorithms-two-pointers.spec.mamba
 describe 'course: algorithms/two-pointers', ->
+  # Test · 1. Two-sum II (sorted input): converging pointers: sum too small -> l++, too big -> r--; O(n) / O(1)
+  # Setup    l = 0
+  # Example    expect(twoSumSorted [2, 7, 11, 15], 9).toEqual [0, 1]
   it '1. Two-sum II (sorted input): converging pointers: sum too small -> l++, too big -> r--; O(n) / O(1)', ->
+    # Function · twoSumSorted
+    # Move the lower or upper pointer according to how the current sum compares with the target.
+    # In the body    []
+    # Example    twoSumSorted [2, 7, 11, 15], 9
     twoSumSorted = (nums, target) ->
       l = 0
       r = nums.length - 1
@@ -20,8 +34,18 @@ describe 'course: algorithms/two-pointers', ->
     expect(twoSumSorted [-3, -1, 0, 2, 4], -4).toEqual [0, 1] # negatives
     expect(twoSumSorted [1], 1).toEqual []
 
+  # Test · 2. Three-sum (sort + skip duplicates): fix i, two-pointer the rest; skip equal neighbors; O(n^2) / O(1) extra
+  # Setup    nums = [nums...].sort (a, b) -> a - b
+  # Example    expect(threeSum [-1, 0, 1, 2, -1, -4]).toEqual [[-1, -1, 2], [-1, 0, 1]]
   it '2. Three-sum (sort + skip duplicates): fix i, two-pointer the rest; skip equal neighbors; O(n^2) / O(1) extra', ->
+    # Function · threeSum
+    # Find distinct triples reaching the target without counting repeated value combinations.
+    # First step    nums = [nums...].sort (a, b) -> a - b
+    # Example    threeSum [-1, 0, 1, 2, -1, -4]
     threeSum = (nums) ->
+      # Callback · [nums...].sort
+      # Evaluate the arithmetic expression a - b with the operands supplied by threeSum.
+      # Example    a - b
       nums = [nums...].sort (a, b) -> a - b
       out = []
       forEvery i in [0...nums.length - 2]
@@ -46,7 +70,14 @@ describe 'course: algorithms/two-pointers', ->
     expect(threeSum [0, 0, 0, 0]).toEqual [[0, 0, 0]]
     expect(threeSum [1, 2]).toEqual []
 
+  # Test · 3. Container with most water: area = min(h[l], h[r]) * (r-l); move the shorter side; O(n) / O(1)
+  # Setup    l = 0
+  # Example    expect(maxArea [1, 8, 6, 2, 5, 4, 8, 3, 7]).toBe 49
   it '3. Container with most water: area = min(h[l], h[r]) * (r-l); move the shorter side; O(n) / O(1)', ->
+    # Function · maxArea
+    # Compare the area of two boundaries and move past the limiting height.
+    # In the body    best
+    # Example    maxArea [1, 8, 6, 2, 5, 4, 8, 3, 7]
     maxArea = (h) ->
       l = 0
       r = h.length - 1
@@ -59,7 +90,14 @@ describe 'course: algorithms/two-pointers', ->
     expect(maxArea [1, 1]).toBe 1
     expect(maxArea [5]).toBe 0
 
+  # Test · 4. Remove duplicates from sorted array in place: read/write pointers; write when value changes; O(n) / O(1)
+  # Setup    w = 1
+  # Example    expect(removeDuplicates rd).toBe 3
   it '4. Remove duplicates from sorted array in place: read/write pointers; write when value changes; O(n) / O(1)', ->
+    # Function · removeDuplicates
+    # Remove duplicates.
+    # First step    return 0 if nums.length is 0
+    # Example    removeDuplicates rd
     removeDuplicates = (nums) ->
       return 0 if nums.length is 0
       w = 1
@@ -72,7 +110,14 @@ describe 'course: algorithms/two-pointers', ->
     expect(removeDuplicates []).toBe 0
     expect(removeDuplicates [1, 1, 1]).toBe 1
 
+  # Test · 5. Squares of a sorted array: largest |x| is at one end; fill output from the back; O(n) / O(n)
+  # Setup    n = nums.length
+  # Example    expect(sortedSquares [-4, -1, 0, 3, 10]).toEqual [0, 1, 9, 16, 100]
   it '5. Squares of a sorted array: largest |x| is at one end; fill output from the back; O(n) / O(n)', ->
+    # Function · sortedSquares
+    # Compare the two extremes to place squared values in sorted order.
+    # In the body    out
+    # Example    sortedSquares [-4, -1, 0, 3, 10]
     sortedSquares = (nums) ->
       n = nums.length
       out = new Array n
@@ -88,7 +133,14 @@ describe 'course: algorithms/two-pointers', ->
     expect(sortedSquares [-3, -2, -1]).toEqual [1, 4, 9]
     expect(sortedSquares []).toEqual []
 
+  # Test · 6. Trapping rain water: leftMax/rightMax; process the side with the smaller max; O(n) / O(1)
+  # Setup    l = 0
+  # Example    expect(trap [0, 1, 0, 2, 1, 0, 1, 3, 2, 1, 2, 1]).toBe 6
   it '6. Trapping rain water: leftMax/rightMax; process the side with the smaller max; O(n) / O(1)', ->
+    # Function · trap
+    # Accumulate water where the neighboring boundaries exceed the current height.
+    # In the body    water
+    # Example    trap [0, 1, 0, 2, 1, 0, 1, 3, 2, 1, 2, 1]
     trap = (h) ->
       l = 0
       r = h.length - 1
@@ -109,8 +161,19 @@ describe 'course: algorithms/two-pointers', ->
     expect(trap [4, 2, 0, 3, 2, 5]).toBe 9
     expect(trap [1, 2, 3]).toBe 0
 
+  # Test · 7. Valid palindrome II (at most one deletion): on first mismatch, try skipping either side; O(n) / O(1)
+  # Setup    while i < j
+  # Example    expect(validPalindrome 'abca').toBe yes
   it '7. Valid palindrome II (at most one deletion): on first mismatch, try skipping either side; O(n) / O(1)', ->
+    # Function · validPalindrome
+    # Allow the permitted deletion at a mismatch when checking whether a palindrome is possible.
+    # In the body    yes
+    # Example    validPalindrome 'abca'
     validPalindrome = (s) ->
+      # Function · isPal
+      # Test a candidate substring from both ends without allocating a reversed copy.
+      # In the body    yes
+      # Example    isPal(i + 1, j)
       isPal = (i, j) ->
         while i < j
           return no if s[i++] isnt s[j--]
@@ -126,7 +189,14 @@ describe 'course: algorithms/two-pointers', ->
     expect(validPalindrome 'abc').toBe no
     expect(validPalindrome '').toBe yes
 
+  # Test · 8. Merge sorted arrays from the back (nums1 has m valid + n slack): write pointer at m+n-1; take larger; O(m+n) / O(1)
+  # Setup    i = m - 1
+  # Example    expect(mergeInto [1, 2, 3, 0, 0, 0], 3, [2, 5, 6], 3).toEqual [1, 2, 2, 3, 5, 6]
   it '8. Merge sorted arrays from the back (nums1 has m valid + n slack): write pointer at m+n-1; take larger; O(m+n) / O(1)', ->
+    # Function · mergeInto
+    # Merge into.
+    # In the body    nums1 # leftover nums1 elements are already in place
+    # Example    mergeInto [1, 2, 3, 0, 0, 0], 3, [2, 5, 6], 3
     mergeInto = (nums1, m, nums2, n) ->
       i = m - 1
       j = n - 1
@@ -138,8 +208,15 @@ describe 'course: algorithms/two-pointers', ->
     expect(mergeInto [0], 0, [1], 1).toEqual [1]
     expect(mergeInto [1], 1, [], 0).toEqual [1]
 
+  # Test · 9. Partition / Lomuto: pivot = last; i = boundary of "< pivot"; swap smaller forward; place pivot at i; O(n) / O(1)
+  # Setup    pivot = a[hi]
+  # Example    expect(lp[pIdx]).toBe 5
   it '9. Partition / Lomuto: pivot = last; i = boundary of "< pivot"; swap smaller forward; place pivot at i; O(n) / O(1)', ->
     # SAY: Lomuto (single pointer, pivot at end, simple) vs Hoare (two converging pointers, fewer swaps).
+    # Function · lomuto
+    # SAY: Lomuto (single pointer, pivot at end, simple) vs Hoare (two converging pointers, fewer swaps).
+    # In the body    i # final pivot index; a[lo..i) < pivot <= a(i..hi]
+    # Example    lomuto lp
     lomuto = (a, lo = 0, hi = a.length - 1) ->
       pivot = a[hi]
       i = lo
@@ -152,6 +229,10 @@ describe 'course: algorithms/two-pointers', ->
     lp = [3, 8, 1, 9, 4, 5]
     pIdx = lomuto lp
     expect(lp[pIdx]).toBe 5
+    # Callback · lp[0...pIdx].every
+    # Evaluate x < 5 as the selection condition used by 9. Partition / Lomuto: pivot = last; i =
+    # boundary of "< pivot"; swap smaller forward; place pivot at i; O(n) / O(1).
+    # Example    x < 5
     expect(lp[0...pIdx].every((x) -> x < 5) and lp[pIdx + 1..].every((x) -> x >= 5)).toBeTruthy()
     expect(lomuto [7]).toBe 0
     expect(lomuto [2, 2, 2]).toBe 0 # with strict '<', equal elements stay right of pivot (Lomuto's weakness on duplicates)

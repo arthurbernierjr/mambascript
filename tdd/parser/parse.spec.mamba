@@ -1,20 +1,52 @@
+# MambaScript · parse.spec.mamba
+# Exercise parse through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/parser/parse.spec.mamba
+
 # Parser acceptance tests (ported from the legacy tdd/parser/parser.mamba), run
 # against both parsers. The behavioural checks (indentation, heredocs) exercise
 # whichever parser compiled this spec.
 MambaScript = require '../../lib/module'
 
+# Suite · parser: %s
+# Includes accepts the basics, accepts keywords as implicit object keys, like the PEG parser.
+# Example    npm test -- --runInBand tdd/parser/parse.spec.mamba
 describe.each([['fast'], ['peg']]) 'parser: %s', (parser) ->
+  # Function · parse
+  # Run MambaScript.parse on the parse input so parser: %s can check how the compiler handles it.
+  # First step    options = {raw: yes, optimise: no, typeCheck: 'off', filename: 'inline.mamba', parser:
+  # parser}
+  # Example    MambaScript.parse src, options
   parse = (src, opts = {}) ->
     options = {raw: yes, optimise: no, typeCheck: 'off', filename: 'inline.mamba', parser: parser}
     options[k] = v for own k, v of opts
     MambaScript.parse src, options
+  # Function · shouldParse
+  # Require the complete source to parse successfully and retain the resulting syntax tree for checks.
+  # First step    expect(-> parse src).not.toThrow()
+  # Example    shouldParse ''
   shouldParse = (src) ->
+    # Callback · expect
+    # Delay execution until the assertion can confirm that “shouldParse” completes without an
+    # exception.
+    # Example    parse src
     expect(-> parse src).not.toThrow()
     return
+  # Function · shouldNotParse
+  # Require a syntax failure so the case cannot pass by accepting a partial program.
+  # First step    expect(-> parse src).toThrow()
+  # Example    shouldNotParse '0+'
   shouldNotParse = (src) ->
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “shouldNotParse” so a missing exception fails
+    # the test.
+    # Example    parse src
     expect(-> parse src).toThrow()
     return
 
+  # Test · accepts the basics
+  # Exercise empty input, literal expressions, the current receiver and indexed access through the same
+  # parser.
+  # Example    shouldParse ''
   it 'accepts the basics', ->
     shouldParse ''
     shouldParse '0'
@@ -25,6 +57,9 @@ describe.each([['fast'], ['peg']]) 'parser: %s', (parser) ->
     shouldParse '++++++++++++++++++++0'
     shouldParse 'if test\r\n  fn a\r\n\r\n  fn b'
 
+  # Test · accepts keywords as implicit object keys, like the PEG parser
+  # Compare keyword-shaped keys in implicit objects with the fallback grammar's interpretation.
+  # Example    shouldParse "label for: 'email', 'Email'"
   it 'accepts keywords as implicit object keys, like the PEG parser', ->
     shouldParse "label for: 'email', 'Email'"
     shouldParse 'f if: 1, b: 2'
@@ -33,6 +68,9 @@ describe.each([['fast'], ['peg']]) 'parser: %s', (parser) ->
     shouldParse 'x = if a then f for: 1 else 2'
     shouldParse 'f a, class: 1'
 
+  # Test · rejects broken input
+  # Reject a dangling operator and inconsistent indentation before either can reach the emitter.
+  # Example    shouldNotParse '0+'
   it 'rejects broken input', ->
     shouldNotParse '0+'
     shouldNotParse '''
@@ -48,6 +86,22 @@ describe.each([['fast'], ['peg']]) 'parser: %s', (parser) ->
           'nope'
     '''
 
+  # Test · accepts a grouped callee or target and trailing whitespace without a newline
+  # Setup    source = "f = -> 9\n(d) = 2\n(d) += 2\n(d) ?= 1\nresult = (f)() + d\n   "
+  # Example    expect(context.result).toBe 13
+  it 'accepts a grouped callee or target and trailing whitespace without a newline', ->
+    source = "f = -> 9\n(d) = 2\n(d) += 2\n(d) ?= 1\nresult = (f)() + d\n   "
+    context = {}
+    vm = require 'node:vm'
+    vm.runInNewContext MambaScript.cs2js(source, {parser, bare: yes}), context
+    expect(context.result).toBe 13
+    shouldParse '(f)()'
+    shouldParse "x = 2\n   "
+    return
+
+  # Test · keeps raw text and positions
+  # Setup    ast = parse 'fn = ->\n  body\n'
+  # Example    expect(ast.raw.replace /\s+$/, '').toBe 'fn = ->\n  body'
   it 'keeps raw text and positions', ->
     ast = parse 'fn = ->\n  body\n'
     expect(ast.raw.replace /\s+$/, '').toBe 'fn = ->\n  body'
@@ -55,10 +109,12 @@ describe.each([['fast'], ['peg']]) 'parser: %s', (parser) ->
     body = ast.body.statements[0].expression.body.statements[0]
     expect(body.line).toBe 2
     expect(body.column).toBe 3
-    # the PEG parser measured offsets in the preprocessed text (one marker before `body`)
-    expect([10, 11]).toContain body.offset
+    expect(body.offset).toBe 10
     return
 
+  # Test · parses every 2.0 keyword form
+  # Setup    grab {basename} from 'path'
+  # Example    shouldParse src
   it 'parses every 2.0 keyword form', ->
     src = '''
       grab {basename} from 'path'
@@ -87,7 +143,13 @@ describe.each([['fast'], ['peg']]) 'parser: %s', (parser) ->
     '''
     shouldParse src
 
+# Suite · parser behaviour (compiled by the default parser)
+# Includes strips leading spaces in heredocs, strips leading spaces in heredocs with interpolations.
+# Example    npm test -- --runInBand tdd/parser/parse.spec.mamba
 describe 'parser behaviour (compiled by the default parser)', ->
+  # Test · tolerates inconsistently indented object literals and if statements
+  # Setup    indented:
+  # Example    expect(inconsistently.indented.object.literal).toBe yes
   it 'tolerates inconsistently indented object literals and if statements', ->
     inconsistently =
       indented:
@@ -96,6 +158,10 @@ describe 'parser behaviour (compiled by the default parser)', ->
     expect(inconsistently.indented.object.literal).toBe yes
     nonceA = {}
     nonceB = {}
+    # Function · fn
+    # Check b before continuing in parse.spec.
+    # In the body    nonceB
+    # Example    fn 1
     fn = (b) ->
       if b
         nonceA
@@ -105,6 +171,9 @@ describe 'parser behaviour (compiled by the default parser)', ->
     expect(fn 0).toBe nonceB
     return
 
+  # Test · strips leading spaces in heredocs
+  # Remove the common indentation without erasing meaningful spaces within a multiline string.
+  # Example    npm test -- --runInBand tdd/parser/parse.spec.mamba
   it 'strips leading spaces in heredocs', ->
     expect('''
       a
@@ -128,6 +197,9 @@ describe 'parser behaviour (compiled by the default parser)', ->
     """).toBe 'a\n  b\nc'
     return
 
+  # Test · strips leading spaces in heredocs with interpolations
+  # Interpolation boundaries must not restart indentation removal in the middle of a heredoc.
+  # Example    a = 'd'
   it 'strips leading spaces in heredocs with interpolations', ->
     a = 'd'
     b = 'e'

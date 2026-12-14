@@ -1,3 +1,7 @@
+# MambaScript · types.mamba
+# Initialize the type environment shared by compiler passes and the interactive prompt.
+# Entry points and helpers    initializeGlobalTypes
+
 {debug} = require './helpers'
 {clone, rewrite} = require './type-helpers'
 _ = require './underscore'
@@ -88,6 +92,9 @@ primitives =
     identifier:
       typeRef: 'Object'
 
+# Function · initializeGlobalTypes
+# Seed a fresh type environment with the language's primitive types and built-in definitions.
+# Example    initializeGlobalTypes node
 initializeGlobalTypes = (node) ->
   node.addPrimitiveType primitives.AnyType
   node.addPrimitiveType primitives.StringType

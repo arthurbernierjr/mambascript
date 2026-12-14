@@ -1,3 +1,7 @@
+# MambaScript · javascript-arrays.spec.mamba
+# Exercise javascript arrays through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/javascript-arrays.spec.mamba
+
 # Course corpus: javascript/arrays.js from the Super Coder prep library, in MambaScript 2.0.
 # JS ARRAYS — the methods, the mutators, the traps
 # MUTATE  : push pop shift unshift splice sort reverse fill copyWithin
@@ -7,23 +11,44 @@
 #           holes from `new Array(n)` are skipped by map/forEach — use fill first.
 # SAY     : "shallow copy", "in place", "higher-order", "predicate", "accumulator"
 
+# Suite · course: javascript/arrays
+# Includes 1. Building, 2. 2D grid — THE trap.
+# Example    npm test -- --runInBand tdd/course/javascript-arrays.spec.mamba
 describe 'course: javascript/arrays', ->
+  # Test · 1. Building
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(new Array(3).fill 0).toEqual [0, 0, 0]
   it '1. Building', ->
     expect(new Array(3).fill 0).toEqual [0, 0, 0]
+    # Callback · Array.from
+    # Evaluate the arithmetic expression i * i with the operands supplied by 1. Building.
+    # Example    i * i
     expect(Array.from {length: 4}, (_, i) -> i * i).toEqual [0, 1, 4, 9]
     expect(Array.from 'abc').toEqual ['a', 'b', 'c']
     expect(Array.from new Set [1, 1, 2]).toEqual [1, 2]
+    # Function · range
+    # Generate consecutive integers from the lower bound up to the exclusive upper bound.
+    # Example    range 3, 7
     range = (lo, hi) -> Array.from {length: hi - lo}, (_, i) -> lo + i
     expect(range 3, 7).toEqual [3, 4, 5, 6]
 
+  # Test · 2. 2D grid — THE trap
+  # Setup    bad = new Array(2).fill new Array(2).fill 0
+  # Example    expect(bad).toEqual [[9, 0], [9, 0]]                        # one shared row object
   it '2. 2D grid — THE trap', ->
     bad = new Array(2).fill new Array(2).fill 0
     bad[0][0] = 9
     expect(bad).toEqual [[9, 0], [9, 0]]                        # one shared row object
+    # Callback · Array.from
+    # In 2. 2D grid — THE trap, the callback evaluates new Array(2).fill 0.
+    # Example    new Array(2).fill 0
     grid = Array.from {length: 2}, -> new Array(2).fill 0
     grid[0][0] = 9
     expect(grid).toEqual [[9, 0], [0, 0]]
 
+  # Test · 3. Copy vs alias; shallow vs deep
+  # Setup    a = [1, [2, 3]]
+  # Example    expect(deep).toEqual [1, [2, 3]]
   it '3. Copy vs alias; shallow vs deep', ->
     a = [1, [2, 3]]
     alias = a; shallow = [a...]; deep = structuredClone a
@@ -31,6 +56,9 @@ describe 'course: javascript/arrays', ->
     expect(a).toEqual [1, [2, 3, 99], 4]                        # alias saw push; shallow shared the inner array
     expect(deep).toEqual [1, [2, 3]]
 
+  # Test · 4. slice (copy, [start, end)) vs splice (mutate: start, deleteCount, ...insert)
+  # Setup    s = [10, 20, 30, 40, 50]
+  # Example    expect(s[1...3]).toEqual [20, 30]                           # a slice literal: exclusive end
   it '4. slice (copy, [start, end)) vs splice (mutate: start, deleteCount, ...insert)', ->
     s = [10, 20, 30, 40, 50]
     expect(s[1...3]).toEqual [20, 30]                           # a slice literal: exclusive end
@@ -40,22 +68,55 @@ describe 'course: javascript/arrays', ->
     s.splice 1, 0, 'ins'                                        # insert without deleting
     expect(s).toEqual [10, 'ins', 'x', 40, 50]
 
+  # Test · 5. Workhorses
+  # Setup    nums = [3, 1, 4, 1, 5, 9, 2, 6]
+  # Example    expect(nums.filter (n) -> n % 2 is 0).toEqual [4, 2, 6]
   it '5. Workhorses', ->
     nums = [3, 1, 4, 1, 5, 9, 2, 6]
+    # Callback · nums.filter
+    # In 5. Workhorses, the callback evaluates n % 2 is 0.
+    # Example    n % 2 is 0
     expect(nums.filter (n) -> n % 2 is 0).toEqual [4, 2, 6]
+    # Callback · nums.map
+    # Evaluate the arithmetic expression n * 10 with the operands supplied by 5. Workhorses.
+    # Example    n * 10
     expect(nums.map((n) -> n * 10)[0...3]).toEqual [30, 10, 40]
+    # Callback · nums.reduce
+    # Handle nums.reduce inside javascript-arrays.spec with sum, n.
+    # Example    expect(nums.reduce ((sum, n) -> sum + n), 0).toBe 31         # ALWAYS pass the initial value
     expect(nums.reduce ((sum, n) -> sum + n), 0).toBe 31         # ALWAYS pass the initial value
+    # Callback · nums.find
+    # Evaluate n > 4 as the selection condition used by 5. Workhorses.
+    # Example    n > 4
     expect(nums.find (n) -> n > 4).toBe 5                        # value or undefined
+    # Callback · nums.findIndex
+    # Evaluate n > 4 as the selection condition used by 5. Workhorses.
+    # Example    n > 4
     expect(nums.findIndex (n) -> n > 4).toBe 4                   # index or -1
+    # Callback · nums.findLast
+    # Evaluate n < 3 as the selection condition used by 5. Workhorses.
+    # Example    n < 3
     expect(nums.findLast (n) -> n < 3).toBe 2                    # Node 18+
     expect(nums.indexOf 1).toBe 1
     expect(nums.lastIndexOf 1).toBe 3
     expect([NaN].includes NaN).toBe yes                          # includes finds NaN; indexOf doesn't
     expect([NaN].indexOf NaN).toBe -1
+    # Callback · nums.some
+    # Evaluate n > 8 as the selection condition used by 5. Workhorses.
+    # Example    n > 8
     expect(nums.some (n) -> n > 8).toBe yes
+    # Callback · nums.every
+    # Evaluate n > 0 as the selection condition used by 5. Workhorses.
+    # Example    n > 0
     expect(nums.every (n) -> n > 0).toBe yes
+    # Callback · [].every
+    # Supply the fixed value no to isolate the behavior of 5. Workhorses from varying input.
+    # Example    no
     expect([].every -> no).toBe yes                              # vacuous truth on empty
     expect([[1, [2]], [3]].flat Infinity).toEqual [1, 2, 3]
+    # Callback · [1, 2].flatMap
+    # In 5. Workhorses, the callback evaluates [n, n].
+    # Example    [n, n]
     expect([1, 2].flatMap (n) -> [n, n]).toEqual [1, 1, 2, 2]
     expect([nums...].reverse()[0...2]).toEqual [6, 2]
     expect([1, 2, 3].at(-1)).toBe 3
@@ -65,33 +126,80 @@ describe 'course: javascript/arrays', ->
     expect(Array.from(nums.entries())[0...2]).toEqual [[0, 3], [1, 1]]
     expect(Array.from(nums.keys())[0...2]).toEqual [0, 1]
 
+  # Test · 6. Max / min / sum / avg
+  # Setup    nums = [3, 1, 4, 1, 5, 9, 2, 6]
+  # Example    expect(Math.max nums...).toBe 9                              # spread ok to ~1e5 elements
   it '6. Max / min / sum / avg', ->
     nums = [3, 1, 4, 1, 5, 9, 2, 6]
     expect(Math.max nums...).toBe 9                              # spread ok to ~1e5 elements
+    # Callback · nums.reduce
+    # Handle nums.reduce inside javascript-arrays.spec with m, n.
+    # Example    expect(nums.reduce ((m, n) -> if n < m then n else m), Infinity).toBe 1
     expect(nums.reduce ((m, n) -> if n < m then n else m), Infinity).toBe 1
     expect(Math.max []...).toBe -Infinity                        # empty! guard it
+    # Function · avg
+    # Check xs.length then xs.reduce(((p, c) -> p + c), 0) / xs.length else 0 before continuing in
+    # javascript-arrays.spec.
+    # Condition    if xs.length then xs.reduce(((p, c) -> p + c), 0) / xs.length else 0
+    # Example    avg [2, 4]
     avg = (xs) -> if xs.length then xs.reduce(((p, c) -> p + c), 0) / xs.length else 0
     expect(avg [2, 4]).toBe 3
 
+  # Test · 7. Unique / count / group / zip / chunk / partition
+  # Setup    nums = [3, 1, 4, 1, 5, 9, 2, 6]
+  # Example    expect(Array.from new Set nums).toEqual [3, 1, 4, 5, 9, 2, 6]
   it '7. Unique / count / group / zip / chunk / partition', ->
     nums = [3, 1, 4, 1, 5, 9, 2, 6]
     expect(Array.from new Set nums).toEqual [3, 1, 4, 5, 9, 2, 6]
+    # Callback · nums.reduce
+    # Handle nums.reduce inside javascript-arrays.spec with m, n.
+    # Example    counts = nums.reduce ((m, n) -> m.set n, (m.get(n) ? 0) + 1), new Map
     counts = nums.reduce ((m, n) -> m.set n, (m.get(n) ? 0) + 1), new Map
     expect(counts.get 1).toBe 2
+    # Function · groupBy
+    # Organize input items by the bucket returned by the caller's key function.
+    # First step    k = f x
+    # Example    groupBy xs, f
     groupBy = (xs, f) ->
+      # Callback · xs.reduce
+      # Accumulate each item under its derived key and carry the grouped result into the next
+      # iteration.
+      # Example    xs.reduce ((m, x) ->
       xs.reduce ((m, x) ->
         k = f x
         (m[k] ?= []).push x
         m), {}
+    # Callback · groupBy
+    # In 7. Unique / count / group / zip / chunk / partition, the callback evaluates w.length.
+    # Example    w.length
     expect(groupBy ['ant', 'bee', 'cat', 'do'], (w) -> w.length).toEqual {2: ['do'], 3: ['ant', 'bee', 'cat']}
+    # Function · zip
+    # Pair each left-hand value with the right-hand value at the same index.
+    # Example    zip [1, 2], ['a', 'b']
     zip = (xs, ys) -> xs.map (x, i) -> [x, ys[i]]
     expect(zip [1, 2], ['a', 'b']).toEqual [[1, 'a'], [2, 'b']]
+    # Function · chunk
+    # Partition the input into groups of k and keep the shorter final group.
+    # Example    chunk [1, 2, 3, 4, 5], 2
     chunk = (xs, k) -> Array.from {length: Math.ceil xs.length / k}, (_, i) -> xs[i * k...i * k + k]
     expect(chunk [1, 2, 3, 4, 5], 2).toEqual [[1, 2], [3, 4], [5]]
+    # Function · partition
+    # Separate matching and nonmatching values while keeping their relative order.
+    # Example    partition xs, p
     partition = (xs, p) ->
+      # Callback · xs.reduce
+      # Handle xs.reduce inside partition with [pass, fail], x.
+      # Example    xs.reduce()
       xs.reduce (([pass, fail], x) -> if p x then [[pass..., x], fail] else [pass, [fail..., x]]), [[], []]
+    # Callback · partition
+    # Evaluate the arithmetic expression n % 2 with the operands supplied by 7. Unique / count / group
+    # / zip / chunk / partition.
+    # Example    n % 2
     expect(partition [1, 2, 3, 4], (n) -> n % 2).toEqual [[1, 3], [2, 4]]
 
+  # Test · 8. Loops: forEvery … in (values) — forEvery … of is for OBJECT KEYS, never arrays
+  # Setup    nums = [3, 1, 4, 1, 5, 9, 2, 6]
+  # Example    expect(total).toBe 31
   it '8. Loops: forEvery … in (values) — forEvery … of is for OBJECT KEYS, never arrays', ->
     nums = [3, 1, 4, 1, 5, 9, 2, 6]
     total = 0
@@ -102,20 +210,46 @@ describe 'course: javascript/arrays', ->
     # forEach cannot bail or return early. Need to exit? forEvery, some(), or every().
     return
 
+  # Test · 9. Queue in O(1): shift() is O(n). Use a head index or a Map-based deque.
+  # Setup    items = []; head = 0
+  # Example    expect(q.shift()).toBe 1
   it '9. Queue in O(1): shift() is O(n). Use a head index or a Map-based deque.', ->
     # differs from JavaScript: no `get size()` accessors in object literals; size is a method here.
+    # Function · makeQueue
+    # differs from JavaScript: no `get size()` accessors in object literals; size is a method here.
+    # First step    items = []; head = 0
+    # Example    makeQueue()
     makeQueue = ->
       items = []; head = 0
+      # Function · push
+      # Append the next entry to items in encounter order so makeQueue can inspect what happened during
+      # the callback.
+      # Example    alias.push 4
       push: (x) -> items.push x
+      # Function · shift
+      # Change the counter with items[head++] so the makeQueue case can detect repeated evaluation.
+      # Example    q.shift()
       shift: -> items[head++]
+      # Function · size
+      # In makeQueue, size evaluates items.length - head.
+      # Example    q.size()
       size: -> items.length - head
     q = makeQueue(); q.push 1; q.push 2
     expect(q.shift()).toBe 1
     expect(q.size()).toBe 1
 
+  # Test · 10. Holes & sparse arrays
+  # Setup    sparse = new Array 3                                         # [ <3 empty items> ]
+  # Example    expect(sparse.map -> 1).toEqual new Array 3                  # map SKIPS holes
   it '10. Holes & sparse arrays', ->
     sparse = new Array 3                                         # [ <3 empty items> ]
+    # Callback · sparse.map
+    # Supply the fixed value 1 to isolate the behavior of 10. Holes & sparse arrays from varying input.
+    # Example    1
     expect(sparse.map -> 1).toEqual new Array 3                  # map SKIPS holes
+    # Callback · Array.from
+    # Supply the fixed value 1 to isolate the behavior of 10. Holes & sparse arrays from varying input.
+    # Example    1
     expect(Array.from {length: 3}, -> 1).toEqual [1, 1, 1]
     # `[sparse...]` compiles to Array.from(sparse), which fills the holes like JavaScript's spread
     expect(Array.from sparse).toEqual [missing, missing, missing]   # Array.from fills them

@@ -1,0 +1,125 @@
+# Course planner. Fold a learner's attempts into mastery records, then
+# allocate eligible lessons within a time budget and explain blocked work.
+struct Lesson
+  code :: String
+  minutes :: Int
+  threshold :: Int
+  prerequisites :: String[]
+
+struct AttemptLog
+  code :: String
+  score :: Int
+  minutes :: Int
+
+struct Progress
+  code :: String
+  best :: Int
+  studied :: Int
+  passed :: Boolean
+
+struct Blocker
+  code :: String
+  needs :: String[]
+
+struct Plan
+  completed :: String[]
+  schedule :: String[]
+  postponed :: String[]
+  blocked :: Blocker[]
+  studied :: Int
+  unused :: Int
+
+# Function · progressFor
+# Ignore invalid scores, count valid study minutes, and keep the best result.
+# Example    Passing once preserves credit after a lower-scoring retake.
+progressFor = (lesson :: Lesson, logs :: AttemptLog[]) :: Progress ->
+  best :: Int = 0
+  studied :: Int = 0
+  forEvery entry in logs
+    if entry.code is lesson.code and entry.score >= 0 and entry.score <= 100 and entry.minutes > 0
+      studied += entry.minutes
+      if entry.score > best
+        best = entry.score
+  passed :: Boolean = best >= lesson.threshold
+  {code: lesson.code, best, studied, passed}
+
+# Function · earned
+# Resolve a prerequisite against confirmed credit. Unknown codes stay locked.
+# Example    earned results, 'loops' checks a passing attempt.
+earned = (results :: Progress[], code :: String) :: Boolean ->
+  forEvery item in results
+    if item.code is code
+      return item.passed
+  no
+
+# Function · gaps
+# Report all outstanding prerequisites in declared order.
+# Example    A lesson requiring both models and views may lack just views.
+gaps = (lesson :: Lesson, results :: Progress[]) :: String[] ->
+  needs :: String[] = []
+  forEvery code in lesson.prerequisites
+    unless earned results, code
+      needs.push code
+  needs
+
+# Function · retry
+# Give learners a chance to finish previously started lessons first.
+# Example    retry results, 'views' checks for earlier study time.
+retry = (results :: Progress[], code :: String) :: Boolean ->
+  forEvery item in results
+    if item.code is code and item.studied > 0
+      return yes
+  no
+
+# Function · planStudy
+# Use two passes over eligible lessons. A lesson scheduled for today cannot
+# unlock its dependents until the learner actually earns credit.
+# Example    planStudy lessons, logs, 50 fits a retry and one new topic.
+planStudy = (lessons :: Lesson[], logs :: AttemptLog[], budget :: Int) :: Plan ->
+  results :: Progress[] = []
+  completed :: String[] = []
+  schedule :: String[] = []
+  postponed :: String[] = []
+  blocked :: Blocker[] = []
+  eligible :: Lesson[] = []
+  studied :: Int = 0
+  unused :: Int = budget
+  forEvery lesson in lessons
+    progress :: Progress = progressFor lesson, logs
+    studied += progress.studied
+    results.push progress
+    if progress.passed
+      completed.push lesson.code
+  forEvery lesson in lessons
+    unless earned results, lesson.code
+      needs :: String[] = gaps lesson, results
+      if needs.length > 0
+        blocked.push {code: lesson.code, needs}
+      otherwise
+        eligible.push lesson
+  forEvery reviewing in [yes, no]
+    forEvery lesson in eligible
+      revisiting :: Boolean = retry results, lesson.code
+      if revisiting is reviewing
+        if lesson.minutes <= unused
+          schedule.push lesson.code
+          unused -= lesson.minutes
+        otherwise
+          postponed.push lesson.code
+  {completed, schedule, postponed, blocked, studied, unused}
+
+lessons :: Lesson[] = [
+  {code: 'types', minutes: 15, threshold: 70, prerequisites: []}
+  {code: 'routing', minutes: 30, threshold: 80, prerequisites: ['types']}
+  {code: 'views', minutes: 35, threshold: 75, prerequisites: ['types']}
+  {code: 'data', minutes: 15, threshold: 70, prerequisites: ['types']}
+  {code: 'app', minutes: 55, threshold: 90, prerequisites: ['views', 'data', 'types']}
+]
+logs :: AttemptLog[] = [
+  {code: 'types', score: 90, minutes: 12}
+  {code: 'types', score: 50, minutes: 5}
+  {code: 'views', score: 60, minutes: 24}
+  {code: 'data', score: 110, minutes: 10}
+]
+report :: Plan = planStudy lessons, logs, 50
+present report

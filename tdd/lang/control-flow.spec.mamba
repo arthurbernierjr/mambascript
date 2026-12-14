@@ -1,10 +1,23 @@
+# MambaScript · control-flow.spec.mamba
+# Exercise control flow through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/control-flow.spec.mamba
+
 # Control flow: if/unless/otherwise, postfix forms, consider, while/until/loop, keepGoing/bail,
 # everything-is-an-expression. MambaScript's own rules; the CoffeeScript 2 edge cases that still
 # apply are kept, the ones that conflict with MambaScript's indentation rules are not.
 {parsers, run, first, evaluate, code, agree, failure} = require './_support'
 
+# Suite · control flow (%s)
+# Includes if, unless, otherwise, if/otherwise chains pick the first true branch.
+# Example    npm test -- --runInBand tdd/lang/control-flow.spec.mamba
 describe.each(parsers) 'control flow (%s)', (parser) ->
+  # Suite · if, unless, otherwise
+  # Includes if/otherwise chains pick the first true branch, unless is if not; it takes otherwise too.
+  # Example    npm test -- --runInBand tdd/lang/control-flow.spec.mamba
   describe 'if, unless, otherwise', ->
+    # Test · if/otherwise chains pick the first true branch
+    # Setup    if n < 0 then 'negative'
+    # Example    expect(first src, parser).toEqual ['negative', 'zero', 'positive']
     it 'if/otherwise chains pick the first true branch', ->
       src = """
         pick = (n) ->
@@ -15,43 +28,82 @@ describe.each(parsers) 'control flow (%s)', (parser) ->
       """
       expect(first src, parser).toEqual ['negative', 'zero', 'positive']
 
+    # Test · unless is if not; it takes otherwise too
+    # Setup    src = "f = (ok) ->\n  unless ok\n    'stop'\n  otherwise\n    'go'\npresent [f(yes), f(no)]"
+    # Example    expect(first src, parser).toEqual ['go', 'stop']
     it 'unless is if not; it takes otherwise too', ->
       src = "f = (ok) ->\n  unless ok\n    'stop'\n  otherwise\n    'go'\npresent [f(yes), f(no)]"
       expect(first src, parser).toEqual ['go', 'stop']
 
+    # Test · a single-line body uses then
+    # Require 'big' as the exact result of first "x = 3\npresent if x > 2 then 'big' else 'small'", parser.
+    # Example    expect(first "x = 3\npresent if x > 2 then 'big' else 'small'", parser).toBe 'big'
     it 'a single-line body uses then', ->
       expect(first "x = 3\npresent if x > 2 then 'big' else 'small'", parser).toBe 'big'
 
+    # Test · an if without an else used as a value is undefined when false
+    # Require undefined as the exact result of first "present (if no then 1)", parser.
+    # Example    expect(first "present (if no then 1)", parser).toBe undefined
     it 'an if without an else used as a value is undefined when false', ->
       expect(first "present (if no then 1)", parser).toBe undefined
       expect(first "present (if yes then 1)", parser).toBe 1
 
+    # Test · the condition may be an assignment
+    # Require 'b' as the exact result of first "if (m = 'abc'.match /b/)\n  present m[0]", parser.
+    # Example    expect(first "if (m = 'abc'.match /b/)\n  present m[0]", parser).toBe 'b'
     it 'the condition may be an assignment', ->
       expect(first "if (m = 'abc'.match /b/)\n  present m[0]", parser).toBe 'b'
 
+    # Test · else if versus a nested if: the else binds to the nearest if
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first src, parser).toEqual ['ab', 'a', 'none']
     it 'else if versus a nested if: the else binds to the nearest if', ->
       src = "f = (a, b) ->\n  if a\n    if b then 'ab' else 'a'\n  else\n    'none'\npresent [f(yes, yes), f(yes, no), f(no, no)]"
       expect(first src, parser).toEqual ['ab', 'a', 'none']
 
+  # Suite · postfix conditionals
+  # Includes statement if / unless, stacked postfix conditions apply inside out.
+  # Example    npm test -- --runInBand tdd/lang/control-flow.spec.mamba
   describe 'postfix conditionals', ->
+    # Test · statement if / unless
+    # Setup    src = "out = []\nout.push 1 if yes\nout.push 2 unless yes\nout.push 3 unless no\npresent
+    # out"
+    # Example    expect(first src, parser).toEqual [1, 3]
     it 'statement if / unless', ->
       src = "out = []\nout.push 1 if yes\nout.push 2 unless yes\nout.push 3 unless no\npresent out"
       expect(first src, parser).toEqual [1, 3]
 
+    # Test · stacked postfix conditions apply inside out
+    # Setup    src = "out = []\nout.push 'a' if yes if yes\nout.push 'b' if yes unless yes\npresent out"
+    # Example    expect(first src, parser).toEqual ['a']
     it 'stacked postfix conditions apply inside out', ->
       src = "out = []\nout.push 'a' if yes if yes\nout.push 'b' if yes unless yes\npresent out"
       expect(first src, parser).toEqual ['a']
 
+    # Test · a postfix if after an implicit object binds to the last value: braces make it a statement guard
+    # Compare a guarded object member with a guarded statement so the condition applies at the intended
+    # level.
+    # Example    expect(code("f a: 1 if c", parser)).toMatch /f\(\{\s*a: c \? 1 : void 0\s*\}\)/
     it 'a postfix if after an implicit object binds to the last value: braces make it a statement guard', ->
       # the documented MambaScript rule (see the reference): `f a: 1 if c` is f({a: c ? 1 : undefined})
       expect(code("f a: 1 if c", parser)).toMatch /f\(\{\s*a: c \? 1 : void 0\s*\}\)/
       expect(code("f {a: 1} if c", parser)).toMatch /if \(c\)\s*\n?\s*f\(\{\s*a: 1\s*\}\);/
 
+    # Test · return/break/continue take a postfix condition
+    # Setup    src = "f = (n) ->\n  return 'small' if n < 10\n  'big'\npresent [f(1), f(100)]"
+    # Example    expect(first src, parser).toEqual ['small', 'big']
     it 'return/break/continue take a postfix condition', ->
       src = "f = (n) ->\n  return 'small' if n < 10\n  'big'\npresent [f(1), f(100)]"
       expect(first src, parser).toEqual ['small', 'big']
 
+  # Suite · consider
+  # Includes consider without a subject tests conditions in order, bail inside a consider leaves the
+  # consider, not the loop around it.
+  # Example    npm test -- --runInBand tdd/lang/control-flow.spec.mamba
   describe 'consider', ->
+    # Test · matches with when, several values per when, and otherwise; no fallthrough
+    # Setup    consider x
+    # Example    expect(first src, parser).toEqual ['small', 'small', 'three', 'other']
     it 'matches with when, several values per when, and otherwise; no fallthrough', ->
       src = """
         kind = (x) ->
@@ -64,46 +116,86 @@ describe.each(parsers) 'control flow (%s)', (parser) ->
       """
       expect(first src, parser).toEqual ['small', 'small', 'three', 'other']
 
+    # Test · consider without a subject tests conditions in order
+    # Require 'fizzbuzz' as the exact result of first src, parser.
+    # Example    expect(first src, parser).toBe 'fizzbuzz'
     it 'consider without a subject tests conditions in order', ->
       src = "n = 15\npresent consider\n  when n % 15 is 0 then 'fizzbuzz'\n  when n % 3 is 0 then 'fizz'\n  otherwise n"
       expect(first src, parser).toBe 'fizzbuzz'
 
+    # Test · bail inside a consider leaves the consider, not the loop around it
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first src, parser).toEqual [1, 2, 4]
     it 'bail inside a consider leaves the consider, not the loop around it', ->
       # consider compiles to a JavaScript switch, and break leaves the switch
       src = "seen = []\nforEvery n in [1, 2, 3, 4]\n  consider n\n    when 3 then bail\n    otherwise seen.push n\npresent seen"
       expect(first src, parser).toEqual [1, 2, 4]
 
+    # Test · to leave the loop from inside a consider, label the loop
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first src, parser).toEqual [1, 2]
     it 'to leave the loop from inside a consider, label the loop', ->
       src = "seen = []\nouter: forEvery n in [1, 2, 3, 4]\n  consider n\n    when 3 then bail outer\n    otherwise seen.push n\npresent seen"
       expect(first src, parser).toEqual [1, 2]
 
+    # Test · consider with no matching when and no otherwise is undefined
+    # Require undefined as the exact result of first "present (consider 5\n  when 1 then 'one')", parser.
+    # Example    expect(first "present (consider 5\n  when 1 then 'one')", parser).toBe undefined
     it 'consider with no matching when and no otherwise is undefined', ->
       expect(first "present (consider 5\n  when 1 then 'one')", parser).toBe undefined
 
+    # Test · switch is accepted as an alias of consider
+    # Require 'two' as the exact result of first "present switch 2\n  when 2 then 'two'", parser.
+    # Example    expect(first "present switch 2\n  when 2 then 'two'", parser).toBe 'two'
     it 'switch is accepted as an alias of consider', ->
       expect(first "present switch 2\n  when 2 then 'two'", parser).toBe 'two'
 
+  # Suite · while, until, loop
+  # Includes while and until as statements, a while loop used as a value collects its body values.
+  # Example    npm test -- --runInBand tdd/lang/control-flow.spec.mamba
   describe 'while, until, loop', ->
+    # Test · while and until as statements
+    # Setup    src = "i = 0\nwhile i < 3\n  i += 1\nj = 5\nuntil j <= 2\n  j -= 1\npresent [i, j]"
+    # Example    expect(first src, parser).toEqual [3, 2]
     it 'while and until as statements', ->
       src = "i = 0\nwhile i < 3\n  i += 1\nj = 5\nuntil j <= 2\n  j -= 1\npresent [i, j]"
       expect(first src, parser).toEqual [3, 2]
 
+    # Test · a while loop used as a value collects its body values
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first "i = 0\npresent (while i < 3 then i += 1)", parser).toEqual [1, 2, 3]
     it 'a while loop used as a value collects its body values', ->
       expect(first "i = 0\npresent (while i < 3 then i += 1)", parser).toEqual [1, 2, 3]
 
+    # Test · loop runs until bail
+    # Setup    src = "n = 0\nloop\n  n += 1\n  bail if n is 4\npresent n"
+    # Example    expect(first src, parser).toBe 4
     it 'loop runs until bail', ->
       src = "n = 0\nloop\n  n += 1\n  bail if n is 4\npresent n"
       expect(first src, parser).toBe 4
 
+    # Test · bail and keepGoing inside while
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first src, parser).toEqual [2, 4, 6]
     it 'bail and keepGoing inside while', ->
       src = "i = 0\nout = []\nwhile i < 10\n  i += 1\n  keepGoing if i % 2\n  bail if i > 6\n  out.push i\npresent out"
       expect(first src, parser).toEqual [2, 4, 6]
 
+    # Test · postfix while and until
+    # Setup    src = "i = 0\ni += 1 while i < 5\nj = 10\nj -= 1 until j is 7\npresent [i, j]"
+    # Example    expect(first src, parser).toEqual [5, 7]
     it 'postfix while and until', ->
       src = "i = 0\ni += 1 while i < 5\nj = 10\nj -= 1 until j is 7\npresent [i, j]"
       expect(first src, parser).toEqual [5, 7]
 
+  # Suite · everything is an expression
+  # Includes a loop as the last expression returns the collected list, an explicit return turns the
+  # collecting off.
+  # Example    npm test -- --runInBand tdd/lang/control-flow.spec.mamba
   describe 'everything is an expression', ->
+    # Test · the last expression of a function is returned through if, consider and attempt
+    # Setup    if x is 1
+    # Example    expect(first src, parser).toEqual ['one', 'no']
     it 'the last expression of a function is returned through if, consider and attempt', ->
       src = """
         f = (x) ->
@@ -119,17 +211,32 @@ describe.each(parsers) 'control flow (%s)', (parser) ->
       """
       expect(first src, parser).toEqual ['one', 'no']
 
+    # Test · a loop as the last expression returns the collected list
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first "f = -> x * 2 for x in [1, 2]\npresent f()", parser).toEqual [2, 4]
     it 'a loop as the last expression returns the collected list', ->
       expect(first "f = -> x * 2 for x in [1, 2]\npresent f()", parser).toEqual [2, 4]
 
+    # Test · an explicit return turns the collecting off
+    # A deliberate early result must survive the implicit array collection used by a loop expression.
+    # Example    npm test -- --runInBand tdd/lang/control-flow.spec.mamba
     it 'an explicit return turns the collecting off', ->
       expect(first "f = ->\n  for x in [1, 2]\n    return x if x is 2\n  'none'\npresent f()", parser).toBe 2
 
+    # Test · panic is an expression too
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first src, parser).toEqual ['fine', 'boom']
     it 'panic is an expression too', ->
       src = "f = (ok) -> if ok then 'fine' else panic 'boom'\ncaught = attempt\n  f no\nonFail e\n  e.message\npresent [f(yes), caught]"
       expect(first src, parser).toEqual ['fine', 'boom']
 
+  # Suite · parity
+  # Includes both parsers agree.
+  # Example    npm test -- --runInBand tdd/lang/control-flow.spec.mamba
   describe 'parity', ->
+    # Test · both parsers agree
+    # Compare the two parsers on the same input to catch a change that only one parser accepts.
+    # Example    npm test -- --runInBand tdd/lang/control-flow.spec.mamba
     it 'both parsers agree', ->
       agree "a = if x then 1 else 2\nb = unless y then 3\nc = consider z\n  when 1, 2 then 'a'\n  otherwise 'b'\nd = (i for i in [1..3] when i isnt 2)\ni = 0\ni += 1 while i < 3\nloop\n  bail"
   return

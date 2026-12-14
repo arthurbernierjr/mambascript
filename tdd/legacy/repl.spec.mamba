@@ -1,37 +1,86 @@
+# MambaScript · repl.spec.mamba
+# Exercise repl through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/repl.spec.mamba
+
 require './_harness'
 
+# Suite · REPL
+# Includes reads history from persistence file.
+# Example    npm test -- --runInBand tdd/legacy/repl.spec.mamba
 suite 'REPL', ->
 
   Stream = require 'stream'
 
+  # Blueprint · MockInputStream
+  # Define MockInputStream for the surrounding test fixture.
+  # Methods    resume, emitLine
+  # Example    make MockInputStream
   class MockInputStream extends Stream
+    # Method · MockInputStream.constructor
+    # Initialize MockInputStream.
+    # Example    make MockInputStream
     constructor: ->
 
     readable: true
 
+    # Method · MockInputStream.resume
+    # Work with local state in MockInputStream.
+    # Example    @resume()
     resume: ->
 
+    # Method · MockInputStream.emitLine
+    # Emit line.
+    # In the body    @emit 'data', new Buffer "#{val}\n"
+    # Example    input.emitLine '1+1'
     emitLine: (val) ->
       @emit 'data', new Buffer "#{val}\n"
 
+  # Blueprint · MockOutputStream
+  # Define MockOutputStream for the surrounding test fixture.
+  # Methods    write, lastWrite
+  # Example    make MockOutputStream
   class MockOutputStream extends Stream
+    # Method · MockOutputStream.constructor
+    # Initialize MockOutputStream.
+    # In the body    @written = []
+    # Example    make MockOutputStream
     constructor: ->
       @written = []
 
     writable: true
 
+    # Method · MockOutputStream.write
+    # Append the next entry to @written in encounter order so MockOutputStream can inspect what
+    # happened during the callback.
+    # Example    @write data
     write: (data) ->
       @written.push data
 
+    # Method · MockOutputStream.lastWrite
+    # In MockOutputStream, MockOutputStream.lastWrite evaluates @written[@written.length - 1 -
+    # fromEnd].replace /\n$/, ''.
+    # Example    output.lastWrite 0
     lastWrite: (fromEnd) ->
       @written[@written.length - 1 - fromEnd].replace /\n$/, ''
 
-  historyFile = path.join __dirname, 'coffee_history_test'
-  process.on 'exit', -> fs.unlinkSync historyFile
+  historyFile = path.join require('os').tmpdir(), 'mamba-history-' + process.pid
+  # Fixture · afterAll
+  # Release shared state for this suite.
+  # Example    fs.rmSync historyFile, {force: yes}
+  afterAll -> fs.rmSync historyFile, {force: yes}
 
   # The REPL is started inside the test (jest runs bodies later) and closed afterwards so the
   # history file descriptor is still open while the test writes.
+  # Function · testRepl
+  # The REPL is started inside the test (jest runs bodies later) and closed afterwards so the history
+  # file descriptor is still open while the test writes.
+  # In the body    repl.emit 'exit'
+  # Example    testRepl desc, fn, testFn
   testRepl = (desc, fn, testFn = test) ->
+    # Callback · testFn
+    # Run the interactive input case with simulated streams so it can assert the prompt and output.
+    # In the body    repl.emit 'exit'
+    # Example    testFn desc, -> …
     testFn desc, ->
       input = new MockInputStream
       output = new MockOutputStream
@@ -41,48 +90,78 @@ suite 'REPL', ->
       finally
         repl.emit 'exit'
 
-  testRepl.skip = (desc, fn) -> testRepl desc, fn, test.skip
 
   ctrlV = { ctrl: true, name: 'v'}
 
 
+  # Test · starts with the mamba prompt
+  # Compare the evaluated operands in “starts with the mamba prompt” using the compatibility harness's
+  # equality checks.
+  # Example    eq 'mambaScript🐐>> ', output.lastWrite 0
   testRepl 'starts with the mamba prompt', (input, output) ->
     eq 'mambaScript🐐>> ', output.lastWrite 0
 
+  # Test · writes eval to output
+  # Setup    input.emitLine '1+1'
+  # Example    eq '2', output.lastWrite 1
   testRepl 'writes eval to output', (input, output) ->
     input.emitLine '1+1'
     eq '2', output.lastWrite 1
 
+  # Test · comments are ignored
+  # Setup    input.emitLine '1 + 1 #foo'
+  # Example    eq '2', output.lastWrite 1
   testRepl 'comments are ignored', (input, output) ->
     input.emitLine '1 + 1 #foo'
     eq '2', output.lastWrite 1
 
+  # Test · output in inspect mode
+  # Setup    input.emitLine '"1 + 1\\n"'
+  # Example    eq "'1 + 1\\n'", output.lastWrite 1
   testRepl 'output in inspect mode', (input, output) ->
     input.emitLine '"1 + 1\\n"'
     eq "'1 + 1\\n'", output.lastWrite 1
 
+  # Test · variables are saved
+  # Setup    input.emitLine 'foo = "foo"'
+  # Example    eq "'foobar'", output.lastWrite 1
   testRepl "variables are saved", (input, output) ->
     input.emitLine 'foo = "foo"'
     input.emitLine 'foobar = "#{foo}bar"'
     eq "'foobar'", output.lastWrite 1
+  # Test · empty command evaluates to undefined
+  # Setup    input.emitLine ''
+  # Example    eq 'mambaScript🐐>> ', output.lastWrite 0
   testRepl 'empty command evaluates to undefined', (input, output) ->
     input.emitLine ''
     eq 'mambaScript🐐>> ', output.lastWrite 0
     eq 'mambaScript🐐>> ', output.lastWrite 1
 
+  # Test · ctrl-v toggles multiline prompt
+  # Setup    input.emit 'keypress', null, ctrlV
+  # Example    eq '------------->> ', output.lastWrite 0
   testRepl 'ctrl-v toggles multiline prompt', (input, output) ->
     input.emit 'keypress', null, ctrlV
     eq '------------->> ', output.lastWrite 0
     input.emit 'keypress', null, ctrlV
     eq 'mambaScript🐐>> ', output.lastWrite 0
 
+  # Test · multiline continuation changes prompt
+  # Setup    input.emit 'keypress', null, ctrlV
+  # Example    eq '..............> ', output.lastWrite 0
   testRepl 'multiline continuation changes prompt', (input, output) ->
     input.emit 'keypress', null, ctrlV
     input.emitLine ''
     eq '..............> ', output.lastWrite 0
 
+  # Test · evaluates multiline
+  # Setup    input.emit 'keypress', null, ctrlV
+  # Example    eq '2', output.lastWrite 1
   testRepl 'evaluates multiline', (input, output) ->
     # Stubs. Could assert on their use.
+    # Function · output.clearLine
+    # Stubs. Could assert on their use.
+    # Example    output.clearLine()
     output.cursorTo = output.clearLine = ->
 
     input.emit 'keypress', null, ctrlV
@@ -91,17 +170,26 @@ suite 'REPL', ->
     input.emit 'keypress', null, ctrlV
     eq '2', output.lastWrite 1
 
+  # Test · variables in scope are preserved
+  # Setup    input.emitLine 'a = 1'
+  # Example    eq '2', output.lastWrite 1
   testRepl 'variables in scope are preserved', (input, output) ->
     input.emitLine 'a = 1'
     input.emitLine 'do -> a = 2'
     input.emitLine 'a'
     eq '2', output.lastWrite 1
 
+  # Test · existential assignment of previously declared variable
+  # Setup    input.emitLine 'a = null'
+  # Example    eq '42', output.lastWrite 1
   testRepl 'existential assignment of previously declared variable', (input, output) ->
     input.emitLine 'a = null'
     input.emitLine 'a ?= 42'
     eq '42', output.lastWrite 1
 
+  # Test · keeps running after runtime error
+  # Setup    input.emitLine 'a = b'
+  # Example    ok 0 <= (output.lastWrite 1).indexOf 'ReferenceError: b is not defined'
   testRepl 'keeps running after runtime error', (input, output) ->
     input.emitLine 'a = b'
     ok 0 <= (output.lastWrite 1).indexOf 'ReferenceError: b is not defined'
@@ -110,30 +198,40 @@ suite 'REPL', ->
     input.emitLine '0'
     eq '0', output.lastWrite 1
 
+  # Test · reads history from persistence file
+  # Setup    input = new MockInputStream
+  # Example    arrayEq ['1', '0'], repl.history
   test 'reads history from persistence file', ->
     input = new MockInputStream
     output = new MockOutputStream
     fs.writeFileSync historyFile, '0\n1\n'
     repl = Repl.start {input, output, historyFile}
     arrayEq ['1', '0'], repl.history
+    repl.emit 'exit'
 
-  testRepl.skip 'writes history to persistence file', (input, output, repl) -> # Fails in node <= 0.8.
+  # Test · writes history to persistence file
+  # Setup    fs.writeFileSync historyFile, ''
+  # Example    eq '2\n3\n', (fs.readFileSync historyFile).toString()
+  testRepl 'writes history to persistence file', (input, output, repl) ->
     fs.writeFileSync historyFile, ''
     input.emitLine '2'
     input.emitLine '3'
     eq '2\n3\n', (fs.readFileSync historyFile).toString()
 
+  # Test · .history shows history
+  # Setup    repl.history = history = ['1', '2', '3']
+  # Example    eq (history.reverse().join '\n'), output.lastWrite 1
   testRepl '.history shows history', (input, output, repl) ->
     repl.history = history = ['1', '2', '3']
     fs.writeFileSync historyFile, "#{history.join '\n'}\n"
     input.emitLine '.history'
     eq (history.reverse().join '\n'), output.lastWrite 1
 
-  testRepl.skip '.clear clears history', (input, output, repl) -> # Fails in node <= 0.8.
-    input = new MockInputStream
-    output = new MockOutputStream
+  # Test · .clear clears history
+  # Setup    fs.writeFileSync historyFile, ''
+  # Example    eq '0\n1\n', (fs.readFileSync historyFile).toString()
+  testRepl '.clear clears history', (input, output, repl) ->
     fs.writeFileSync historyFile, ''
-    repl = Repl.start {input, output, historyFile}
     input.emitLine '0'
     input.emitLine '1'
     eq '0\n1\n', (fs.readFileSync historyFile).toString()

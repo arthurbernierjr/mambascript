@@ -1,3 +1,7 @@
+# MambaScript · javascript-classes-this.spec.mamba
+# Exercise javascript classes this through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/javascript-classes-this.spec.mamba
+
 # Course corpus: javascript/classes-this.js from the Super Coder prep library, in MambaScript 2.0.
 # JS CLASSES, PROTOTYPES, `this`
 # CLASS   : constructor, fields (public / #private / static), getters/setters,
@@ -15,43 +19,109 @@
 # differs from JavaScript: blueprints have no #private fields, getters/setters or class fields;
 # private state is an underscored property, a getter is a method, and instance fields are set in
 # the constructor (a `history: []` in the body would be one array shared through the prototype).
+# Blueprint · Account
+# Define Account for the surrounding test fixture.
+# Methods    balance, setNickname, deposit, withdraw, toString, toJSON
+# Example    make Account owner
 blueprint Account
   @_count = 0                                                 # static "private"
   @bankName = 'Obelisk'                                       # static public
+  # Method · Account.constructor
+  # Initialize Account with owner, opening.
+  # In the body    Account._count += 1
+  # Example    make Account owner, opening
   constructor: (@owner, opening = 0) ->
     @_balance = 0                                             # instance "private"
     @history = []                                             # instance public field
     @deposit opening if opening
     Account._count += 1
+  # Method · Account.balance
+  # Read _balance from the current receiver so Account can distinguish instance data from a local
+  # binding.
+  # Example    @balance()
   balance: -> @_balance                                       # getter: read with a call
+  # Method · Account.setNickname
+  # Set nickname.
+  # In the body    @_nick = v.trim()
+  # Example    @setNickname v
   setNickname: (v) -> @_nick = v.trim()                       # setter
+  # Method · Account.deposit
+  # Collect the values in @history in encounter order so Account can inspect the full sequence.
+  # In the body    this                                                      # chainable
+  # Example    @deposit opening
   deposit: (amt) ->
     panic make RangeError 'amount must be positive' unless amt > 0
     @_balance += amt
     @history.push ['deposit', amt]
     this                                                      # chainable
+  # Method · Account.withdraw
+  # Collect the values in @history in encounter order so Account can inspect the full sequence.
+  # In the body    yes
+  # Example    acct.withdraw 500
   withdraw: (amt) ->
     return no if amt > @_balance
     @_balance -= amt
     @history.push ['withdraw', amt]
     yes
+  # Function · @count
+  # In Account, @count evaluates Account._count.
+  # Example    Account.count()
   @count: -> Account._count
+  # Function · @from
+  # In Account, @from evaluates make Account json.owner, json.opening.
+  # Example    Array.from acct
   @from: (json) -> make Account json.owner, json.opening
+  # Method · Account.toString
+  # Supply the fixed value "#{@owner}: #{@_balance}" to isolate the behavior of Account from varying
+  # input.
+  # Example    @toString()
   toString: -> "#{@owner}: #{@_balance}"
+  # Method · Account.toJSON
+  # In Account, Account.toJSON evaluates {owner: @owner, balance: @_balance}.
+  # Example    @toJSON()
   toJSON: -> {owner: @owner, balance: @_balance}
+  # Function · @::[Symbol.iterator]
+  # In Account, @::[Symbol.iterator] evaluates yield from @history.
+  # Example    @::[Symbol.iterator]()
   @::[Symbol.iterator] = -> yield from @history               # makes `forEvery h from acct` work
 
+# Blueprint · Savings
+# Define Savings for the surrounding test fixture.
+# Methods    addInterest, toString
+# Example    make Savings owner, rate
 blueprint Savings inheritsFrom Account
+  # Method · Savings.constructor
+  # Initialize Savings with owner, rate.
+  # In the body    super owner
+  # Example    make Savings owner, rate
   constructor: (owner, @rate) ->
     super owner
+  # Method · Savings.addInterest
+  # Add interest.
+  # In the body    @deposit @balance() * @rate
+  # Example    @addInterest()
   addInterest: -> @deposit @balance() * @rate
+  # Method · Savings.toString
+  # Supply the fixed value "[savings] #{super()}" to isolate the behavior of Savings from varying
+  # input.
+  # Example    @toString()
   toString: -> "[savings] #{super()}"
 
+# Suite · course: javascript/classes-this
+# Includes 1. A complete class, 2. Inheritance: inheritsFrom / super / override / areYouA.
+# Example    npm test -- --runInBand tdd/course/javascript-classes-this.spec.mamba
 describe 'course: javascript/classes-this', ->
+  # Test · 1. A complete class
+  # Setup    acct = (make Account 'ada', 100).deposit 50
+  # Example    expect(acct.balance()).toBe 150
   it '1. A complete class', ->
     acct = (make Account 'ada', 100).deposit 50
     expect(acct.balance()).toBe 150
     expect(acct.withdraw 500).toBe no
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “1. A complete class” so a missing exception
+    # fails the test.
+    # Example    acct.deposit -1
     expect(-> acct.deposit -1).toThrow RangeError
     expect(Account.count()).toBe 1
     expect(String acct).toBe 'ada: 150'
@@ -60,9 +130,16 @@ describe 'course: javascript/classes-this', ->
     # differs from JavaScript: a getter-only property throws on assignment in strict mode; compiled
     # MambaScript runs sloppy and has no getters, so the lesson is shown with embedded JavaScript.
     strict = `(function () { 'use strict'; var b = 150; return { get balance() { return b; }, poke: function () { this.balance = 999; } }; })()`
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “1. A complete class” so a missing exception
+    # fails the test.
+    # Example    strict.poke()
     expect(-> strict.poke()).toThrow TypeError                 # getter-only: TypeError in strict mode, silent no-op in sloppy
     expect(acct.balance()).toBe 150
 
+  # Test · 2. Inheritance: inheritsFrom / super / override / areYouA
+  # Setup    sv = (make Savings 'bo', 0.1).deposit(100).addInterest()
+  # Example    expect(sv.balance()).toBe 110
   it '2. Inheritance: inheritsFrom / super / override / areYouA', ->
     sv = (make Savings 'bo', 0.1).deposit(100).addInterest()
     expect(sv.balance()).toBe 110
@@ -72,11 +149,24 @@ describe 'course: javascript/classes-this', ->
     expect(Object.getPrototypeOf(Savings.prototype) is Account.prototype).toBe yes
     expect(typeof Account).toBe 'function'                     # blueprints are functions underneath
 
+  # Test · 3. `this` — the four rules
+  # Setup    n: 0
+  # Example    expect(counter.inc()).toBe 1                                # implicit binding: obj.m()
   it '3. `this` — the four rules', ->
     counter =
       n: 0
+      # Function · inc
+      # Change the counter with @n++; @n so the 3. `this` — the four rules case can detect repeated
+      # evaluation.
+      # Example    counter.inc()
       inc: -> @n++; @n
+      # Function · incLater
+      # Increment the instance counter from a bound mapping callback.
+      # Example    counter.incLater()
       incLater: -> [1, 2].map => ++@n                           # fat arrow keeps `this`
+      # Function · broken
+      # Return the ordinary mapping callback's receiver to show where method context is lost.
+      # Example    counter.broken()
       broken: -> [1].map -> this                                # thin arrow: `this` is the global object (sloppy)
     expect(counter.inc()).toBe 1                                # implicit binding: obj.m()
     expect(counter.incLater()).toEqual [2, 3]
@@ -90,65 +180,178 @@ describe 'course: javascript/classes-this', ->
     expect(bound()).toBe 4
     expect(counter.inc.call {n: 10}).toBe 11                    # call(thisArg, ...args)
     expect(counter.inc.apply {n: 20}, []).toBe 21               # apply(thisArg, argsArray)
+    # Blueprint · Btn
+    # Define Btn for the surrounding test fixture.
+    # Methods    handler
+    # Example    make Btn
     blueprint Btn                                               # bound method = auto-bound (React-style)
+      # Method · Btn.constructor
+      # Initialize Btn.
+      # In the body    @label = 'ok'
+      # Example    make Btn
       constructor: -> @label = 'ok'
+      # Method · Btn.handler
+      # Read label from the current receiver so Btn can distinguish instance data from a local binding.
+      # Example    @handler()
       handler: => @label
     h = (make Btn).handler
     expect(h()).toBe 'ok'
 
+  # Test · 4. Prototypes without blueprint syntax (still asked)
+  # Setup    Dog = (@name) ->                                            # constructor function
+  # Example    expect(d.speak()).toBe 'rex barks'
   it '4. Prototypes without blueprint syntax (still asked)', ->
+    # Function · Dog
+    # Work with name in javascript-classes-this.spec.
+    # Example    Dog name
     Dog = (@name) ->                                            # constructor function
+    # Function · Dog::speak
+    # Supply the fixed value "#{@name} barks" to isolate the behavior of 4. Prototypes without
+    # blueprint syntax (still asked) from varying input.
+    # Example    Dog::speak()
     Dog::speak = -> "#{@name} barks"
     d = make Dog 'rex'
     expect(d.speak()).toBe 'rex barks'
     expect(Object.getPrototypeOf(d) is Dog.prototype).toBe yes
     expect(Object.hasOwn d, 'speak').toBe no                    # method lives on the prototype
+    # Function · hello
+    # Supply the fixed value "hi #{@who}" to isolate the behavior of 4. Prototypes without blueprint
+    # syntax (still asked) from varying input.
+    # Example    made.hello()
     proto = {hello: -> "hi #{@who}"}
     made = Object.create proto, {who: {value: 'x', enumerable: yes}}
     expect(made.hello()).toBe 'hi x'
     # `make` does: create {} -> set [[Prototype]] -> call fn with this -> return this (unless fn returns an object)
 
+  # Test · 5. Composition / mixins (what you say when asked about deep hierarchies)
+  # Setup    {o..., log: (msg) -> "[#{o.id}] #{msg}"}
+  # Example    expect(svc.log 'up').toBe '[svc] up'
   it '5. Composition / mixins (what you say when asked about deep hierarchies)', ->
+    # Function · canLog
+    # Add a logger that prefixes messages with the source object's identifier.
+    # Example    canLog {id: 'svc'}
     canLog = (o) ->
+      # Function · log
+      # Supply the fixed value "[#{o.id}] #{msg}" to isolate the behavior of canLog from varying input.
+      # Example    svc.log 'up'
       {o..., log: (msg) -> "[#{o.id}] #{msg}"}
+    # Function · canRetry
+    # In 5. Composition / mixins (what you say when asked about deep hierarchies), canRetry evaluates
+    # {o..., retries: 3}.
+    # Example    canRetry canLog {id: 'svc'}
     canRetry = (o) ->
       {o..., retries: 3}
     svc = canRetry canLog {id: 'svc'}
     expect(svc.log 'up').toBe '[svc] up'
     expect(svc.retries).toBe 3
+    # Function · Serializable
+    # Extend the supplied base with serialization behavior while retaining its existing methods.
+    # First step    blueprint inheritsFrom Base
+    # Example    Serializable Point
     Serializable = (Base) ->                                    # blueprint mixin
+      # Blueprint · inheritsFrom
+      # Define inheritsFrom for the surrounding test fixture.
+      # Methods    ser
+      # Example    make inheritsFrom
       blueprint inheritsFrom Base
+        # Method · inheritsFrom.ser
+        # In inheritsFrom, inheritsFrom.ser evaluates JSON.stringify this.
+        # Example    @ser()
         ser: -> JSON.stringify this
+    # Blueprint · Point
+    # Define Point for the surrounding test fixture.
+    # Example    make Point x
     blueprint Point
+      # Method · Point.constructor
+      # Initialize Point with x.
+      # Example    make Point x
       constructor: (@x) ->
     SerializablePoint = Serializable Point
     expect((make SerializablePoint 1).ser()).toBe '{"x":1}'
 
+  # Test · 6. Static vs instance; blueprint expressions; private checks
+  # Setup    blueprint Id
+  # Example    expect([Id.gen(), Id.gen()]).toEqual [1, 2]
   it '6. Static vs instance; blueprint expressions; private checks', ->
+    # Blueprint · Id
+    # Define Id for the surrounding test fixture.
+    # Example    make Id
     blueprint Id
       @next = 1
+      # Function · @gen
+      # Change the counter with Id.next++ so the Id case can detect repeated evaluation.
+      # Example    Id.gen()
       @gen: -> Id.next++
     expect([Id.gen(), Id.gen()]).toEqual [1, 2]
+    # Blueprint · anonymous blueprint
+    # Define anonymous blueprint for the surrounding test fixture.
+    # Example    make anonymous blueprint
     Anon = blueprint
+      # Method · anonymous blueprint.constructor
+      # Initialize anonymous blueprint.
+      # In the body    @x = 1
+      # Example    make anonymous blueprint
       constructor: -> @x = 1
     expect((make Anon).x).toBe 1
     # differs from JavaScript: there is no `#s in o` brand check; areYouA (instanceof) is the MambaScript check.
+    # Blueprint · Secret
+    # Define Secret for the surrounding test fixture.
+    # Example    make Secret
     blueprint Secret
+      # Method · Secret.constructor
+      # Initialize Secret.
+      # In the body    @_s = 1
+      # Example    @_s = 1
       constructor: -> @_s = 1
+      # Function · @is
+      # Work with o in Secret.
+      # Example    @is o
       @is: (o) -> o areYouA Secret
     expect(Secret.is make Secret).toBe yes
     expect(Secret.is {}).toBe no
 
+  # Test · 7. Abstract-ish / interface-ish patterns (JS has neither keyword)
+  # Setup    blueprint Shape
+  # Example    expect(-> make Shape).toThrow TypeError
   it '7. Abstract-ish / interface-ish patterns (JS has neither keyword)', ->
     # differs from JavaScript: no `new.target`; compare @constructor with the blueprint instead.
+    # Blueprint · Shape
+    # Define Shape for the surrounding test fixture.
+    # Methods    area
+    # Example    make Shape
     blueprint Shape
+      # Method · Shape.constructor
+      # Initialize Shape.
+      # First step    panic make TypeError 'abstract' if @constructor is Shape
+      # Example    make Shape
       constructor: -> panic make TypeError 'abstract' if @constructor is Shape
+      # Method · Shape.area
+      # Require subclasses to provide an area implementation by failing explicitly on the base shape.
+      # Example    @area()
       area: -> panic 'not implemented'
+    # Blueprint · Sq
+    # Define Sq for the surrounding test fixture.
+    # Methods    area
+    # Example    make Sq s
     blueprint Sq inheritsFrom Shape
+      # Method · Sq.constructor
+      # Initialize Sq with s.
+      # In the body    super()
+      # Example    make Sq s
       constructor: (@s) -> super()
+      # Method · Sq.area
+      # In Sq, Sq.area evaluates @s ** 2.
+      # Example    @area()
       area: -> @s ** 2
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “7. Abstract-ish / interface-ish patterns (JS
+    # has neither keyword)” so a missing exception fails the test.
+    # Example    make Shape
     expect(-> make Shape).toThrow TypeError
     expect((make Sq 3).area()).toBe 9
+    # Function · implementsIface
+    # Check that each required method exists and is callable on the supplied object.
+    # Example    implementsIface (make Sq 1), 'area'
     implementsIface = (o, methods...) -> methods.every (m) -> typeof o[m] is 'function'   # duck typing
     expect(implementsIface (make Sq 1), 'area').toBe yes
   return

@@ -1,9 +1,27 @@
+# MambaScript · regexps.spec.mamba
+# Exercise regexps through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/regexps.spec.mamba
+
 require './_harness'
 
+# Suite · Regular Expressions
+# Includes differentiate regexps from division, regexps can start with spaces and = when unambiguous.
+# Example    npm test -- --runInBand tdd/legacy/regexps.spec.mamba
 suite 'Regular Expressions', ->
 
+  # Test · differentiate regexps from division
+  # Setup    a = -> 0
+  # Example    eq 1, a / b
   test 'differentiate regexps from division', ->
+    # Function · a
+    # Supply the fixed value 0 to isolate the behavior of differentiate regexps from division from
+    # varying input.
+    # Example    a /b/i
     a = -> 0
+    # Function · a.valueOf
+    # Supply the fixed value 1 to isolate the behavior of differentiate regexps from division from
+    # varying input.
+    # Example    a.valueOf()
     a.valueOf = -> 1
     b = i = 1
 
@@ -31,7 +49,14 @@ suite 'Regular Expressions', ->
     eq 0, a(/b/i)
     eq 0, a /b /i
 
+  # Test · regexps can start with spaces and = when unambiguous
+  # Setup    a = -> 0
+  # Example    eq 0, a(/ b/i)
   test 'regexps can start with spaces and = when unambiguous', ->
+    # Function · a
+    # Supply the fixed value 0 to isolate the behavior of regexps can start with spaces and = when
+    # unambiguous from varying input.
+    # Example    a /b/i
     a = -> 0
     eq 0, a(/ b/i)
     eq 0, a(/= b/i)
@@ -40,9 +65,16 @@ suite 'Regular Expressions', ->
     eq 1, +/ /.test ' '
     eq 1, +/=/.test '='
 
+  # Test · regexps can be empty
+  # Require the predicate in “regexps can be empty” to hold when the legacy fixture executes.
+  # Example    ok /(?:)/.test ''
   test 'regexps can be empty', ->
     # // is rejected since 2.0 (MS1025: an empty regex is spelled /(?:)/)
     ok /(?:)/.test ''
 
+  # Test · #190: heregexen can contain 2 or fewer consecutive slashes
+  # Require the predicate in “#190: heregexen can contain 2 or fewer consecutive slashes” to hold when
+  # the legacy fixture executes.
+  # Example    ok /// / // /// instanceof RegExp
   test '#190: heregexen can contain 2 or fewer consecutive slashes', ->
     ok /// / // /// instanceof RegExp

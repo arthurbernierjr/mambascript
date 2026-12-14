@@ -1,29 +1,100 @@
+# MambaScript · existence-and-soaks.spec.mamba
+# Exercise existence and soaks through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/existence-and-soaks.spec.mamba
+
 # Existence: nothing, missing, ?, exists, orElse, ?=, soaks; what each compiles to.
 {parsers, run, first, evaluate, code, agree} = require './_support'
 
+# Suite · existence (%s)
+# Includes nothing is null, missing is undefined, x? on an undeclared name compiles to a typeof check.
+# Example    npm test -- --runInBand tdd/lang/existence-and-soaks.spec.mamba
 describe.each(parsers) 'existence (%s)', (parser) ->
+  # Test · nothing is null, missing is undefined
+  # Compare the exact sentinel values because truthiness alone cannot distinguish these two cases.
+  # Example    npm test -- --runInBand tdd/lang/existence-and-soaks.spec.mamba
   it 'nothing is null, missing is undefined', ->
     expect(evaluate "[nothing, missing, nothing is null, missing is undefined]", parser).toEqual [null, undefined, yes, yes]
 
+  # Test · x? on an undeclared name compiles to a typeof check
+  # Testing a name that has never been declared must avoid reading it before the existence check.
+  # Example    npm test -- --runInBand tdd/lang/existence-and-soaks.spec.mamba
   it 'x? on an undeclared name compiles to a typeof check', ->
     expect(code "present neverDeclared?", parser).toMatch /typeof neverDeclared && null != neverDeclared/
 
+  # Test · x? on a declared name compiles to a null check
+  # Inspect the generated JavaScript to catch changes in how the operator or expression is emitted.
+  # Example    expect(code "x = 1\npresent x?", parser).toMatch /null != x/
   it 'x? on a declared name compiles to a null check', ->
     expect(code "x = 1\npresent x?", parser).toMatch /null != x/
 
+  # Test · ?= assigns only when the variable is nothing or missing
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(first "a = nothing\na ?= 1\nb = 0\nb ?= 2\npresent [a, b]", parser).toEqual [1, 0]
   it '?= assigns only when the variable is nothing or missing', ->
     expect(first "a = nothing\na ?= 1\nb = 0\nb ?= 2\npresent [a, b]", parser).toEqual [1, 0]
 
+  # Test · a soaked call on a non-function is undefined
+  # Require undefined as the exact result of first "f = 3\npresent f?()", parser.
+  # Example    expect(first "f = 3\npresent f?()", parser).toBe undefined
   it 'a soaked call on a non-function is undefined', ->
     expect(first "f = 3\npresent f?()", parser).toBe undefined
 
+  # Test · soaks chain and short-circuit the whole rest of the chain
+  # Setup    src = "n = 0\nmark = -> n += 1\no = nothing\no?.a(mark()).b\npresent n"
+  # Example    expect(first src, parser).toBe 0
   it 'soaks chain and short-circuit the whole rest of the chain', ->
     src = "n = 0\nmark = -> n += 1\no = nothing\no?.a(mark()).b\npresent n"
     expect(first src, parser).toBe 0
 
+  # Test · a soaked call on nothing is undefined, not an error
+  # Require undefined as the exact result of first "C = nothing\npresent C?()", parser.
+  # Example    expect(first "C = nothing\npresent C?()", parser).toBe undefined
   it 'a soaked call on nothing is undefined, not an error', ->
     expect(first "C = nothing\npresent C?()", parser).toBe undefined
 
+  # Test · reads a chained property once and preserves the resulting method receiver
+  # Setup    forEvery access in ['box?.item?.read()', 'box?["item"]?.read()', 'box.item?.read()']
+  # Example    expect(run("present #{access}", parser, {box}).out).toEqual [1]
+  it 'reads a chained property once and preserves the resulting method receiver', ->
+    forEvery access in ['box?.item?.read()', 'box?["item"]?.read()', 'box.item?.read()']
+      reads = 0
+      box = {}
+      # Function · get
+      # Count receiver lookups and return an object whose method must see that same receiver.
+      # Example    get()
+      get = ->
+        reads += 1
+        # Function · read
+        # Read value from the current receiver so get can distinguish instance data from a local
+        # binding.
+        # Example    read()
+        {value: reads, read: -> @value}
+      Object.defineProperty box, 'item', {get}
+      expect(run("present #{access}", parser, {box}).out).toEqual [1]
+      expect(reads).toBe 1
+    return
+
+  # Test · stops a chain before computing the next key when a getter returns nothing
+  # Setup    reads = 0
+  # Example    expect(run(program, parser, {box}).out).toEqual [[missing, 0]]
+  it 'stops a chain before computing the next key when a getter returns nothing', ->
+    reads = 0
+    box = {}
+    # Function · get
+    # Count evaluations of a missing receiver before optional access short-circuits.
+    # In the body    nothing
+    # Example    get()
+    get = ->
+      reads += 1
+      nothing
+    Object.defineProperty box, 'item', {get}
+    program = "index = 0\nresult = box?.item?[index++]\npresent [result, index]"
+    expect(run(program, parser, {box}).out).toEqual [[missing, 0]]
+    expect(reads).toBe 1
+
+  # Test · parity
+  # Compare the two parsers on the same input to catch a change that only one parser accepts.
+  # Example    agree "a ?= 1\nb = c?.d?()\ne = f?[0]\ng = h exists\ni = j orElse k"
   it 'parity', ->
     agree "a ?= 1\nb = c?.d?()\ne = f?[0]\ng = h exists\ni = j orElse k"
   return

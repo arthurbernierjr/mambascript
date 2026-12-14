@@ -1,10 +1,21 @@
+# MambaScript · type-scope.mamba
+# Track variables, types and receiver members across lexical scopes. Local declarations must not
+# overwrite parent bindings.
+
 _ = require './underscore'
 {ImplicitAny} = require './types'
 {debug} = require './helpers'
 
 # Var and typeRef scope as node
+# Blueprint · Scope
+# Store visible names, types and return values for a lexical region. Parent links let nested code
+# refer to outer declarations without copying them.
+# Example    root = make Scope
 class Scope
   # constructor :: (Scope) -> Scope
+  # Method · Scope.constructor
+  # Assign a distinct scope identity and link this environment to its lexical parent.
+  # Example    make Scope parent
   constructor: (@parent = null) ->
     @id = _.uniqueId()
 
@@ -24,6 +35,9 @@ class Scope
 
     @_returnables = [] #=> Type[]
 
+  # Method · Scope.getPositionInScope
+  # Collect the names along the parent chain to identify a binding's enclosing scopes.
+  # Example    @getPositionInScope()
   getPositionInScope: ->
     arr = []
     cur = @
@@ -32,11 +46,20 @@ class Scope
       cur = cur.parent
     arr.reverse()
 
+  # Method · Scope.addReturnable
+  # Record a possible return type for later inference across alternative control paths.
+  # Example    @addReturnable typeRef
   addReturnable: (typeRef) ->
     @_returnables.push typeRef
 
+  # Method · Scope.getReturnables
+  # Return a deep copy of the candidates so combining results cannot mutate the stored annotations.
+  # Example    @getReturnables()
   getReturnables: -> _.cloneDeep @_returnables
 
+  # Method · Scope.getRoot
+  # Follow the parent chain to the shared top-level scope used for global lookups.
+  # Example    @getRoot()
   getRoot: ->
     return @ unless @parent
     root = @parent
@@ -46,15 +69,19 @@ class Scope
       else break
     root
 
+  # Method · Scope.getParentModule
+  # Find the nearest module enclosing the current declaration, stopping at the root if needed.
+  # Stop at the nearest enclosing module, or at the outermost scope.
+  # Example    @getParentModule()
   getParentModule: ->
-    return @ if @ instanceof ModuleScope
-    return @ unless @parent
-    root = @parent
-    while root
-      return root if root instanceof ModuleScope
-      return root unless root.parent?
+    root = this
+    while root.parent and not (root instanceof ModuleScope)
       root = root.parent
+    root
 
+  # Method · Scope._findModuleById
+  # Search nested modules for the stored identity associated with a module reference.
+  # Example    scope._findModuleById(moduleId)
   _findModuleById: (moduleId) ->
     for {scope} in @_modules
       if scope.id is moduleId
@@ -64,11 +91,17 @@ class Scope
           return ret
     null
 
+  # Method · Scope.findModuleById
+  # Start at the root so references can locate modules outside the current lexical branch.
+  # Example    @findModuleById moduleId
   findModuleById: (moduleId) ->
     root = @getRoot()
     root._findModuleById(moduleId)
 
   # addType :: Any * Object * Object -> Type
+  # Method · Scope.addModule
+  # Create a named child module and register its reference in the enclosing environment.
+  # Example    cur.addModule(moduleName)
   addModule: (name) ->
     scope = new ModuleScope this
     scope.name = name
@@ -80,13 +113,25 @@ class Scope
     @_modules.push mod
     scope
 
+  # Method · Scope.getModule
+  # Look up a module declared directly in this scope by its local name.
+  # Example    @getModule(name)
   getModule: (name) ->
+    # Callback · _.find
+    # Look up a nested module by its declared name in the current scope.
+    # Example    mod.identifier.typeRef is name
     (_.find @_modules, (mod) -> mod.identifier.typeRef is name)?.scope
 
+  # Method · Scope.getModuleInScope
+  # Prefer a locally declared module and fall back to enclosing scopes when the name is absent.
+  # Example    cur.getModuleInScope(moduleName)
   getModuleInScope: (name) ->
     @getModule(name) or @parent?.getModuleInScope(name) or undefined
 
   # resolveNamespace :: TypeRef -> Module
+  # Method · Scope.resolveNamespace
+  # Follow a qualified name through its module scopes, creating missing namespaces only when requested.
+  # Example    @resolveNamespace ref.left, true
   resolveNamespace: (ref, autoCreate = false) ->
     ns = []
     cur = ref
@@ -109,16 +154,25 @@ class Scope
       cur = mod
     cur
 
+  # Method · Scope.addType
+  # Register a type node locally and return it so the caller can continue populating its fields.
+  # Example    @addType node
   addType: (node) ->
     @types.push node
     return node
 
+  # Method · Scope.addPrimitiveType
+  # Require a primitive identifier before adding a built-in type to this scope.
+  # Example    @addPrimitiveType node
   addPrimitiveType: (node) ->
     if node.nodeType isnt 'primitiveIdentifier'
       throw 'nodeType isnt primitiveIdentifier'
     @types.push node
     return node
 
+  # Method · Scope.addStructType
+  # Validate a struct declaration before recording its named type.
+  # Example    @addStructType structNode
   addStructType: (structNode) ->
     if structNode.nodeType isnt 'struct'
       throw 'node isnt structNode'
@@ -139,23 +193,38 @@ class Scope
     mod.types.push ann
 
   # getTypeByString :: String -> Type
+  # Method · Scope.getTypeByString
+  # Find a locally registered type by the spelling of its identifier.
+  # Example    @getTypeByString(typeRef)
   getTypeByString: (typeName) ->
+    # Callback · _.find
+    # Find a visible declaration with the requested type name.
+    # Example    _.find @types, (i, n) -> …
     _.find @types, (i, n) ->
       i.identifier.typeRef is typeName
 
   # getTypeByMemberAccess :: TypeRef -> Type
+  # Method · Scope.getTypeByMemberAccess
+  # Resolve the namespace before looking up a qualified type's final member.
+  # Example    @getTypeByMemberAccess(typeRef)
   getTypeByMemberAccess: (typeRef) ->
     ns = typeRef.left
     propName = typeRef.right
     mod = @resolveNamespace ns
     if mod
+      # Callback · _.find
+      # Search the selected module for its own named type before continuing resolution.
+      # Example    ret = _.find mod.types, (node) => …
       ret = _.find mod.types, (node) =>
         node.identifier.typeRef is propName
-      return (if ret?.nodeType is 'struct' then ret?.members else ret)
+      return (if ret?.nodeType is 'struct' then ret.members otherwise ret)
     else
       null
 
   # getType :: TypeRef -> Type
+  # Method · Scope.getType
+  # Select local or qualified lookup according to the representation of the supplied type reference.
+  # Example    @getType(typeRef)
   getType: (typeRef) ->
     if _.isString(typeRef)
       @getTypeByString(typeRef)
@@ -163,11 +232,18 @@ class Scope
       @getTypeByMemberAccess(typeRef)
 
   # getTypeInScope :: TypeRef -> Type
+  # Method · Scope.getTypeInScope
+  # Search outward for a visible type while respecting local shadowing.
+  # Example    @getTypeInScope(node.identifier.typeRef)
   getTypeInScope: (typeRef) ->
     ret = @getType(typeRef) or @parent?.getTypeInScope(typeRef) or null
     ret
 
   # getTypoIdentifier :: TypoAnnotation -> TypeAnnotation
+  # Method · Scope.getTypeByNode
+  # Interpret an annotation according to its node kind so inline members and named types resolve
+  # correctly.
+  # Example    @getTypeByNode node
   getTypeByNode: (node) ->
     switch node?.nodeType
       when 'members'
@@ -178,60 +254,101 @@ class Scope
         @getTypeInScope(node.identifier.typeRef)
 
   # getTypoIdentifier :: TypoAnnotation -> TypeAnnotation
+  # Method · Scope.getTypeByIdentifier
+  # Resolve a parsed identifier's type reference through the current lexical environment.
+  # Example    @getTypeByIdentifier identifier
   getTypeByIdentifier: (identifier) ->
     @getTypeInScope(identifier.typeRef)
 
   # addThis :: Type * TypeArgument[] -> ()
+  # Method · Scope.addThis
+  # Record a typed receiver member separately from local variables.
+  # Example    @addThis type
   addThis: (type) ->
     @_this.push type
 
+  # Method · Scope.getThis
+  # Find a receiver member by its declared property name.
+  # Example    @getThis(typeName)
   getThis: (propName) ->
+    # Callback · _.find
+    # Find the receiver field whose name matches this property reference.
+    # Example    v.identifier.typeRef is propName
     _.find @_this, (v) -> v.identifier.typeRef is propName
 
+  # Method · Scope.getThisByNode
+  # Extract the requested member name from an annotation before reading its receiver binding.
+  # Example    @getThisByNode node
   getThisByNode: (node) ->
     typeName = node.identifier.typeRef
     @getThis(typeName)?.typeAnnotation
 
   # addVar :: Type * TypeArgument[] -> ()
+  # Method · Scope.addVar
+  # Register a local variable binding together with the type information gathered for it.
+  # Example    @addVar type
   addVar: (type) ->
     @vars.push type
 
   # getVar :: String -> ()
+  # Method · Scope.getVar
+  # Find a variable declared in this scope without consulting the parent.
+  # Example    @getVar(typeName)
   getVar: (typeName) ->
+    # Callback · _.find
+    # Find a local variable by the name stored on its identifier.
+    # Example    v.identifier.typeRef is typeName
     _.find @vars, (v) -> v.identifier.typeRef is typeName
 
+  # Method · Scope.getVarInScope
+  # Search local bindings first, then traverse parents until the nearest visible declaration is found.
+  # Example    @getVarInScope(typeName)
   getVarInScope: (typeName) ->
     @getVar(typeName) or @parent?.getVarInScope(typeName) or undefined
 
+  # Method · Scope.getTypeByVarNode
+  # Read the variable name from a syntax node before looking up the visible type annotation.
+  # Example    @getTypeByVarNode node
   getTypeByVarNode: (node) ->
     typeName = node.identifier.typeRef
     @getVarInScope(typeName)?.typeAnnotation
 
+  # Method · Scope.getTypeByVarName
+  # Retrieve the annotation of the nearest variable with the requested name, if one exists.
+  # Example    @getTypeByVarName varName
   getTypeByVarName: (varName) ->
     @getVarInScope(varName)?.typeAnnotation
 
-  checkAcceptableObject: (left, right) -> false
-
+  # Method · Scope.getHighestCommonType
+  # Fold possible results into a shared parent type and clone it before returning it to the caller.
+  # Example    @getHighestCommonType list
   getHighestCommonType: (list) ->
     [head, tail...] = list
+    # Callback · _.reduce
+    # Merge each candidate with the accumulated result so nullable branches influence the final type.
+    # Example    @getHighestCommonType [intType, nullType]    yields a nullable integer annotation.
     _.cloneDeep _.reduce tail, ((a, b) =>
       @compareAsParent a, b
     ), head
 
+  # Method · Scope.nullableCopy
+  # Mark the result of merging a value and a nullish alternative without
+  # modifying the declaration shared with sibling scopes.
+  # Example    Scope.nullableCopy intType yields a fresh nullable Int.
+  @nullableCopy: (annotation) ->
+    copy = _.cloneDeep annotation
+    copy.identifier.nullable = yes if copy?.identifier?
+    copy
+
+  # Method · Scope.compareAsParent
+  # Compare candidate result annotations using assignability and account for null or undefined
+  # alternatives.
+  # Example    @compareAsParent a, b
   compareAsParent: (a, b) ->
     {isAcceptable} = require './type-checker'
 
-    if a?.identifier?.typeRef in ['Undefined', 'Null']
-      b = _.cloneDeep(b)
-      if b?.identifier?
-        b.identifier.nullable = true
-      return b
-
-    if b?.identifier?.typeRef in ['Undefined', 'Null']
-      a = _.cloneDeep(a)
-      if a?.identifier?
-        a.identifier.nullable = true
-      return a
+    return Scope.nullableCopy b if a?.identifier?.typeRef in ['Undefined', 'Null']
+    return Scope.nullableCopy a if b?.identifier?.typeRef in ['Undefined', 'Null']
 
     retA = isAcceptable @, a, b
     retB = isAcceptable @, b, a
@@ -241,11 +358,29 @@ class Scope
     # values that share no type: a mixed list fits Any[] but not Int[] or String[]
     else {nodeType: 'identifier', implicit: true, identifier: {typeRef: 'Mixed'}, mixed: true}
 
+# Blueprint · ClassScope
+# Track members declared by one blueprint. Constructor lookup uses this boundary when checking an
+# instance creation.
+# Example    members = make ClassScope parent
 class ClassScope extends Scope
+  # Method · ClassScope.getConstructorType
+  # Retrieve the class's constructor annotation from its recorded instance members.
+  # Example    @getConstructorType()
   getConstructorType: ->
+    # Callback · _.find
+    # Read the receiver's constructor signature when the class declares one.
+    # Example    v.identifier.typeRef is '_constructor_'
     (_.find @_this, (v) -> v.identifier.typeRef is '_constructor_')?.typeAnnotation
 
+# Blueprint · ModuleScope
+# Isolate declarations belonging to one module so qualified names can be resolved through their
+# owner.
+# Example    moduleScope = make ModuleScope parent
 class ModuleScope extends Scope
+# Blueprint · FunctionScope
+# Keep parameters and return evidence local to a function. A nested function must leave its
+# caller's signature untouched.
+# Example    localScope = make FunctionScope parent
 class FunctionScope extends Scope
 
 module.exports = {

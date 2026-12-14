@@ -1,34 +1,64 @@
+# MambaScript · reporter.mamba
+# Collect type-checker findings for one compilation. Respect the selected warning or strict mode
+# without leaking errors to the next input.
+
 # The Reporter collects type errors and warnings while the type walker runs,
 # then formats them with a file:line:column header and the same code frame
 # that parse errors get (see `pointToErrorLocation` in helpers).
 Diagnostics = require './diagnostics'
 
+# Blueprint · Reporter
+# Collect structured diagnostics for one type-checking run and format them for the selected output.
+# Methods    clean, has_errors, has_warnings, add_error, add_warning, entry
+# Example    make Reporter
 class Reporter
+  # Method · Reporter.constructor
+  # Start with empty error and warning collections so instances cannot share diagnostics.
+  # Example    make Reporter
   constructor: ->
     @clean()
 
+  # Method · Reporter.clean
+  # Clear both errors and warnings so the next check cannot inherit diagnostics.
+  # Example    @clean()
   clean: =>
     @errors = []
     @warnings = []
 
+  # Method · Reporter.has_errors
+  # Check whether any errors accumulated since the last reset without consuming them.
+  # Example    @has_errors()
   has_errors: -> @errors.length > 0
+  # Method · Reporter.has_warnings
+  # Tell callers whether warning output is available independently of blocking errors.
+  # Example    @has_warnings()
   has_warnings: -> @warnings.length > 0
 
+  # Method · Reporter.add_error
   # `text` is the headline; `extra` carries code, why, fix, endColumn (see src/diagnostics.mamba).
+  # Example    @add_error node, text, extra
   add_error: (node, text, extra = {}) =>
     @errors.push @entry node, text, extra
 
+  # Method · Reporter.add_warning
+  # Store a warning with its originating node and optional context so the caller can display it later.
+  # Example    @add_warning node, text, extra
   add_warning: (node, text, extra = {}) =>
     @warnings.push @entry node, text, extra
 
+  # Method · Reporter.entry
+  # Save the location and message together. Infer the end column only for a single-line token of known length.
+  # Example    @entry node, text, extra
   entry: (node, text, extra = {}) ->
     endColumn = extra.endColumn
     if not endColumn? and node?.column? and typeof node.raw is 'string' and node.raw.indexOf('\n') < 0
       endColumn = node.column + Math.max 1, node.raw.length
     {node, text, line: node?.line, column: node?.column, raw: node?.raw, code: extra.code, why: extra.why, fix: extra.fix, endColumn}
 
-  # The diagnostic for one entry. `ctx.file` names the source file, `ctx.source` is the
-  # (preprocessed) source text used for the code frame.
+  # Method · Reporter.diagnostic
+  # The diagnostic for one entry. `ctx.file` names the source file, `ctx.source` is the (preprocessed)
+  # source text used for the code frame.
+  # Example    @diagnostic e, ctx, kind
   diagnostic: (e, ctx = {}, kind = 'TypeError') ->
     lines = e.text.trim().split '\n'
     headline = lines[0]
@@ -47,22 +77,36 @@ class Reporter
     d.why = "#{e.raw}" if not d.why? and not ctx.source? and e.raw?
     d
 
+  # Method · Reporter.format
+  # Combine a stored entry with its source context before rendering it for the terminal.
+  # Example    @format e, ctx, 'TypeError'
   format: (e, ctx = {}, kind = 'TypeError') ->
     Diagnostics.render @diagnostic e, ctx, kind
 
   # () -> String
+  # Method · Reporter.report
+  # Render queued type errors with source context for human readers.
+  # Example    @report ctx
   report: (ctx) ->
     (@format e, ctx, 'TypeError' for e in @errors).join '\n\n'
 
+  # Method · Reporter.reportWarnings
+  # Render queued warnings independently so the compiler can continue in warning mode.
+  # Example    @reportWarnings ctx
   reportWarnings: (ctx) ->
     (@format w, ctx, 'TypeWarning' for w in @warnings).join '\n\n'
 
+  # Method · Reporter.toJSON
   # Editor-friendly form of every error and warning (mamba --json).
+  # Example    Diagnostics.toJSON @diagnostic e, ctx, 'TypeError'
   toJSON: (ctx) ->
     (Diagnostics.toJSON @diagnostic e, ctx, 'TypeError' for e in @errors).concat(
       Diagnostics.toJSON @diagnostic w, ctx, 'TypeWarning' for w in @warnings)
 
   # for debug
+  # Method · Reporter.dump
+  # Print a scope's variables and member types, then indent each child scope to preserve lexical nesting.
+  # Example    @dump next, prefix + ' '
   dump: (node, prefix = '') ->
     console.error prefix + "[#{node.name}]"
     console.error prefix, ' vars::'

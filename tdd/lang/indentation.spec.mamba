@@ -1,56 +1,114 @@
+# MambaScript · indentation.spec.mamba
+# Exercise indentation through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/indentation.spec.mamba
+
 # Indentation: the rules the lexer enforces and the shapes it accepts.
 {parsers, run, first, evaluate, code, agree, rejects} = require './_support'
 
+# Suite · indentation (%s)
+# Includes any width works as long as a block is consistent; tabs work too, a line indented between two
+# levels is an error.
+# Example    npm test -- --runInBand tdd/lang/indentation.spec.mamba
 describe.each(parsers) 'indentation (%s)', (parser) ->
+  # Test · any width works as long as a block is consistent; tabs work too
+  # Require 'four' as the exact result of first "if yes\n    present 'four'", parser.
+  # Example    expect(first "if yes\n    present 'four'", parser).toBe 'four'
   it 'any width works as long as a block is consistent; tabs work too', ->
     expect(first "if yes\n    present 'four'", parser).toBe 'four'
     expect(first "if yes\n\tpresent 'tab'", parser).toBe 'tab'
 
+  # Test · a line indented between two levels is an error
+  # Check both rejection and the diagnostic pattern so a different syntax error cannot pass.
+  # Example    npm test -- --runInBand tdd/lang/indentation.spec.mamba
   it 'a line indented between two levels is an error', ->
     rejects "if a\n  if b\n    c()\n   d()", parser, /indented more than the block it ends and less than the block above it/
 
+  # Test · mixing a tab and spaces in one block is an error
+  # Check both rejection and the diagnostic pattern so a different syntax error cannot pass.
+  # Example    rejects "if yes\n  present 1\n\tpresent 2", parser, /indented more than the block/
   it 'mixing a tab and spaces in one block is an error', ->
     rejects "if yes\n  present 1\n\tpresent 2", parser, /indented more than the block/
 
+  # Test · a line indented without an opener is an error
+  # Check both rejection and the diagnostic pattern so a different syntax error cannot pass.
+  # Example    rejects "x = 1\n  y = 2", parser, /nothing opened a block/
   it 'a line indented without an opener is an error', ->
     rejects "x = 1\n  y = 2", parser, /nothing opened a block/
 
+  # Test · dedenting several levels at once closes them all
+  # Dedent past nested blocks in one move and check that the next statement runs in the enclosing
+  # scope.
+  # Example    expect(first "f = ->\n  if yes\n    if yes\n      'deep'\npresent f()", parser).toBe 'deep'
   it 'dedenting several levels at once closes them all', ->
     expect(first "f = ->\n  if yes\n    if yes\n      'deep'\npresent f()", parser).toBe 'deep'
 
+  # Test · blank lines and comment-only lines do not count
+  # Require 'ok' as the exact result of first "if yes\n\n  # note\n\n  present 'ok'\n", parser.
+  # Example    expect(first "if yes\n\n  # note\n\n  present 'ok'\n", parser).toBe 'ok'
   it 'blank lines and comment-only lines do not count', ->
     expect(first "if yes\n\n  # note\n\n  present 'ok'\n", parser).toBe 'ok'
 
+  # Test · CRLF line endings work
+  # Require 'crlf' as the exact result of first "if yes\r\n  present 'crlf'\r\n", parser.
+  # Example    expect(first "if yes\r\n  present 'crlf'\r\n", parser).toBe 'crlf'
   it 'CRLF line endings work', ->
     expect(first "if yes\r\n  present 'crlf'\r\n", parser).toBe 'crlf'
 
+  # Test · trailing whitespace and a whitespace-only last line are ignored
+  # Require 'ws' as the exact result of first "present 'ws'   \nx = 1\n", parser.
+  # Example    expect(first "present 'ws'   \nx = 1\n", parser).toBe 'ws'
   it 'trailing whitespace and a whitespace-only last line are ignored', ->
     expect(first "present 'ws'   \nx = 1\n", parser).toBe 'ws'
     # the PEG fallback stops at a whitespace-only last line
     expect(first "present 'ws'   \n   ", parser).toBe 'ws' if parser is 'fast'
 
+  # Test · then puts the body on the same line; a block puts it below
+  # A change in layout must preserve which expression belongs to the true branch.
+  # Example    npm test -- --runInBand tdd/lang/indentation.spec.mamba
   it 'then puts the body on the same line; a block puts it below', ->
     expect(first "f = (a) -> if a then 'y' else 'n'\ng = (a) ->\n  if a\n    'y'\n  else\n    'n'\npresent [f(yes), g(no)]", parser).toEqual ['y', 'n']
 
+  # Test · arguments may continue on indented lines inside parentheses; a trailing comma does not continue an implicit call
+  # Check both rejection and the diagnostic pattern so a different syntax error cannot pass.
+  # Example    expect(first "f = (a, b) -> [a, b]\npresent f(\n  1\n  2\n)", parser).toEqual [1, 2]
   it 'arguments may continue on indented lines inside parentheses; a trailing comma does not continue an implicit call', ->
     expect(first "f = (a, b) -> [a, b]\npresent f(\n  1\n  2\n)", parser).toEqual [1, 2]
     rejects "f 1,\n  2", parser, /nothing opened a block/
 
+  # Test · a chain may continue on lines starting with a dot
+  # Start a continuation with a dot and verify that the method acts on the previous line's result.
+  # Example    expect(first "present 'a-b'\n  .split('-')\n  .reverse()\n  .join('+')", parser).toBe 'b+a'
   it 'a chain may continue on lines starting with a dot', ->
     expect(first "present 'a-b'\n  .split('-')\n  .reverse()\n  .join('+')", parser).toBe 'b+a'
 
+  # Test · an implicit object may continue below the call
+  # Check the full result for “an implicit object may continue below the call”, including the contents
+  # of any nested values.
+  # Example    expect(first "f = (o) -> o\npresent f\n  a: 1\n  b: 2", parser).toEqual {a: 1, b: 2}
   it 'an implicit object may continue below the call', ->
     expect(first "f = (o) -> o\npresent f\n  a: 1\n  b: 2", parser).toEqual {a: 1, b: 2}
 
+  # Test · the first line of the file sets the base indentation and every statement must respect it
+  # Check both rejection and the diagnostic pattern so a different syntax error cannot pass.
+  # Example    rejects "  x = 1\ny = 2", parser, /indentation/
   it 'the first line of the file sets the base indentation and every statement must respect it', ->
     rejects "  x = 1\ny = 2", parser, /indentation/
 
+  # Test · a semicolon separates statements on one line
+  # Require 3 as the exact result of first "a = 1; b = 2; present a + b", parser.
+  # Example    expect(first "a = 1; b = 2; present a + b", parser).toBe 3
   it 'a semicolon separates statements on one line', ->
     expect(first "a = 1; b = 2; present a + b", parser).toBe 3
 
+  # Test · the file may end inside a block
+  # Require 'end' as the exact result of first "if yes\n  if yes\n    present 'end'", parser.
+  # Example    expect(first "if yes\n  if yes\n    present 'end'", parser).toBe 'end'
   it 'the file may end inside a block', ->
     expect(first "if yes\n  if yes\n    present 'end'", parser).toBe 'end'
 
+  # Test · parity
+  # Compare the two parsers on the same input to catch a change that only one parser accepts.
+  # Example    agree "if a\n\tb()\nelse\n\tc()\nf(\n  1\n  2\n)\ng\n  h: i\nx = y\n  .z()\n  .w"
   it 'parity', ->
     agree "if a\n\tb()\nelse\n\tc()\nf(\n  1\n  2\n)\ng\n  h: i\nx = y\n  .z()\n  .w"
   return

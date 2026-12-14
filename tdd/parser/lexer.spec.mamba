@@ -1,36 +1,70 @@
+# MambaScript · lexer.spec.mamba
+# Exercise lexer through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/parser/lexer.spec.mamba
+
 # Token-level checks for src/lexer.mamba: the layout tokens the parser relies
 # on, the string and regex modes, and the spacing flags behind implicit calls.
 lexer = require '../../lib/lexer'
 {T, KIND_NAMES, FLAG_SPACE_BEFORE} = require '../../lib/syntax-tables'
 
+# Function · kinds
+# Extract token kinds in source order so lexer comparisons ignore unrelated metadata.
+# In the body    (KIND_NAMES[lx.kinds[i]] for i in [0...lx.n])
+# Example    kinds '"a#{"b#{c}"}d"'
 kinds = (src) ->
   lx = lexer.tokenize src
   (KIND_NAMES[lx.kinds[i]] for i in [0...lx.n])
 # kinds with the layout tokens made short: `n` newline, `>` indent, `<` dedent
+# Function · layout
+# Work with src in lexer.spec.
+# Example    layout 'a\n b\n c\nd\n'
 layout = (src) ->
+  # Callback · (kinds src).map
+  # Reduce token kinds to layout markers so assertions can compare line and indentation boundaries.
+  # Example    switch k
   (kinds src).map((k) -> switch k
     when 'NEWLINE' then 'n'
     when 'INDENT' then '>'
     when 'DEDENT' then '<'
     else k).join ' '
+# Function · tokens
+# Tokenize the sample and expose the resulting stream to the lexer assertions.
+# First step    lx = lexer.tokenize src
+# Example    tokens 'if x\r\n y\r\n'
 tokens = (src) ->
   lx = lexer.tokenize src
   for i in [0...lx.n]
     {kind: KIND_NAMES[lx.kinds[i]], text: src.slice(lx.starts[i], lx.ends[i]), line: lx.lines[i], col: lx.cols[i], space: (lx.flags[i] & FLAG_SPACE_BEFORE) isnt 0, val: lx.vals[i]}
 
+# Suite · lexer: indentation
+# Includes closes several levels at once and at the end of input, ignores blank lines and comment-only
+# lines.
+# Example    npm test -- --runInBand tdd/parser/lexer.spec.mamba
 describe 'lexer: indentation', ->
+  # Test · turns indentation into INDENT / DEDENT pairs with a NEWLINE after each DEDENT
+  # Require 'IDENT n > IDENT n IDENT n < n IDENT n EOF' as the exact result of layout 'a\n  b\n  c\nd\n'.
+  # Example    expect(layout 'a\n  b\n  c\nd\n').toBe 'IDENT n > IDENT n IDENT n < n IDENT n EOF'
   it 'turns indentation into INDENT / DEDENT pairs with a NEWLINE after each DEDENT', ->
     expect(layout 'a\n  b\n  c\nd\n').toBe 'IDENT n > IDENT n IDENT n < n IDENT n EOF'
     return
 
+  # Test · closes several levels at once and at the end of input
+  # Require 'IDENT n > IDENT n > IDENT n < n < n EOF' as the exact result of layout 'a\n  b\n    c\n'.
+  # Example    expect(layout 'a\n  b\n    c\n').toBe 'IDENT n > IDENT n > IDENT n < n < n EOF'
   it 'closes several levels at once and at the end of input', ->
     expect(layout 'a\n  b\n    c\n').toBe 'IDENT n > IDENT n > IDENT n < n < n EOF'
     return
 
+  # Test · ignores blank lines and comment-only lines
+  # Require 'IDENT n > IDENT n < n EOF' as the exact result of layout 'a\n\n  # note\n  b\n\n'.
+  # Example    expect(layout 'a\n\n  # note\n  b\n\n').toBe 'IDENT n > IDENT n < n EOF'
   it 'ignores blank lines and comment-only lines', ->
     expect(layout 'a\n\n  # note\n  b\n\n').toBe 'IDENT n > IDENT n < n EOF'
     return
 
+  # Test · rejects ambiguous dedents with the line and column
+  # Setup    err = null
+  # Example    expect(err.name).toBe 'SyntaxError'
   it 'rejects ambiguous dedents with the line and column', ->
     err = null
     try
@@ -42,49 +76,87 @@ describe 'lexer: indentation', ->
     expect(err.line).toBe 3
     return
 
+  # Test · closes open indentation before a closing bracket
+  # Require a dedent before a closing bracket so the following line cannot remain in the inner block.
+  # Example    expect(layout 'x = (\n  1\n)\n').toBe 'IDENT ASSIGN LPAREN n > NUMBER_INT n < n RPAREN n EOF'
   it 'closes open indentation before a closing bracket', ->
     expect(layout 'x = (\n  1\n)\n').toBe 'IDENT ASSIGN LPAREN n > NUMBER_INT n < n RPAREN n EOF'
     return
 
+  # Test · treats CRLF like LF and keeps columns
+  # Setup    a = tokens 'if x\r\n  y\r\n'
+  # Example    expect(real a).toEqual real b
   it 'treats CRLF like LF and keeps columns', ->
     a = tokens 'if x\r\n  y\r\n'
     b = tokens 'if x\n  y\n'
+    # Function · real
+    # In treats CRLF like LF and keeps columns, real evaluates ("#{t.kind}@#{t.line}:#{t.col}" for t in
+    # list when t.kind isnt 'NEWLINE').
+    # Example    real a
     real = (list) -> ("#{t.kind}@#{t.line}:#{t.col}" for t in list when t.kind isnt 'NEWLINE')
     expect(real a).toEqual real b
     return
 
+# Suite · lexer: strings and interpolation
+# Includes splits an interpolated string into pieces and nested expressions, decodes escapes and leaves
+# #{ in single-quoted strings alone.
+# Example    npm test -- --runInBand tdd/parser/lexer.spec.mamba
 describe 'lexer: strings and interpolation', ->
+  # Test · splits an interpolated string into pieces and nested expressions
+  # Check the order of literal fragments and embedded expressions before the parser groups them.
+  # Example    npm test -- --runInBand tdd/parser/lexer.spec.mamba
   it 'splits an interpolated string into pieces and nested expressions', ->
     expect(kinds '"a#{"b#{c}"}d"').toEqual ['STRING_START', 'STRING_PIECE', 'INTERP_START', 'STRING_START', 'STRING_PIECE', 'INTERP_START', 'IDENT', 'INTERP_END', 'STRING_END', 'INTERP_END', 'STRING_PIECE', 'STRING_END', 'NEWLINE', 'EOF']
     return
 
+  # Test · decodes escapes and leaves #{ in single-quoted strings alone
+  # Setup    t = tokens '\'a\\n#{b}\\x41\''
+  # Example    expect(t[1].val).toBe 'a\n#{b}A'
   it 'decodes escapes and leaves #{ in single-quoted strings alone', ->
     t = tokens '\'a\\n#{b}\\x41\''
     expect(t[1].val).toBe 'a\n#{b}A'
     return
 
+  # Test · keeps heredoc data for the parser to strip
+  # Setup    t = tokens '"""\n  a\n    b\n"""'
+  # Example    expect(t[0].kind).toBe 'STRING_START'
   it 'keeps heredoc data for the parser to strip', ->
     t = tokens '"""\n  a\n    b\n"""'
     expect(t[0].kind).toBe 'STRING_START'
     expect(t[1].val).toBe '\n  a\n    b\n'
     return
 
+# Suite · lexer: regex versus division
+# Includes reads a regex at the start of an expression, reads division after a value.
+# Example    npm test -- --runInBand tdd/parser/lexer.spec.mamba
 describe 'lexer: regex versus division', ->
+  # Test · reads a regex at the start of an expression
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(kinds 'x = /a[/]b/gi').toEqual ['IDENT', 'ASSIGN', 'REGEX', 'NEWLINE', 'EOF']
   it 'reads a regex at the start of an expression', ->
     expect(kinds 'x = /a[/]b/gi').toEqual ['IDENT', 'ASSIGN', 'REGEX', 'NEWLINE', 'EOF']
     expect((tokens 'x = /a[/]b/gi')[2].val).toEqual {data: 'a[/]b', flags: 'gi'}
     return
 
+  # Test · reads division after a value
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(kinds 'a / b').toEqual ['IDENT', 'SLASH', 'IDENT', 'NEWLINE', 'EOF']
   it 'reads division after a value', ->
     expect(kinds 'a / b').toEqual ['IDENT', 'SLASH', 'IDENT', 'NEWLINE', 'EOF']
     expect(kinds 'a[1]/ 1').toEqual ['IDENT', 'LBRACKET', 'NUMBER_INT', 'RBRACKET', 'SLASH', 'NUMBER_INT', 'NEWLINE', 'EOF']
     expect(kinds 'f(a /b)').toEqual ['IDENT', 'LPAREN', 'IDENT', 'SLASH', 'IDENT', 'RPAREN', 'NEWLINE', 'EOF']
     return
 
+  # Test · reads a regex argument of an implicit call
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(kinds 'a /b/ c').toEqual ['IDENT', 'REGEX', 'IDENT', 'NEWLINE', 'EOF']
   it 'reads a regex argument of an implicit call', ->
     expect(kinds 'a /b/ c').toEqual ['IDENT', 'REGEX', 'IDENT', 'NEWLINE', 'EOF']
     return
 
+  # Test · reads heregexes with comments removed and classes kept
+  # Setup    t = tokens '/// a  # comment\n  [b] ///g'
+  # Example    expect(t[0].kind).toBe 'HEREGEX_START'
   it 'reads heregexes with comments removed and classes kept', ->
     t = tokens '/// a  # comment\n  [b] ///g'
     expect(t[0].kind).toBe 'HEREGEX_START'
@@ -92,18 +164,30 @@ describe 'lexer: regex versus division', ->
     expect(t[t.length - 3].val).toBe 'g'
     return
 
+# Suite · lexer: spacing flags
+# Includes records whether a token had whitespace before it, reports unclosed brackets with the opener.
+# Example    npm test -- --runInBand tdd/parser/lexer.spec.mamba
 describe 'lexer: spacing flags', ->
+  # Test · records whether a token had whitespace before it
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect((t.space for t in tokens 'a -b')[0...3]).toEqual [no, yes, no]
   it 'records whether a token had whitespace before it', ->
     expect((t.space for t in tokens 'a -b')[0...3]).toEqual [no, yes, no]
     expect((t.space for t in tokens 'a - b')[0...3]).toEqual [no, yes, yes]
     expect((t.space for t in tokens 'a-b')[0...3]).toEqual [no, no, no]
     return
 
+  # Test · reserves the 2.0 keywords and keeps contextual words as identifiers
+  # Keep ordinary identifier positions available for words whose special meaning depends on context.
+  # Example    npm test -- --runInBand tdd/parser/lexer.spec.mamba
   it 'reserves the 2.0 keywords and keeps contextual words as identifiers', ->
     expect(kinds 'consider own from module').toEqual ['SWITCH', 'IDENT', 'IDENT', 'IDENT', 'NEWLINE', 'EOF']
     expect(kinds 'orElse or onFail on nothing no').toEqual ['ORELSE', 'OR', 'CATCH', 'TRUE', 'NULL', 'FALSE', 'NEWLINE', 'EOF']
     return
 
+  # Test · reports unclosed brackets with the opener
+  # Setup    err = null
+  # Example    expect(err.message).toMatch /never closed/
   it 'reports unclosed brackets with the opener', ->
     err = null
     try
@@ -112,4 +196,50 @@ describe 'lexer: spacing flags', ->
       err = e
     expect(err.message).toMatch /never closed/
     expect(err.line).toBe 1
+    return
+
+# Suite · Token boundaries in unfinished source
+# Exercise the default lexer directly so errors cannot be masked by parser recovery.
+# Example    An escaped newline in a character class must advance the next token's line.
+describe 'token boundaries during editing', ->
+  # Test · Whitespace and operator lookahead
+  # Recognize spacing after a non-breaking space and distinguish logical assignment.
+  # Example    A pasted name followed by a non-breaking space still starts an implicit call.
+  it 'preserves spacing and separates logical assignment from conjunction', ->
+    expect(tokens('x\u00a0y')[1]).toMatchObject {text:'y',col:3,space:yes}
+    expect(tokens('x &&= y')[1]).toMatchObject {text:'&&=',kind:'COMPOUND_ASSIGN',val:'&&'}
+    expect(tokens('x && y')[1]).toMatchObject {text:'&&',kind:'AMPAMP'}
+    return
+
+  # Test · Short escapes
+  # An incomplete hexadecimal or Unicode escape must leave subsequent characters intact.
+  # Example    A partially typed escape still leaves the closing quote visible.
+  it 'keeps non-hexadecimal characters following short escapes', ->
+    parts = tokens '"a\\xZ\\uY"'
+    expect(parts[1].val).toBe 'axZuY'
+    expect(parts[2].kind).toBe 'STRING_END'
+    return
+
+  # Test · Heregex line accounting
+  # Track newlines inside and outside a class, both escaped and unescaped.
+  # Example    The first identifier following a two-line pattern begins on line 3.
+  it 'retains the next source position after multiline patterns', ->
+    newline = '\n'
+    escaped = '\\' + newline
+    forEvery pattern in ['a'+escaped+'b','[a'+escaped+'b]','[a'+newline+'b]']
+      stream = tokens '///' + pattern + '///\nnext'
+      expect(stream[stream.length-3]).toMatchObject {kind:'IDENT',text:'next',line:3,col:1}
+    return
+
+  # Test · Diagnostic identity
+  # Retain the original error code and location before the parser wraps the exception.
+  # Example    A ninth flag is invalid even if all the individual letters are recognized.
+  it 'locates excessive flags, control characters and unclosed interpolations', ->
+    forEvery [text,code,col] in [['x = /z/gimsuydvv','MS1017',8],['x \x01','MS1001',3],['"#{x','MS1011',2]]
+      failure = nothing
+      attempt
+        lexer.tokenize text
+      onFail error
+        failure = error
+      expect(failure).toMatchObject {code,line:1,column:col}
     return

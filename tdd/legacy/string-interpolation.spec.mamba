@@ -1,59 +1,117 @@
+# MambaScript · string-interpolation.spec.mamba
+# Exercise string interpolation through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/string-interpolation.spec.mamba
+
 require './_harness'
 
+# Suite · String Interpolation
+# Includes interpolate one string variable, interpolate two string variables.
+# Example    npm test -- --runInBand tdd/legacy/string-interpolation.spec.mamba
 suite 'String Interpolation', ->
 
+  # Test · interpolate one string variable
+  # Setup    b = 'b'
+  # Example    eq 'abc', "a#{b}c"
   test 'interpolate one string variable', ->
     b = 'b'
     eq 'abc', "a#{b}c"
 
+  # Test · interpolate two string variables
+  # Setup    b = 'b'
+  # Example    eq 'abcd', "a#{b}#{c}d"
   test 'interpolate two string variables', ->
     b = 'b'
     c = 'c'
     eq 'abcd', "a#{b}#{c}d"
 
+  # Test · interpolate one numeric variable in the middle of the string
+  # Setup    b = 0
+  # Example    eq 'a0c', "a#{b}c"
   test 'interpolate one numeric variable in the middle of the string', ->
     b = 0
     eq 'a0c', "a#{b}c"
 
+  # Test · interpolate one numeric variable at the start of the string
+  # Setup    a = 0
+  # Example    eq '0bc', "#{a}bc"
   test 'interpolate one numeric variable at the start of the string', ->
     a = 0
     eq '0bc', "#{a}bc"
 
+  # Test · interpolate one numeric variable at the end of the string
+  # Setup    c = 0
+  # Example    eq 'ab0', "ab#{c}"
   test 'interpolate one numeric variable at the end of the string', ->
     c = 0
     eq 'ab0', "ab#{c}"
 
+  # Test · interpolations always produce a string
+  # Compare the evaluated operands in “interpolations always produce a string” using the compatibility
+  # harness's equality checks.
+  # Example    eq '0', "#{0}"
   test 'interpolations always produce a string', ->
     eq '0', "#{0}"
     eq 'string', typeof "#{0 + 1}"
 
+  # Test · interpolate a function call
+  # Setup    b = -> 'b'
+  # Example    eq 'abc', "a#{b()}c"
   test 'interpolate a function call', ->
+    # Function · b
+    # Supply the fixed value 'b' to isolate the behavior of interpolate a function call from varying
+    # input.
+    # Example    b()
     b = -> 'b'
     eq 'abc', "a#{b()}c"
     eq 'abc', "a#{b 0}c"
 
+  # Test · interpolate a math expression (add)
+  # Compare the evaluated operands in “interpolate a math expression (add)” using the compatibility
+  # harness's equality checks.
+  # Example    eq 'a5c', "a#{2 + 3}c"
   test 'interpolate a math expression (add)', ->
     eq 'a5c', "a#{2 + 3}c"
 
+  # Test · interpolate a math expression (subtract)
+  # Compare the evaluated operands in “interpolate a math expression (subtract)” using the
+  # compatibility harness's equality checks.
+  # Example    eq 'a2c', "a#{5 - 3}c"
   test 'interpolate a math expression (subtract)', ->
     eq 'a2c', "a#{5 - 3}c"
 
+  # Test · interpolate a math expression (multiply)
+  # Compare the evaluated operands in “interpolate a math expression (multiply)” using the
+  # compatibility harness's equality checks.
+  # Example    eq 'a6c', "a#{2 * 3}c"
   test 'interpolate a math expression (multiply)', ->
     eq 'a6c', "a#{2 * 3}c"
 
+  # Test · interpolate a math expression (divide)
+  # Compare the evaluated operands in “interpolate a math expression (divide)” using the compatibility
+  # harness's equality checks.
+  # Example    eq 'a2c', "a#{4 / 2}c"
   test 'interpolate a math expression (divide)', ->
     eq 'a2c', "a#{4 / 2}c"
 
+  # Test · nested interpolation with double quotes
+  # Setup    b = 'b'
+  # Example    eq 'abcd', "a#{b + "#{c}"}d"
   test 'nested interpolation with double quotes', ->
     b = 'b'
     c = 'c'
     eq 'abcd', "a#{b + "#{c}"}d"
 
+  # Test · nested interpolation with single quotes (should not interpolate)
+  # Setup    b = 'b'
+  # Example    eq 'ab#{c}d', "a#{b + '#{c}'}d"
   test 'nested interpolation with single quotes (should not interpolate)', ->
     b = 'b'
     c = 'c'
     eq 'ab#{c}d', "a#{b + '#{c}'}d"
 
+  # Test · multiline interpolation
+  # Substitute a bound variable across line breaks and check the interpolation's whitespace.
+  # Example    b = 'b'
   test 'multiline interpolation', ->
     b = 'b'
 

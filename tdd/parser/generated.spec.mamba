@@ -1,0 +1,352 @@
+# Check the optimized fallback parser against PEG's stock code generator.
+# Run with npm test -- --runInBand tdd/parser/generated.spec.mamba.
+# The oracle uses the same grammar and a separate, unmodified set of templates.
+grab fs from 'node:fs'
+grab path from 'node:path'
+grab PEG from '../../tools/pegjs'
+lib = path.resolve process.env.MAMBA_LIB or path.join(__dirname, '../../lib')
+candidate = require path.join(lib, 'parser')
+grammar = fs.readFileSync path.resolve(__dirname, '../../src/grammar.pegjs'), 'utf8'
+
+# Function · loadDependency
+# Resolve the grammar's relative imports as if the reference parser lived in lib.
+# Example    loadDependency './nodes' returns the same constructors used by the candidate.
+loadDependency = (id) -> require path.resolve(lib, id)
+factory = make Function 'require', 'return ' + PEG.buildParser(grammar, {cache: yes, output: 'source'})
+reference = factory loadDependency
+
+# Function · outcome
+# Record structure and source positions on success. Keep the actual message and
+# failure coordinates on rejection so a different error cannot count as parity.
+# Example    outcome candidate, 'program', 'x = 1'
+outcome = (engine, rule, source) ->
+  attempt
+    tree = engine.parse source, {startRule: rule}
+    value = if tree?.toBasicObject then tree.toBasicObject() otherwise tree
+    JSON.stringify {value}
+  onFail err
+    unless err.name is 'SyntaxError'
+      panic err
+    # The stock generator's out-of-scope escape resolves to the legacy global
+    # escape. Normalize only its three layout markers. Keep positions and the
+    # remaining text exact, including non-ASCII diagnostics from the candidate.
+    message = err.message
+    if engine is reference
+      message = message.replace /%u(EFEF|EFFE|EFFF)/g, '\\u$1'
+    JSON.stringify {message, line: err.line, column: err.column, offset: err.offset}
+
+# Suite · Grammar equivalence
+# Compare real productions with and without the optimized sequence checks.
+# Example    changing the space after a comma must not consume the next operand.
+describe 'generated parser equivalence', ->
+  # Test · lexical boundaries
+  # Place each production in a complete source buffer as an editor would, including failures at EOF.
+  # Example    a binary literal accepts 0b101 but rejects a trailing 2.
+  it 'preserves accepted text and diagnostics at lexical boundaries', ->
+    rules =
+      Numbers: ['0', '010', '0x', '0x1n', '0b101', '0b102', '0o71', '1e', '1_2.3', '1.2e+2', '1e-2n']
+      string: ["''", "'one'", '"two"', '"#{x}"', '"""three"""', "'\\u00'", '"unterminated']
+      arrayLiteral: ['[]', '[1]', '[a, b]', '[a,]', '[a,,b]', '[a, b...', '[x y]']
+      objectLiteral: ['{}', '{x}', '{a: b}', '{a:}', '{a: b, c: d}', '{[a]: 1}', '{a...}']
+      conditional: ['if ok then 1', 'unless ready then 2 otherwise 3', 'if', 'if x then', 'unless x then y otherwise']
+      range: ['[1..2]', '[a...b]', '[1..]', '[..2]', '[1.2]']
+      functionLiteral: ['-> 1', '(x) -> x', '(a, b=2) => a', '(a,', '(...) ->', '() =>']
+      typeExpr: ['Int', 'String?', 'Int[][]', 'Int -> String', 'A<B>', 'A<', '{a :: Bool}', '()']
+    forEvery own rule, samples of rules
+      forEvery sample in samples
+        line = if rule is 'typeExpr' then "x :: #{sample} = y" otherwise "x = #{sample}"
+        expect(outcome candidate, 'program', line).toEqual outcome(reference, 'program', line)
+    return
+
+  # Test · sequence rewind
+  # Compare complete programs and interrupted edits at every token boundary.
+  # Example    after "grab {x:" the required alias is still missing.
+  it 'matches the stock parser after truncation and whitespace edits', ->
+    programs = [
+      'grab {x: local, y} from "values"'
+      'share {x, y} from "values"'
+      'blueprint Bag<T> inheritsFrom Box implements Readable, Writable'
+      'display item forEvery item, i in items when item isnt missing'
+      'attempt work() onFail reason then recover reason regardless close()'
+      'answer = unless ready then 0 otherwise get data'
+      'assign :: Int -> Int = (x :: Int) -> x + 1'
+      'values = [0x12, 3.14, 5e-2, 0b10, 7n]'
+      'obj = {name: "Ada", scores: [1, 2], flags: {open: yes}}'
+      'output = input?.items?[index]?.name'
+      'f = (x, rest...) -> g x, rest...'
+      'label = "sum #{a + b} result"'
+      'pattern = /// [ab]+ #{ending} ///gi'
+      'ready = (a is b) also (b isnt c)'
+      'x = (a forEvery a in values when a > 0)'
+      'coordinates = {x, y, z}'
+    ]
+    forEvery program in programs
+      expect(candidate.parse(program).className).toBe 'Program' if program.startsWith 'values ='
+      forEvery i in [0..program.length]
+        forEvery sample in [program.slice(0, i), program.slice(0, i) + ' ' + program.slice(i)]
+          expect(outcome candidate, 'program', sample).toEqual outcome(reference, 'program', sample)
+    return
+
+  # Test · block comment boundaries
+  # Check comments between required operands, including one or two hashes
+  # in the comment body. An incomplete closer must leave a reproducible error.
+  # Example    x = ### a ## b ### 1
+  it 'rewinds interrupted block comments without stealing the next operand', ->
+    forEvery body in ['a', 'a#b', 'a##b', 'a # b ## c', '#', '##', '###', 'a\nb']
+      forEvery suffix in ['', '#', '##', '###', '####']
+        line = 'x = ###' + body + suffix + ' 1'
+        expect(outcome candidate, 'program', line).toEqual outcome(reference, 'program', line)
+    expect(candidate.parse('x = ### a ## b ### 1').className).toBe 'Program'
+    return
+
+  # Test · reserved words with suffixes
+  # A keyword can start a longer identifier. Check the entire spelling, including
+  # those starting with a shorter keyword, and compare isolated words separately.
+  # Example    otherwiseValue is a binding even though otherwise is a keyword.
+  it 'treats keyword prefixes as part of the longer name', ->
+    words = """
+    true false null this new delete typeof instanceof in return throw break continue
+    debugger if else switch for while do try catch finally class extends super case
+    default function var void with const let enum export import native implements
+    interface package private protected public static yield waitForIt waitForAll
+    panic attempt onFail regardless otherwise keepGoing bail consider exists orElse
+    aint nothing missing has grab share make undefined then unless until loop off by
+    when thanos areYouA and also or isnt is not yes no on of struct inheritsFrom forEvery blueprint
+    """
+    forEvery word in words.trim().split /\s+/
+      name = word + 'Value'
+      expect(JSON.stringify candidate.parse(name + ' = 1').toBasicObject()).toContain name
+      line = word + ' = 1'
+      expect(outcome candidate, 'program', line).toEqual outcome(reference, 'program', line)
+    return
+
+# Suite · identifiers outside the basic multilingual plane
+# Include each high-surrogate family in the grammar. These fixed samples are
+# independent of the current Unicode tables, so removing a range fails the test.
+# Example    U+10400 is a Deseret letter and U+104A0 is an Osmanya digit.
+describe 'supplementary Unicode identifiers', ->
+  M = require path.join(lib, 'module')
+  letters = [0x1B000, 0x12000, 0x2A6D6, 0x12400, 0x1D400, 0x11003, 0x10000, 0x13000, 0x10400, 0x2B81D, 0x10C00, 0x20000, 0x2F800, 0x2B734, 0x16800, 0x10800, 0x13400]
+  marks = [0xE0100, 0x1D167, 0x11001, 0x101FD, 0x10A01]
+  digits = [0x1D7CE, 0x11066, 0x104A0]
+
+  # Test · complete code points
+  # Both parser implementations must preserve both UTF-16 units of each
+  # letter, combining mark and decimal digit when returning the identifier.
+  # Example    a letter may start a name while a mark needs a base letter.
+  it 'keeps the full identifier in the tree from either parser', ->
+    forEvery point in letters.concat marks, digits
+      symbol = String.fromCodePoint point
+      name = if point in letters then symbol + 'x' otherwise 'x' + symbol
+      forEvery parser in ['fast', 'peg']
+        tree = M.parse name + ' = 1', {parser, typeCheck: 'off', optimise: no}
+        expect(tree.body.statements[0].assignee.data).toBe name
+    return
+
+  # Test · incomplete code points
+  # Simulate an editor receiving only half of a surrogate pair. Isolated marks
+  # and digits also cannot stand in the first position of a binding.
+  # Example    a single high surrogate must not absorb a following ASCII character.
+  it 'rejects split pairs and invalid starting characters', ->
+    forEvery point in letters.concat marks, digits
+      symbol = String.fromCodePoint point
+      expect(-> candidate.parse 'x' + symbol[0] + 'a = 1').toThrow()
+      expect(-> candidate.parse symbol[1] + ' = 1').toThrow()
+      unless point in letters
+        expect(-> candidate.parse symbol + 'x = 1').toThrow()
+    return
+
+# Suite · Grammar recovery in the middle of an edit
+# Parse preprocessed program text, including real indent and dedent tokens.
+# Example    a half-written computed member should fail at the same source offset.
+describe 'structured grammar recovery', ->
+  {Preprocessor} = require path.join(lib, 'preprocessor')
+  # Function · compareEdits
+  # Require a valid starting tree before comparing truncated buffers and invalid
+  # insertions. A misspelled fixture cannot quietly turn into two matching failures.
+  # Example    compareEdits 'x = 0xA_Bn' checks the prefix ending in an underscore.
+  compareEdits = (text) ->
+    source = Preprocessor.process text
+    expected = outcome reference, 'program', source
+    expect(candidate.parse(source).className).toBe 'Program'
+    expect(outcome candidate, 'program', source).toEqual expected
+    forEvery i in [1...source.length]
+      prefix = source.slice 0,i
+      forEvery edit in [prefix, prefix + ')' + source.slice(i)]
+        expect(outcome candidate, 'program', edit).toEqual outcome(reference, 'program', edit)
+    return
+
+  # Test · Numeric separators
+  # Cover separators before a bigint suffix and inside a decimal exponent.
+  # Example    0b1_0n is a single literal, even though the underscore can begin an identifier.
+  it 'preserves digits in all bases and rejects broken separators consistently', ->
+    forEvery literal in ['0xA_B','0b1_0','0o7_1','1_2']
+      compareEdits 'x = ' + literal + 'n'
+      compareEdits 'x = ' + literal
+    compareEdits 'x = 1_2.3_4e-5_6'
+
+  # Test · Nested quote boundaries
+  # Check that quote runs and apostrophes survive interpolation with and without a tag.
+  # Example    the trailing double quote in a quoted word belongs to the string body.
+  it 'stops an interpolated or tagged string only at its actual closing delimiter', ->
+    forEvery tag in ['','html']
+      compareEdits 'x = ' + tag + '"""say "hi" or \'bye\' #{ name } "" now"""'
+      compareEdits 'x = ' + tag + '"don\'t #{ name }"'
+    compareEdits "x = '''one ' two '' three'''"
+    return
+
+  # Test · Regular expression boundaries
+  # Exercise escapes inside and outside classes and comments around interpolated terms.
+  # Example    the slash inside a class cannot close the pattern.
+  it 'distinguishes escaped pattern data from the closing delimiter', ->
+    compareEdits 'x = /[a/\\]b]\\/end/gi'
+    compareEdits 'x = /// [a/b] #{ name } # ignore\n \\d+ ///im'
+
+  # Test · Assignable targets
+  # Force the parser to choose between ordinary, computed and defaulted members.
+  # Example    a computed key can name a different assignment target.
+  it 'retains aliases and defaults when the binding is computed', ->
+    compareEdits '{[name]: local = 2, other: next, rest...} = source'
+    compareEdits '{[key]: item, value = 1} = source'
+
+  # Test · Blueprint bodies
+  # Compare inline and multiline declarations with a static property and a constructor.
+  # Example    the expression after an indented static field must end before the next field.
+  it 'keeps the boundary between static members and the next blueprint statement', ->
+    compareEdits 'blueprint Book then @count: 1'
+    compareEdits 'blueprint Book\n  @count:\n    1\n  constructor: (@title) ->\n  read: -> @title'
+
+  # Test · Function annotations
+  # Compare tuple and product notations during an incomplete annotation.
+  # Example    both input types must still be present before the result arrow.
+  it 'retains the second parameter in a multi-argument function type', ->
+    compareEdits 'add :: (Int, Int) -> Int = (a,b) -> a + b'
+    compareEdits 'add :: Int * Int -> Int = (a,b) -> a + b'
+
+# Suite · PEG backtracking and rule cache
+# A rule may succeed, fail or encounter an input that throws during an action.
+# Example    a failed attempt at a method named constructor must permit the
+# constructor production to try the same source position.
+describe 'PEG cache and cursor isolation', ->
+  # Test · Duplicate offsets
+  # Reuse the parser module across buffers of equal length. Editing a returned
+  # tree must never poison another parse at the same offsets.
+  # Example    f(x), f(y) and f(x) must contain three independent arguments.
+  it 'keeps the cached nodes and failures within one parse', ->
+    first = candidate.parse('f(x)').body.statements[0]
+    first.arguments[0].data = 'changed'
+    expect(outcome candidate,'program','f(,)' ).toEqual outcome(reference,'program','f(,)')
+    forEvery letter in ['y','x']
+      call = candidate.parse("f(#{letter})").body.statements[0]
+      expect(call.arguments[0].data).toBe letter
+      expect(call.arguments[0]).not.toBe first.arguments[0]
+    return
+
+  # Test · Deep recursion
+  # Descend the result iteratively so the test measures the parser's stack use
+  # independently of recursive serialization and equality checks.
+  # Example    f(f(x)) has two call nodes and one innermost identifier.
+  it 'retains nested calls and their final operand through recursive grammar edges', ->
+    depth = 96
+    value = candidate.parse('f('.repeat(depth) + 'item' + ')'.repeat(depth)).body.statements[0]
+    forEvery level in [0...depth]
+      expect(value.className).toBe 'FunctionApplication'
+      expect(value.arguments).toHaveLength 1
+      value = value.arguments[0]
+    expect(value.data).toBe 'item'
+
+  # Test · Position and failure restoration
+  # Exercise both positive and negative lookahead, semantic rejection and
+  # reparsing after a partially matched prefix. Compare the complete AST or
+  # message and location to the pinned stock generator.
+  # Example    a constructor and a similarly named ordinary method use different rules.
+  it 'preserves the furthest failure and cursor after a rejected alternative', ->
+    {Preprocessor} = require path.join(lib,'preprocessor')
+    examples = [
+      'blueprint Book\n  constructor: (@title) ->\n  constructorName: -> @title'
+      'blueprint Box then constructor: -> 2'
+      'if (item) ?= 2 then item'
+      'present x forEvery x from queue when x isnt nothing'
+      'text = """name #{a} and #{b}"""'
+      'key = "name"\n{[key]: local = 3, rest...} = data'
+      'share {item: label} from "values"'
+      'value = typeofThing?.items?[1]'
+      'fraction = 1_2.5e+2'
+      'number = 0x1_Fn'
+    ]
+    forEvery example in examples
+      source = Preprocessor.process example
+      expect(candidate.parse(source).className).toBe 'Program'
+      forEvery i in [0...source.length] when /[\s\[\]{}().?=:,]/.test source[i]
+        edited = source.slice(0,i) + source.slice(i+1)
+        expect(outcome candidate,'program',edited).toEqual outcome(reference,'program',edited)
+    return
+
+  # Test · Prefix and whitespace edits across productions
+  # A valid control prevents two equivalent failures from counting as a successful parse.
+  # Removing a layout marker models a temporary mismatch during incremental editing.
+  # Example    deleting the last type argument must not consume the next declaration.
+  it 'backtracks through multiline assignments, chains, types, and quoted delimiters', ->
+    {Preprocessor} = require path.join(lib,'preprocessor')
+    programs = [
+      'x +=\n  2'
+      'if x =\n  1\nthen y'
+      'if x +=\n  2\nthen y'
+      'unless item ?=\n  value\nthen y'
+      'if super() then yes'
+      'if make Item(1) then yes'
+      'items = [\n  name: "salt"\n  price: 1\n]'
+      '[\n  a, b\n] = values'
+      'f = (\n  a, b\n) -> a + b'
+      'page = header\n  .body"hello"'
+      'x = api()\n  (1)'
+      'x :: (Int -> Int) = double'
+      'fn :: (Int, (Int -> Int)) -> Int = x'
+      'blueprint X<A,B> inheritsFrom Y implements V,W'
+      'struct Person\n  name :: String\n  age :: Int'
+      'x :: {name :: String, age :: Int} = data'
+      'a = f 1, x: 2, y: 3'
+      'if foo(1, 2) then 3'
+      'name = """a " b "" c"""'
+      'name = """a " b "" c #{n}"""'
+      'name = msg"""a " b "" c #{n}"""'
+      'x = 0xAB_CDn'
+      'x = 0o7_3n'
+      'x = 0b10_01n'
+      'present k for own k, v of source when v'
+      'present v for v, i in [1..5] by 2 when i'
+      'module Util\n  tag :: String'
+      'x = 1 + 2 * 3 ** 4 / 5'
+      'value = /a\\/b[ab\\]]/im'
+      'x = /[a-z/\\]]+/g'
+    ]
+    forEvery program in programs
+      buffer = Preprocessor.process program
+      expect(candidate.parse(buffer).className).toBe 'Program'
+      expect(outcome candidate,'program',buffer).toEqual outcome(reference,'program',buffer)
+      forEvery i in [0...buffer.length]
+        head = buffer.slice 0,i
+        forEvery edit in [head, head + buffer.slice(i+1)]
+          expect(outcome candidate,'program',edit).toEqual outcome(reference,'program',edit)
+    return
+
+  # Test · Word lookahead
+  # Keywords embedded in longer names must not change the role of the next token.
+  # Example    aintValue is an identifier even after an operand in an unfinished call.
+  it 'retains identifier boundaries when an edit extends a potential keyword', ->
+    words = 'catch delete thanos debugger else extends inheritsFrom finally instanceof areYouA isnt new throw typeof waitForAll panic exists orElse aint has'
+    forEvery word in words.split ' '
+      forEvery prefix in ['n ', 'if ', 'attempt f() ', 'blueprint A ', 'if ok then x ', 'value = ']
+        code = prefix + word + 'Value'
+        expect(outcome candidate,'program',code).toEqual outcome(reference,'program',code)
+    return
+
+  # Test · End of input
+  # Pin the public error object so a trailing character and a missing final token
+  # retain distinct diagnostics.
+  # Example    an empty expected set means end of input.
+  it 'distinguishes unexpected trailing text from an unfinished token', ->
+    trailing = make candidate.SyntaxError [],'z',3,1,4
+    expect(trailing.message).toBe 'Expected end of input but "z" found.'
+    unfinished = make candidate.SyntaxError ['identifier'],nothing,4,2,1
+    expect(unfinished.message).toBe 'Expected identifier but end of input found.'

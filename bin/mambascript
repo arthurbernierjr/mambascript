@@ -1,2 +1,3 @@
 #!/usr/bin/env node
+// Route the long command name to the compiler CLI. Example    mambascript --help
 require(require('path').join(__dirname, '..', 'lib', 'cli'));

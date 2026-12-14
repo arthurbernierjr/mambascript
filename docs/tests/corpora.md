@@ -22,7 +22,7 @@ exception: it spawns `bin/mamba` and runs every chapter under both parsers itsel
 (`assert.deepEqual` → `toEqual`, `assert.throws` → `toThrow`), one `it` per numbered section, do
 not add tests the source does not have, and where JavaScript semantics differ, assert the
 MambaScript behaviour and mark the line `# differs from JavaScript:`. So nothing was dropped; a
-JavaScript-only lesson (loose `==`, `with`, getters, strict-mode throws, array holes, BigInt `**`)
+JavaScript-only lesson (loose `==`, `with`, getters, strict-mode throws, array holes)
 runs inside a backtick literal so the lesson survives and the difference is written down. Those
 lines are the raw material of the Hard Parts pages (docs/coverage.md tier), and every one is
 quoted or summarised below.
@@ -240,9 +240,7 @@ compound keys by reference, `Map` as an LRU, plain-object pitfalls, `WeakMap`/`W
 Object. No differs lines.
 
 **javascript-numbers-math** (8): division and modulo, parsing, formatting, floating point,
-BigInt, the Math grab-bag, 32-bit bitwise, Infinity and sentinels. One differs line: `**` compiles
-to `Math.pow`, which rejects BigInt, and mixing a BigInt with an Int is a type error (MS2007)
-because JavaScript throws; `` `2n ** 64n` `` runs as embedded JavaScript.
+BigInt, Math, 32-bit bitwise operations, Infinity and sentinels. The 2.0.2 candidate tests native BigInt powers and mixed operand diagnostics (MS2007).
 
 **javascript-objects-destructuring** (9): destructuring in every position, `?.` and `?` (nullish:
 only nothing/missing count as absent), spread/merge/immutable update, keys and computed keys,
@@ -270,7 +268,7 @@ patterns, unicode notes. No differs lines.
 Skipped: none. Discarded: no section of any source file was dropped; sections that were notes in
 the source (sorting 9, tries 8, trees 17, heaps "heapify not shown") are notes here. The JavaScript
 lessons that cannot be written in MambaScript (loose `==`, strict-mode throws, getter-only
-properties, array holes, BigInt `**`) run as backtick literals, which is the reasoned cost of four
+properties, array holes) run as backtick literals, which is the reasoned cost of four
 2.0 decisions: strict equality only, sloppy-mode output (no `'use strict'`), no accessor syntax,
 no holes. The difference lines are the Hard Parts material.
 
@@ -474,8 +472,7 @@ are a fast-parser feature; the PEG reports MS1900).
   well-known symbols; `Symbol.hasInstance` and `Symbol.iterator`; Proxy traps (two tests); Reflect;
   run-time feature testing with `make Function`; the compiler as an inspectable meta layer.
 - **ch8 beyond es6** (11): async functions and `waitForAll`; top-level await in both output modes;
-  `**` as `Math.pow`, right-associative, with `**=` (differs line: not for BigInt; `` `2n ** 3n` ``
-  in backticks); object rest and spread; `includes` finds `NaN`; BigInt literals; optional chaining
+  right-associative `**` and `**=` for Numbers and BigInts in the 2.0.2 candidate, object rest and spread; `includes` finds `NaN`; BigInt literals; optional chaining
   `?.`/`?[]`/`?()` with short-circuit; nullish coalescing as `?`/`orElse`, `?=`, `x?` (differs line:
   `a ?? b` is `a ? b`; `a ? b : c` is `if a then b otherwise c`); labeled loops; newer library
   additions; "what MambaScript does not have, and what to write instead" (the closing list).

@@ -1,75 +1,45 @@
+# MambaScript · type-resolver.mamba
+# Look up named and parameterized types in the current scope so comparisons use their resolved members.
+# Entry points and helpers    depthOf, addArrayDepth, extendIdentifierType, extendTypeNode, extendFunctionType
+
 _ = require './underscore'
 reporter = require './reporter'
-{Scope, ClassScope, FunctionScope }    = require './type-scope'
+{Scope} = require './type-scope'
+{depthOf} = require './type-checker'
 
-depthOf = (id) -> if id?.isArray then (id.arrayDepth ? 1) else 0
+# Function · addArrayDepth
+# Combine the dimension counts of a type parameter and the type substituted for it.
+# Example    addArrayDepth node.identifier, to.identifier
 addArrayDepth = (id, given) ->
   d = depthOf(id) + depthOf(given)
   return unless d > 0
   id.isArray = true
   if d > 1 then id.arrayDepth = d else delete id.arrayDepth
 
-rewriteType = (scope, node, from, to) ->
-  if node.nodeType is 'identifier'
-    # `Box<T>` as a return type: the type arguments are rewritten too (Box<T> -> Box<Int>)
-    for typeArg in node.identifier?.typeArguments ? []
-      rewriteType scope, typeArg, from, to
-    if node.identifier?.typeArguments?.length
-      typeArgs =
-        for i, n in node.identifier.typeArguments
-          resolved = resolveType(scope, i)
-          # a type parameter that is not bound here stays as itself
-          resolved?.typeAnnotation ? resolved
-      ann = scope.getTypeByNode from.typeAnnotation # Check later
-      if ann
-        extendType scope, ann, typeArgs
-    if node.identifier?.typeRef is from.identifier.typeRef
-      node.identifier.typeRef = to.identifier.typeRef
-      # `Box<String[]>`: the given type's array/nullable flags travel with it (`T[]` of `String[]` is `String[][]`)
-      addArrayDepth node.identifier, to.identifier
-      node.identifier.nullable = true if to.identifier.nullable
-
-  else if node.nodeType is 'members'
-    for prop in node.properties
-      switch prop.typeAnnotation.nodeType
-        when 'functionType'
-          rewriteType scope, prop.typeAnnotation.returnType, from, to
-          for arg in prop.typeAnnotation.arguments
-            rewriteType scope, arg, from, to
-          # debug 'functionType rewriten', prop.typeAnnotation
-        when 'identifier'
-          if prop.typeAnnotation?.identifier?.typeArguments?.length
-            typeArgs =
-              for i, n in prop.typeAnnotation.identifier.typeArguments
-                resolved = resolveType(scope, i)
-                resolved?.typeAnnotation ? resolved
-            ann = scope.getTypeByNode prop.typeAnnotation
-            if ann
-              extendType scope, ann, typeArgs
-
-          if prop.typeAnnotation.identifier?.typeRef is from.identifier.typeRef
-            prop.typeAnnotation.identifier.typeRef = to.identifier.typeRef
-            addArrayDepth prop.typeAnnotation.identifier, to.identifier
-            prop.typeAnnotation.identifier.nullable = true if to.identifier.nullable
-        when 'members'
-          rewriteType scope, prop.typeAnnotation, from, to
-
+# Function · extendIdentifierType
+# Substitute a parameter within a private copy of the annotation. Recurse
+# through use-site arguments without rewriting the declaration cached by
+# Scope. Preserve the full argument tree, dimensions and optionality.
+# Example    T[] with T bound to Box<Int> becomes Box<Int>[].
 extendIdentifierType = (scope, node) ->
-  return unless node?.identifier?
-  # `Box<T>`: substitute inside the type arguments first (T -> the bound type)
-  for typeArg in node.identifier.typeArguments ? []
-    extendIdentifierType scope, typeArg
-  ann = scope.getTypeByIdentifier(node.identifier)
-  # an unknown name (a type parameter the call did not bind) stays as it is
-  return unless ann?
-  if ann.nodeType is 'identifier'
-    return unless ann.typeAnnotation?
-    from = node
-    to = ann.typeAnnotation
-    rewriteType scope, node, from, to
+  id = node.identifier
+  return unless id?
+  forEvery arg in id.typeArguments ? []
+    extendTypeNode scope, arg
+  binding = scope.getTypeByIdentifier id
+  return unless binding?.nodeType is 'identifier' and binding.typeAnnotation?.identifier?
+  actual = _.cloneDeep binding.typeAnnotation.identifier
+  addArrayDepth actual, id
+  actual.nullable = yes if id.nullable
+  actual.wholeNullable = yes if id.wholeNullable
+  node.identifier = actual
+  return
 
 # substitute the type parameters bound in `scope` throughout a function type: its arguments and
 # return type, which may be identifiers, nested function types or structural types ({v :: T})
+# Function · extendTypeNode
+# Expand a type node only when it carries an annotation that needs resolution.
+# Example    extendTypeNode scope, prop.typeAnnotation
 extendTypeNode = (scope, node) ->
   return unless node?
   switch node.nodeType
@@ -80,35 +50,31 @@ extendTypeNode = (scope, node) ->
         extendTypeNode scope, prop.typeAnnotation
   return
 
+# Function · extendFunctionType
+# Resolve the argument and result annotations together so a function signature can be checked at call sites.
+# Example    extendFunctionType scope, node
 extendFunctionType = (scope, node) ->
   extendTypeNode scope, node.returnType
   for arg in node.arguments
     extendTypeNode scope, arg
   node
 
+# Function · extendMembers
+# Bind every parameter before walking the fields. Each specialization gets
+# its own scope so an inner Box<Int> cannot change another use of Box<T>.
+# Example    Pair<Int> binds its omitted second parameter to Any.
 extendMembers = (scope, node, givenArgs) ->
-  typeScope = new Scope scope
-  if node.identifier?.typeArguments?.length
-    for arg, n in node.identifier.typeArguments
-      # fewer type arguments than parameters (or an unresolved one): Any for the rest
-      givenArg = givenArgs?[n] ? {nodeType: 'identifier', identifier: {typeRef: 'Any'}}
+  typeScope = make Scope scope
+  forEvery parameter, index in node.identifier?.typeArguments ? []
+    typeScope.addType
+      nodeType: 'identifier'
+      identifier: parameter.identifier
+      typeAnnotation: givenArgs?[index] ? {nodeType: 'identifier', identifier: {typeRef: 'Any'}}
+  extendTypeNode typeScope, node
 
-      if givenArg?.identifier?.typeArguments?.length
-        typeArgs = givenArg.identifier.typeArguments
-        if ann = scope.getTypeByNode givenArg
-          extendType scope, ann, typeArgs
-
-      typeScope.addType
-        nodeType: 'identifier'
-        identifier: _.cloneDeep arg.identifier
-        typeAnnotation:
-          nodeType: 'identifier'
-          identifier: _.cloneDeep givenArg.identifier
-
-  for arg, n in node.identifier.typeArguments
-    givenArg = givenArgs?[n] ? {nodeType: 'identifier', identifier: {typeRef: 'Any'}}
-    rewriteType typeScope, node, arg, givenArg
-
+# Function · extendType
+# Apply supplied generic arguments when expanding a declaration into its usable type.
+# Example    extendType scope, ann, typeArgs
 extendType = (scope, node, givenArgs) ->
   if node.nodeType is 'members'
     extendMembers scope, node, givenArgs
@@ -121,10 +87,16 @@ extendType = (scope, node, givenArgs) ->
 # (`identity<T> :: T -> T`), which are not structs or built-ins.
 reportedUnknown = Object.create null
 openTypeParameters = []
+# Function · resetUnknownTypes
+# Clear unknown-name diagnostics and open parameter state before resolving another program.
+# Example    resetUnknownTypes()
 resetUnknownTypes = ->
   reportedUnknown = Object.create null
   openTypeParameters = []
 
+# Function · pushOpenTypeParameters
+# Record generic parameter names and return the number that must be removed when leaving this scope.
+# Example    pushOpenTypeParameters args
 pushOpenTypeParameters = (args) ->
   n = 0
   for arg in args ? []
@@ -134,10 +106,16 @@ pushOpenTypeParameters = (args) ->
       n++
   n
 
+# Function · popOpenTypeParameters
+# Remove exactly the parameters introduced by the completed declaration, preserving outer bindings.
+# Example    popOpenTypeParameters n
 popOpenTypeParameters = (n) ->
   openTypeParameters.pop() while n-- > 0
   return
 
+# Function · isTypeParameter
+# Recognize open generic parameters before consulting the enclosing type scope.
+# Example    isTypeParameter scope, name
 isTypeParameter = (scope, name) ->
   return yes if name in openTypeParameters
   while scope?
@@ -147,20 +125,26 @@ isTypeParameter = (scope, name) ->
     scope = scope.parent
   no
 
+# Function · editDistance
+# Measure how many edits separate an unknown type from a visible declaration to rank possible corrections.
+# Example    editDistance name, n
 editDistance = (a, b) ->
   a = a.toLowerCase()
   b = b.toLowerCase()
-  return b.length unless a.length
-  return a.length unless b.length
-  prev = [0..b.length]
-  for i in [1..a.length]
-    cur = [i]
-    for j in [1..b.length]
-      cost = if a.charAt(i - 1) is b.charAt(j - 1) then 0 else 1
-      cur[j] = Math.min cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost
+  # Row zero measures insertions from the empty prefix. Empty inputs need no special case.
+  prev = [0]
+  prev.push j + 1 forEvery letter, j in b
+  forEvery first, i in a
+    cur = [i + 1]
+    forEvery second, j in b
+      cost = if first is second then 0 otherwise 1
+      cur.push Math.min cur[j] + 1, prev[j + 1] + 1, prev[j] + cost
     prev = cur
   prev[b.length]
 
+# Function · typeNamesInScope
+# Gather visible type declarations, including those available through enclosing scopes.
+# Example    typeNamesInScope scope
 typeNamesInScope = (scope) ->
   names = []
   while scope?
@@ -170,6 +154,9 @@ typeNamesInScope = (scope) ->
     scope = scope.parent
   names
 
+# Function · nearTypeNames
+# Rank visible type names as suggestions for an unresolved annotation.
+# Example    nearTypeNames scope, name
 nearTypeNames = (scope, name) ->
   scored = []
   folded = name.toLowerCase()
@@ -180,6 +167,9 @@ nearTypeNames = (scope, name) ->
     # so Wat is not offered as a misspelling of Int
     prefix = sharedPrefix folded, n.toLowerCase()
     scored.push [d, n] if d <= 1 or (d <= 2 and prefix >= 2)
+  # Callback · scored.sort
+  # Rank candidate names by increasing edit distance to show the closest spelling first.
+  # Example    p[0] - q[0]
   scored.sort (p, q) -> p[0] - q[0]
   seen = []
   for pair in scored
@@ -187,12 +177,17 @@ nearTypeNames = (scope, name) ->
     break if seen.length is 5
   seen
 
+# Function · sharedPrefix
+# Count matching initial characters so similarly named type candidates can be compared.
+# Example    sharedPrefix folded, n.toLowerCase()
 sharedPrefix = (a, b) ->
   i = 0
   i++ while i < a.length and i < b.length and a.charAt(i) is b.charAt(i)
   i
 
+# Function · reportUnknownType
 # An annotation name that is not a built-in, a struct or a blueprint. Reported once (MS2010).
+# Example    reportUnknownType scope, node
 reportUnknownType = (scope, node) ->
   return if node.implicit
   name = node.identifier?.typeRef
@@ -207,22 +202,25 @@ reportUnknownType = (scope, node) ->
   fix = if near.length then "use #{near[0]}, or define a struct or blueprint named #{name} before this line." else "define a struct or blueprint named #{name} before this line, or use a built-in type such as String."
   reporter.add_error node, "#{name} is not a known type", {code: 'MS2010', why, fix}
 
+# Function · resolveType
+# Look up type references in the current scope and resolve their nested type information.
+# Example    resolveType(scope, i)
 resolveType = (scope, node) ->
   if node.nodeType is 'identifier'
     ret = scope.getTypeByNode(node)
-    if node.identifier?.typeArguments?.length
-      ret = extendType scope, _.cloneDeep(ret), node.identifier.typeArguments
+    # Diagnose the unresolved name before attempting to instantiate it.
     unless ret
-      if node.nodeType is 'identifier' # TODO: consider nested type arguments
-        reportUnknownType scope, node
-        return node
-      throw 'Type: '+ util.inspect(node.identifier.typeRef) + ' is not defined'
+      reportUnknownType scope, node
+      return node
+    if node.identifier.typeArguments?.length
+      ret = extendType scope, _.cloneDeep(ret), node.identifier.typeArguments
     # `T[]` / `T?` resolve through the registered type T; keep the array and
     # nullable flags of the reference itself (e.g. a generic `U[]` rewritten to String)
-    if ret isnt node and ret.identifier? and (node.identifier?.isArray or node.identifier?.nullable)
+    if ret isnt node and ret.identifier? and (node.identifier.isArray or node.identifier.nullable)
       ret = _.cloneDeep ret
       addArrayDepth ret.identifier, node.identifier
-      ret.identifier.nullable = true if node.identifier.nullable
+      ret.identifier.nullable = yes if node.identifier.nullable
+      ret.identifier.wholeNullable = yes if node.identifier.wholeNullable
     ret
   else if node.nodeType is 'primitiveIdentifier'
     node
@@ -231,7 +229,7 @@ resolveType = (scope, node) ->
   else if node.nodeType is 'functionType'
     node
   else
-    throw node?.nodeType + " is not registered nodeType"
+    panic make Error node.nodeType + " is not registered nodeType"
 
 module.exports = {
   resolveType, extendType, resetUnknownTypes, pushOpenTypeParameters, popOpenTypeParameters

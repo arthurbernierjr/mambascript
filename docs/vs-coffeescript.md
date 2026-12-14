@@ -135,9 +135,9 @@ Hero = function (super$) {
 
 **Why**: a `blueprint` is a plan for an object, which is what a learner needs
 to hear; `make` says what `new` does. The ES5 output is a real cost: a
-blueprint cannot extend a native ES2015 class that requires `new` (todos.md
-lists native `class` output as the fix), and `super` has different rules
-(2.11).
+blueprint cannot extend a native ES2015 class that requires `new`. For
+those classes use composition. For the rules that govern `super`, see
+section 2.11.
 
 ### 1.4 `areYouA`, `thanos`, `has`, `of`, `in`
 
@@ -887,10 +887,7 @@ accepted (2.5 and later).
 big = 2n ** 64n
 ```
 
-**MambaScript 2.0**: `a ** b` compiles to `Math.pow(a, b)`, so `-2 ** 2` is
-`Math.pow(-2, 2)` (4) and a BigInt operand throws at run time. The type
-checker reports BigInt mixed with Int (MS2007). `1_000_000` and `10n`
-literals are fine.
+The MambaScript 2.0.2 candidate emits native `**`. It groups `-2 ** 2` as `(-2) ** 2` (4). Two BigInt operands work, while mixed BigInt and Int operands produce MS2007. Versions 2.0.0 and 2.0.1 use `Math.pow` and only accept Number operands.
 
 ```mamba
 x = 2 ** 10
@@ -899,14 +896,12 @@ big = 10n
 ```
 
 ```js
-x = Math.pow(2, 10);
+x = 2 ** 10;
 n = 1e6;
 big = 10n;
 ```
 
-**Why**: the printer is ES5-era; native `**` arrives with the ES2020 output
-target in the roadmap. Until then, multiply BigInts or use a backtick
-literal.
+For portable BigInt powers on older compilers, use repeated multiplication.
 
 ---
 
@@ -983,50 +978,28 @@ Running it prints `1 2 3` then `1`.
 `break` behind your back. Labels are the honest fix, and the compiler can
 tell you when a label is not in scope (MS1131).
 
-### 3.4 A line starting with `.` continues the innermost expression
+### 3.4 Continue a chain after a callback
 
-**CoffeeScript 2**: a leading-dot line closes any trailing callback and
-chains on the call: `list\n  .map (x) -> x * 2\n  .filter (x) -> x > 2` is
-`list.map(…).filter(…)`.
-
-```coffee
-out = list
-  .map (x) -> x * 2
-  .filter (x) -> x > 2
-```
-
-**MambaScript 2.0**: the `.filter` attaches to the innermost expression,
-which is the callback's body `x * 2`, and the program compiles silently to
-the wrong thing:
-
-```js
-out = list.map(function (x) {
-  return x * 2..filter(function (x) {
-    return x > 2;
-  });
-});
-```
-
-(the fallback parser rejects it instead: `unexpected "("`). Wrap each
-callback in parentheses to chain past it:
+CoffeeScript 2 and the MambaScript 2.0.2 candidate both apply the second method
+to the result of the first. In this example, doubling produces `[2, 4, 6]`.
+Filtering that array keeps `[4, 6]`.
 
 ```mamba
-out = list
+out = [1, 2, 3]
+  .map (x) -> x * 2
+  .filter (x) -> x > 2
+present out
+```
+
+In 2.0.0 and 2.0.1, wrap the callback in parentheses to make its end explicit.
+This spelling also works in the candidate.
+
+```mamba
+out = [1, 2, 3]
   .map((x) -> x * 2)
   .filter((x) -> x > 2)
+present out
 ```
-
-```js
-out = list.map(function (x) {
-  return x * 2;
-}).filter(function (x) {
-  return x > 2;
-});
-```
-
-**Why**: this one is not a design choice; it is the first item on the
-roadmap in todos.md ("make both parsers chain like CoffeeScript"). Until
-then the recipe is the parentheses.
 
 ### 3.5 `arguments` inside `=>`
 
@@ -1171,14 +1144,12 @@ present n if ok for n in [1, 2, 3]
 **CoffeeScript 2**: `f a: 1 if c` is `if (c) f({a: 1})`: the postfix
 condition guards the statement.
 
-```coffee
-res.status(403).json msg: 'nope' unless ok
-```
+In `res.status(403).json msg: 'nope' unless ok`, the intention is to send a response only if the check fails.
 
 **MambaScript 2.0**: the postfix binds to the last value of the implicit
 object, so `f a: 1 if c` compiles to `f({a: c ? 1 : void 0})` and the call
-always happens. This is an open grammar bug (todos.md, found in
-mamba-cookout); until it is fixed, write braces or a block.
+always happens. The 2.0.2 candidate warns with MS2011 and rejects the
+ambiguous call under `--strict`. Use braces or an indented guard.
 
 ```mamba
 f {a: 1} if c
@@ -1455,7 +1426,7 @@ advice is never stale.
 | Object spread | native `{...a}` | `Object.assign({}, a, …)` |
 | String interpolation | template literal `` `a ${b}` `` | concatenation `'a ' + b` |
 | Tagged templates | native | native (`tag`…${x}…``) |
-| `**` | native | `Math.pow` (2.13) |
+| `**` | native | native in the 2.0.2 candidate (2.13) |
 | `a?.b`, `a ? b` | conditionals with cached refs | conditionals, no caching (3.19) |
 | `x in list` | `indexOf.call(list, x) >= 0` | `x === a \|\| x === b` for a literal list, `in$` helper otherwise |
 | `for x in list` | indexed `for` with `len` | indexed `for` with `cache$`, `i$`, `length$` |
@@ -1558,7 +1529,7 @@ the roadmap.
 | CoffeeScript forms | `===`, `//`, splice assignment, `while … when`, holes, `.5`, trailing-comma continuation, indented operand after an operator accepted (or silently wrong) | all rejected with hints (section 2) |
 | `panic 'text'` | threw the string | throws `new Error('text')` |
 | `bail` in `consider` | left the consider (same) | the same, and loops can be labeled |
-| Leading-dot lines | continued the innermost expression | the same (3.4), documented and on the roadmap |
+| Leading-dot lines | continued the innermost expression | continues the chain in the 2.0.2 candidate (3.4) |
 | Multi-line strings | kept the line break | the same |
 | Ranges | always built an array; a variable range always counted up | counted directly; `[a..b]` follows its bounds at run time; `by 1` pins the direction; a wrong-sign step gives no iterations (3.7) |
 | Spreads | `[].slice.call` | `Array.from`: iterators spread, holes fill, strings walk code points |
@@ -1589,5 +1560,5 @@ spread; write `grab`/`share` instead of `import`/`export` and `waitForIt`
 instead of `await`; remember that `super()` forwards every argument (and a splat after `super`
 does not compile), that a
 multi-line string keeps its newline, that `panic 'x'` makes an `Error`, that
-a leading `.` after a bare callback needs the callback wrapped, and that
+older compilers need parentheses around a chained callback, and that
 `or=` wants a name that was assigned. Then add `::` types where they help.

@@ -1,26 +1,59 @@
+# MambaScript · generators.spec.mamba
+# Exercise generators through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/generators.spec.mamba
+
 # Generators: yield, yield from, for … from, bound generators, async generators.
 vm = require 'vm'
 path = require 'path'
 libDir = process.env.MAMBA_LIB ? path.join(__dirname, '..', '..', 'lib')
 MambaScript = require path.resolve(libDir, 'module')
 
+# Function · js
+# Run MambaScript.parse on the js input so generators can check how the compiler handles it.
+# First step    ast = MambaScript.parse src, {parser, typeCheck: 'off', raw: yes, optimise: yes}
+# Example    MambaScript.js MambaScript.compile ast, bare: yes
 js = (src, parser) ->
   ast = MambaScript.parse src, {parser, typeCheck: 'off', raw: yes, optimise: yes}
   MambaScript.js MambaScript.compile ast, bare: yes
 
+# Function · run
+# Collect the values in ctx in encounter order so generators can inspect the full sequence.
+# First step    ctx = {out: [], JSON, Array, Map, Promise, Symbol}
+# Example    run src, parser
 run = (src, parser) ->
   ctx = {out: [], JSON, Array, Map, Promise, Symbol}
+  # Function · log
+  # Append the next entry to ctx.out in encounter order so run can inspect what happened during the
+  # callback.
+  # Example    log x
   ctx.console = {log: (x) -> ctx.out.push x}
   vm.runInNewContext js(src, parser), ctx
   ctx
 
+# Function · runAsync
+# Collect the values in ctx in encounter order so generators can inspect the full sequence.
+# First step    ctx = {out: [], JSON, Array, Promise, Symbol, setTimeout}
+# Example    runAsync(src, parser)
 runAsync = (src, parser) ->
   ctx = {out: [], JSON, Array, Promise, Symbol, setTimeout}
+  # Function · log
+  # Append the next entry to ctx.out in encounter order so runAsync can inspect what happened during
+  # the callback.
+  # Example    log x
   ctx.console = {log: (x) -> ctx.out.push x}
   result = vm.runInNewContext js(src, parser), ctx
+  # Callback · Promise.resolve(result).then
+  # In runAsync, the callback evaluates ctx.
+  # Example    ctx
   Promise.resolve(result).then -> ctx
 
+# Suite · generators (%s)
+# Includes yield receives the value passed to next, yield from delegates and returns the inner value.
+# Example    npm test -- --runInBand tdd/lang/generators.spec.mamba
 describe.each([['fast'], ['peg']]) 'generators (%s)', (parser) ->
+  # Test · a function that yields is a generator; the last expression is the return value
+  # Distinguish a suspended yield from the final value returned when iteration completes.
+  # Example    yield 1
   it 'a function that yields is a generator; the last expression is the return value', ->
     src = """
       numbers = ->
@@ -33,6 +66,9 @@ describe.each([['fast'], ['peg']]) 'generators (%s)', (parser) ->
     {out} = run src, parser
     expect(out[0]).toEqual [{value: 1, done: no}, {value: 2, done: no}, {value: 'done', done: yes}, {value: undefined, done: yes}]
 
+  # Test · yield receives the value passed to next
+  # Setup    got = yield 'ready'
+  # Example    expect(out[0]).toEqual ['ready', 'got x']
   it 'yield receives the value passed to next', ->
     src = """
       echo = ->
@@ -44,6 +80,9 @@ describe.each([['fast'], ['peg']]) 'generators (%s)', (parser) ->
     {out} = run src, parser
     expect(out[0]).toEqual ['ready', 'got x']
 
+  # Test · yield from delegates and returns the inner value
+  # Setup    yield 2
+  # Example    expect(out[0]).toEqual [1, 2, 3, 'inner-done']
   it 'yield from delegates and returns the inner value', ->
     src = """
       inner = ->
@@ -59,6 +98,9 @@ describe.each([['fast'], ['peg']]) 'generators (%s)', (parser) ->
     {out} = run src, parser
     expect(out[0]).toEqual [1, 2, 3, 'inner-done']
 
+  # Test · for … from walks any iterable, with a filter and as a comprehension
+  # Setup    yield from [1, 2, 3, 4]
+  # Example    expect(out[0]).toEqual [[4, 16], ['a', 'b', 'c'], [['a', 1], ['b', 2]]]
   it 'for … from walks any iterable, with a filter and as a comprehension', ->
     src = """
       evens = ->
@@ -74,6 +116,9 @@ describe.each([['fast'], ['peg']]) 'generators (%s)', (parser) ->
     {out} = run src, parser
     expect(out[0]).toEqual [[4, 16], ['a', 'b', 'c'], [['a', 1], ['b', 2]]]
 
+  # Test · a loop in tail position of a generator collects through yield*
+  # Setup    for x in xs
+  # Example    expect(out[0]).toEqual [1, 1, 2, 2]
   it 'a loop in tail position of a generator collects through yield*', ->
     src = """
       twice = (xs) ->
@@ -85,6 +130,9 @@ describe.each([['fast'], ['peg']]) 'generators (%s)', (parser) ->
     {out} = run src, parser
     expect(out[0]).toEqual [1, 1, 2, 2]
 
+  # Test · a return inside a tail loop is a real return
+  # Setup    forEvery v from s
+  # Example    expect(out[0]).toEqual [1]
   it 'a return inside a tail loop is a real return', ->
     src = """
       take = (s, c) ->
@@ -97,6 +145,9 @@ describe.each([['fast'], ['peg']]) 'generators (%s)', (parser) ->
     expect(out[0]).toEqual [1]
     expect(js(src, parser)).not.toMatch /yield\*/
 
+  # Test · a tail loop that does not yield stays a statement
+  # Setup    yield 1
+  # Example    expect(out[0]).toEqual [1]
   it 'a tail loop that does not yield stays a statement', ->
     src = """
       g = (xs) ->
@@ -109,6 +160,9 @@ describe.each([['fast'], ['peg']]) 'generators (%s)', (parser) ->
     expect(out[0]).toEqual [1]
     expect(js(src, parser)).not.toMatch /yield\*/
 
+  # Test · yield inside consider and attempt used as values
+  # Setup    kind = consider (yield 'q')
+  # Example    expect(out[0]).toEqual ['q', 'got a', 'in try', 'ok']
   it 'yield inside consider and attempt used as values', ->
     src = """
       g = ->
@@ -128,6 +182,9 @@ describe.each([['fast'], ['peg']]) 'generators (%s)', (parser) ->
     {out} = run src, parser
     expect(out[0]).toEqual ['q', 'got a', 'in try', 'ok']
 
+  # Test · bound generators keep @
+  # Setup    blueprint Deck
+  # Example    expect(out[0]).toEqual ['A', 'K']
   it 'bound generators keep @', ->
     src = """
       blueprint Deck
@@ -142,6 +199,9 @@ describe.each([['fast'], ['peg']]) 'generators (%s)', (parser) ->
     {out} = run src, parser
     expect(out[0]).toEqual ['A', 'K']
 
+  # Test · generator methods and generators as arguments
+  # Setup    blueprint Counter
+  # Example    expect(out[0]).toEqual [[1, 2, 3], ['x', 'y']]
   it 'generator methods and generators as arguments', ->
     src = """
       blueprint Counter
@@ -155,12 +215,18 @@ describe.each([['fast'], ['peg']]) 'generators (%s)', (parser) ->
     {out} = run src, parser
     expect(out[0]).toEqual [[1, 2, 3], ['x', 'y']]
 
+  # Test · yield as an operand needs parentheses and gets them in the output
+  # Setup    {out} = run src, parser
+  # Example    expect(out[0]).toBe 15
   it 'yield as an operand needs parentheses and gets them in the output', ->
     src = "g = ->\n  total = (yield 1) + (yield 2)\n  yield total\nit = g()\nit.next()\nit.next(10)\npresent it.next(5).value"
     {out} = run src, parser
     expect(out[0]).toBe 15
     expect(js(src, parser)).toMatch /\(yield 1\) \+ \(yield 2\)/
 
+  # Test · async generators and for waitForIt … from
+  # Setup    yield waitForIt Promise.resolve 1
+  # Example    expect(out[0]).toEqual [1, 2]
   it 'async generators and for waitForIt … from', ->
     src = """
       ticks = ->
@@ -173,9 +239,17 @@ describe.each([['fast'], ['peg']]) 'generators (%s)', (parser) ->
         present got
       main()
     """
+    # Callback · runAsync(src, parser).then
+    # In async generators and for waitForIt … from, the callback evaluates expect(out[0]).toEqual [1,
+    # 2].
+    # Example    runAsync(src, parser).then ({out}) -> …
     runAsync(src, parser).then ({out}) ->
       expect(out[0]).toEqual [1, 2]
 
+  # Test · compiles to function*, yield*, for (x of …) and for await
+  # Inspect emitted iteration syntax so generators, delegated yields and async iteration survive
+  # compilation.
+  # Example    expect(code).toMatch /g = function\* \(\)/
   it 'compiles to function*, yield*, for (x of …) and for await', ->
     code = js "g = ->\n  yield 1\n  yield from h()\nforEvery x from g()\n  x\nf = ->\n  forEvery waitForIt y from s()\n    y\n", parser
     expect(code).toMatch /g = function\* \(\)/
@@ -184,12 +258,23 @@ describe.each([['fast'], ['peg']]) 'generators (%s)', (parser) ->
     expect(code).toMatch /f = async function\* \(\)|f = async function \(\)/
     expect(code).toMatch /for await \(y of s\(\)\)/
 
+  # Test · both parsers agree on the tree
+  # Require js(src, 'peg') as the exact result of js(src, 'fast').
+  # Example    expect(js(src, 'fast')).toBe js(src, 'peg')
   it 'both parsers agree on the tree', ->
     src = "g = ->\n  a = yield\n  yield from xs\n  yield a if a\nvals = (v for v from g() when v)\nforEvery waitForIt w from ws\n  w"
     expect(js(src, 'fast')).toBe js(src, 'peg')
   return
 
+# Suite · generators (fast parser diagnostics)
+# Includes yield at the top level, yield in a constructor and in a blueprint body.
+# Example    npm test -- --runInBand tdd/lang/generators.spec.mamba
 describe 'generators (fast parser diagnostics)', ->
+  # Function · fail
+  # Run js on the fail input so generators (fast parser diagnostics) can check how the compiler handles
+  # it.
+  # First step    try
+  # Example    fail "yield 1"
   fail = (src) ->
     try
       js src, 'fast'
@@ -197,18 +282,30 @@ describe 'generators (fast parser diagnostics)', ->
       return e
     throw new Error 'expected an error'
 
+  # Test · yield at the top level
+  # Setup    e = fail "yield 1"
+  # Example    expect(e.code).toBe 'MS4001'
   it 'yield at the top level', ->
     e = fail "yield 1"
     expect(e.code).toBe 'MS4001'
     expect(e.headline).toMatch /yield outside a function/
 
+  # Test · yield in a constructor and in a blueprint body
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(fail("blueprint A\n  yield 1").headline).toMatch /directly in a blueprint body/
   it 'yield in a constructor and in a blueprint body', ->
     expect(fail("blueprint A\n  constructor: ->\n    yield 1").headline).toMatch /inside a constructor/
     expect(fail("blueprint A\n  yield 1").headline).toMatch /directly in a blueprint body/
 
+  # Test · yield from without an iterable
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(fail("g = ->\n  yield from").code).toBe 'MS4002'
   it 'yield from without an iterable', ->
     expect(fail("g = ->\n  yield from").code).toBe 'MS4002'
 
+  # Test · from loops take one variable and no own or by
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(fail("forEvery x, i from xs\n  x").code).toBe 'MS4003'
   it 'from loops take one variable and no own or by', ->
     expect(fail("forEvery x, i from xs\n  x").code).toBe 'MS4003'
     expect(fail("forEvery own x from xs\n  x").code).toBe 'MS4003'

@@ -1,0 +1,164 @@
+# MambaScript · node-runtime.spec.mamba
+# Exercise node runtime through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/node-runtime.spec.mamba
+
+grab Module from 'node:module'
+grab child from 'node:child_process'
+grab path from 'node:path'
+grab {MambaScript} from './_support'
+
+lib = path.resolve process.env.MAMBA_LIB or path.join(__dirname, '../../lib')
+
+# Suite · Node execution and diagnostics
+# Run related cases under the same fixture and compiler options.
+# Example    npm test -- --runInBand tdd/lang/node-runtime.spec.mamba
+describe 'Node execution and diagnostics', ->
+  # Test · preserves strict frames, maps locations and discards stale maps when a file is rerun
+  # Setup    before = Error.prepareStackTrace
+  # Example    expect(Module._cache[filename].exports).toBe 42
+  it 'preserves strict frames, maps locations and discards stale maps when a file is rerun', ->
+    before = Error.prepareStackTrace
+    maps = Module._sourceMaps
+    previous = process.argv[1]
+    main = process.mainModule
+    filename = path.join __dirname, 'stack-test.mamba'
+    Module._sourceMaps = {}
+    attempt
+      {runModule, runMain} = require path.join(lib, 'run')
+      source = "answer = 40 + 2\nmodule.exports = answer"
+      tree = MambaScript.parse source, {raw: yes, inputSource: filename}
+      ast = MambaScript.compile tree, {bare: yes}
+      runMain source, MambaScript.js(ast), ast, filename
+      expect(Module._cache[filename].exports).toBe 42
+      expect(process.argv[1]).toBe filename
+      expect(JSON.parse(Module._sourceMaps[filename]()).version).toBe 3
+      trace = Error.prepareStackTrace
+      strictFrame = make Function "'use strict'; return new Error('strict frame').stack"
+      expect(strictFrame()).toMatch /\n  at /
+      frame =
+        # Function · getFunction
+        # Get function.
+        # In the body    missing
+        # Example    getFunction()
+        getFunction: -> missing
+        # Function · isNative
+        # Supply the fixed value no to isolate the behavior of preserves strict frames, maps locations
+        # and discards stale maps when a file is rerun from varying input.
+        # Example    isNative()
+        isNative: -> no
+        # Function · isEval
+        # Supply the fixed value no to isolate the behavior of preserves strict frames, maps locations
+        # and discards stale maps when a file is rerun from varying input.
+        # Example    isEval()
+        isEval: -> no
+        # Function · getFileName
+        # Get file name.
+        # In the body    filename
+        # Example    getFileName()
+        getFileName: -> filename
+        # Function · getLineNumber
+        # Get line number.
+        # In the body    3
+        # Example    getLineNumber()
+        getLineNumber: -> 3
+        # Function · getColumnNumber
+        # Get column number.
+        # In the body    3
+        # Example    getColumnNumber()
+        getColumnNumber: -> 3
+        # Function · getFunctionName
+        # Get function name.
+        # In the body    'read'
+        # Example    getFunctionName()
+        getFunctionName: -> 'read'
+        # Function · isConstructor
+        # Supply the fixed value no to isolate the behavior of preserves strict frames, maps locations
+        # and discards stale maps when a file is rerun from varying input.
+        # Example    isConstructor()
+        isConstructor: -> no
+        # Function · isToplevel
+        # Supply the fixed value no to isolate the behavior of preserves strict frames, maps locations
+        # and discards stale maps when a file is rerun from varying input.
+        # Example    isToplevel()
+        isToplevel: -> no
+        # Function · getMethodName
+        # Get method name.
+        # In the body    'load'
+        # Example    getMethodName()
+        getMethodName: -> 'load'
+        # Function · getTypeName
+        # Get type name.
+        # In the body    'Reader'
+        # Example    getTypeName()
+        getTypeName: -> 'Reader'
+      # Function · getFunction
+      # Get function.
+      # In the body    runMain
+      # Example    getFunction()
+      stop = {getFunction: -> runMain}
+      error = make Error 'trace'
+      mapped = trace error, [frame, frame, stop, frame]
+      expect(mapped).toContain 'Reader.read [as load]'
+      expect(mapped.match(/<js>/g)).toHaveLength 2
+      expect(mapped).toContain filename
+      # Function · unmapped module
+      # A generated script may ship an empty map. Retain its JavaScript
+      # position instead of printing null source coordinates.
+      # Example    An unmapped frame remains identifiable at line three.
+      Module._sourceMaps[filename] = -> JSON.stringify {version:3,file:filename,sources:[],names:[],mappings:""}
+      expect(trace(error,[frame])).toContain "#{filename} <js>:3:3"
+      runModule make Module(filename), 'module.exports = 1', nothing, filename
+      expect(Module._sourceMaps[filename]).toBeUndefined()
+      # Function · frame.isConstructor
+      # Supply the fixed value yes to isolate the behavior of preserves strict frames, maps locations
+      # and discards stale maps when a file is rerun from varying input.
+      # Example    frame.isConstructor()
+      frame.isConstructor = -> yes
+      expect(trace(error, [frame])).toContain "new read (#{filename}:3:3)"
+      # Function · frame.isNative
+      # Supply the fixed value yes to isolate the behavior of preserves strict frames, maps locations
+      # and discards stale maps when a file is rerun from varying input.
+      # Example    frame.isNative()
+      frame.isNative = -> yes
+      # Function · frame.getFunctionName
+      # Get function name.
+      # In the body    nothing
+      # Example    frame.getFunctionName()
+      frame.getFunctionName = -> nothing
+      expect(trace(error, [frame])).toContain 'new <anonymous> (native)'
+    regardless
+      Error.prepareStackTrace = before
+      Module._sourceMaps = maps
+      process.argv[1] = previous
+      process.mainModule = main
+      delete Module._cache[filename]
+    return
+
+  # Test · only defaults the executable for MambaScript children and respects explicit options
+  # An explicit executable takes priority over the default compiler runner for a child process.
+  # Example    previous = child.fork
+  it 'only defaults the executable for MambaScript children and respects explicit options', ->
+    previous = child.fork
+    called = jest.fn()
+    child.fork = called
+    attempt
+      # Callback · jest.isolateModules
+      # Load the registration hook in isolation and inspect how it forwards child-process options.
+      # Example    jest.isolateModules -> …
+      jest.isolateModules ->
+        require path.join(lib, 'register')
+        child.fork 'worker.mamba'
+        child.fork 'job.kofu', {execPath: 'custom'}
+        child.fork 'job.js', ['one']
+        child.fork 'worker.litcoffee', nothing
+        return
+      binary = path.resolve lib, '../bin/mamba'
+      expect(called.mock.calls).toEqual [
+        ['worker.mamba', [], {execPath: binary}]
+        ['job.kofu', [], {execPath: 'custom'}]
+        ['job.js', ['one'], {}]
+        ['worker.litcoffee', [], {execPath: binary}]
+      ]
+    regardless
+      child.fork = previous
+    return

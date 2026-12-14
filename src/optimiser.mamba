@@ -1,19 +1,30 @@
-{all, any, concat, concatMap, difference, foldl, foldl1, union, extendScope} = require './functional-helpers'
-{beingDeclared, declarationsFor, usedAsExpression, envEnrichments} = require './helpers'
-MS = require './nodes'
-exports = module?.exports ? this
+# MambaScript · optimiser.mamba
+# Simplify syntax trees before emission. Retain side effects even when a surrounding expression has no
+# consumer.
+# Entry points and helpers    makeDispatcher
 
-makeDispatcher = (defaultValue, handlers, defaultHandler = (->)) ->
-  handlers_ = {}
-  for [ctors..., handler] in handlers
-    handlers_[ctor::className] = handler for ctor in ctors
-  (node, args...) ->
+{all, any, concat, concatMap, difference, foldl, foldl1, union} = require './functional-helpers'
+{beingDeclared, declarationsFor, usedAsExpression, envEnrichments, scopeAfter} = require './helpers'
+MS = require './nodes'
+exports = module.exports
+
+# Function · makeDispatcher
+# Index handlers by node class and invoke the selected handler with the current node as its receiver.
+# Example    makeDispatcher defaultValue, handlers, defaultHandler
+makeDispatcher = (defaultValue, handlers, defaultHandler) ->
+  handlers_ = Object.create nothing
+  forEvery rule in handlers
+    handler = rule[rule.length - 1]
+    handlers_[ctor::className] = handler forEvery ctor in rule[...-1]
+  # Callback · node
+  # Dispatch by node kind and use the fallback when the current node has no specialized rule.
+  # Example    dispatch node, inScope
+  (node, inScope) ->
     return defaultValue unless node?
-    handler =
-      if Object::hasOwnProperty.call handlers_, node.className
-        handlers_[node.className]
-      else defaultHandler
-    handler.apply node, args
+    # Each predicate takes at most one scope argument. A dictionary without
+    # a prototype lets a custom node use any class name safely.
+    handler = handlers_[node.className] orElse defaultHandler
+    handler.call node, inScope
 
 
 isTruthy =
@@ -22,67 +33,160 @@ isTruthy =
       MS.ArrayInitialiser, MS.Class, MS.DeleteOp, MS.ForIn, MS.ForOf, MS.ForFrom
       MS.Function, MS.BoundFunction, MS.HeregExp, MS.ObjectInitialiser, MS.Range
       MS.RegExp, MS.Slice, MS.TypeofOp, MS.While
+      # Callback · inline
+      # Recognize values whose construction always yields a truthy object.
+      # Example    yes
       -> yes
     ]
+    # Callback · MS.AssignOp
+    # Ask whether the inner expression determines the branch at compile time before folding the outer node.
+    # Example    isTruthy @expression
     [MS.AssignOp, -> isTruthy @expression]
+    # Callback · MS.Block
+    # Use the final statement's truth value for a nonempty block.
+    # Example    MS.Block()
     [MS.Block, ->
       if @statements.length is 0 then no
       else isTruthy @statements[@statements.length - 1]
     ]
+    # Callback · MS.Bool
+    # Read the literal's value directly when testing for a guaranteed truthy result.
+    # Example    !!@data
     [MS.Bool, MS.Float, MS.Int, MS.String, -> !!@data]
+    # Callback · MS.BigInt
+    # Recognize zero in any supported integer base without rounding large literals through Number.
+    # Example    not /^(0[xob])?0+$/.test @data
     [MS.BigInt, -> not /^(0[xob])?0+$/.test @data]
+    # Callback · MS.Conditional
+    # Follow a statically known condition before inferring the truth of its selected branch.
+    # Example    if yes then 1 otherwise 0    always selects the truthy value.
     [MS.Conditional, ->
       (isTruthy @condition) and (isTruthy @consequent) or
       (isFalsey @condition) and isTruthy @alternate
     ]
+    # Callback · MS.LogicalAndOp
+    # Require both operands to be truthy because AND stops at the first falsey value.
+    # Example    (isTruthy @left) and isTruthy @right
     [MS.LogicalAndOp, -> (isTruthy @left) and isTruthy @right]
+    # Callback · MS.LogicalNotOp
+    # Ask whether the inner expression determines the branch at compile time before folding the outer node.
+    # Example    isFalsey @expression
     [MS.LogicalNotOp, -> isFalsey @expression]
+    # Callback · MS.LogicalOrOp
+    # A guaranteed truthy operand is sufficient for OR to yield a truthy value.
+    # Example    (isTruthy @left) or isTruthy @right
     [MS.LogicalOrOp, -> (isTruthy @left) or isTruthy @right]
+    # Callback · MS.Program
+    # Delegate the truth test to the program body.
+    # Example    isTruthy @body
     [MS.Program, -> isTruthy @body]
+    # Callback · MS.SeqOp
+    # Only the right expression supplies the value of a sequence.
+    # Example    isTruthy @right
     [MS.SeqOp, -> isTruthy @right]
+    # Callback · MS.Switch
+    # Check every possible switch result before treating the switch as truthy.
+    # Example    A switch returning 1 in every arm, including its fallback, is always truthy.
     [MS.Switch, ->
       (all @cases, isTruthy) and
-      if @alternate? then isTruthy @alternate else yes
+      if @alternate? then isTruthy @alternate else no
     ]
+    # Callback · MS.SwitchCase
+    # Use the case's consequent when proving its result truthy.
+    # Example    isTruthy @consequent
     [MS.SwitchCase, -> isTruthy @consequent]
+    # Callback · MS.UnaryExistsOp
+    # Identify values known to exist even if their ordinary truth value is false.
+    # Example    0 exists    is true even though the number itself is falsey.
     [MS.UnaryExistsOp, ->
       (isTruthy @expression) or
       # TODO: comprehensive list of all possibly-falsey and always non-null expressions
       @expression.instanceof MS.Int, MS.Float, MS.String, MS.UnaryPlusOp, MS.UnaryNegateOp, MS.LogicalNotOp
     ]
+  # Callback · makeDispatcher
+  # Decline to assume truth when the dispatcher has no matching proof.
+  # Example    no
   ], -> no
 
 isFalsey =
   makeDispatcher no, [
+    # Callback · MS.Null
+    # Treat null and undefined as known falsey results.
+    # Example    yes
     [MS.Null, MS.Undefined, -> yes]
+    # Callback · MS.AssignOp
+    # Ask whether the inner expression determines the branch at compile time before folding the outer node.
+    # Example    isFalsey @expression
     [MS.AssignOp, -> isFalsey @expression]
+    # Callback · MS.Block
+    # An empty block has no value. Otherwise inspect the last statement.
+    # Example    MS.Block()
     [MS.Block, ->
       if @statements.length is 0 then yes
       else isFalsey @statements[@statements.length - 1]
     ]
+    # Callback · MS.Bool
+    # Negate the literal's stored value to detect falsey constants.
+    # Example    not @data
     [MS.Bool, MS.Float, MS.Int, MS.String, -> not @data]
+    # Callback · MS.BigInt
+    # Recognize zero in any supported integer base without rounding large literals through Number.
+    # Example    /^(0[xob])?0+$/.test @data
     [MS.BigInt, -> /^(0[xob])?0+$/.test @data]
+    # Callback · MS.Conditional
+    # Use the selected branch of a known condition to establish a falsey result.
+    # Example    if no then 1 otherwise 0    always selects the falsey value.
     [MS.Conditional, ->
       (isTruthy @condition) and (isFalsey @consequent) or
       (isFalsey @condition) and isFalsey @alternate
     ]
+    # Callback · MS.LogicalAndOp
+    # Either guaranteed falsey operand makes the conjunction falsey.
+    # Example    (isFalsey @left) or isFalsey @right
     [MS.LogicalAndOp, -> (isFalsey @left) or isFalsey @right]
+    # Callback · MS.LogicalNotOp
+    # Ask whether the inner expression determines the branch at compile time before folding the outer node.
+    # Example    isTruthy @expression
     [MS.LogicalNotOp, -> isTruthy @expression]
+    # Callback · MS.LogicalOrOp
+    # Both operands must be falsey to prove that the disjunction cannot succeed.
+    # Example    (isFalsey @left) and isFalsey @right
     [MS.LogicalOrOp, -> (isFalsey @left) and isFalsey @right]
+    # Callback · MS.Program
+    # Use the body to determine whether the whole program yields a falsey value.
+    # Example    isFalsey @body
     [MS.Program, -> isFalsey @body]
+    # Callback · MS.SeqOp
+    # Inspect the last expression in the sequence for a falsey result.
+    # Example    isFalsey @right
     [MS.SeqOp, -> isFalsey @right]
+    # Callback · MS.Switch
+    # Check the possible case results and fallback before folding a switch to false.
+    # Example    A switch with only empty strings and no fallback cannot yield a truthy result.
     [MS.Switch, ->
       (all @cases, isFalsey) and
       if @alternate? then isFalsey @alternate else yes
     ]
-    [MS.SwitchCase, -> isFalsey @block]
+    # Callback · MS.SwitchCase
+    # Test the case body before declaring its result falsey.
+    # Example    isFalsey @consequent
+    [MS.SwitchCase, -> isFalsey @consequent]
+    # Callback · MS.UnaryExistsOp
+    # Recognize a nullish operand whose existence check must fail.
+    # Example    @expression.instanceof MS.Null, MS.Undefined
     [MS.UnaryExistsOp, -> @expression.instanceof MS.Null, MS.Undefined]
+  # Callback · makeDispatcher
+  # Leave unknown values undecided so the optimizer cannot assume they are falsey.
+  # Example    no
   ], -> no
 
 mayHaveSideEffects =
   makeDispatcher no, [
     [
       MS.Function, MS.BoundFunction, MS.Null, MS.RegExp, MS.This, MS.Undefined
+      # Callback · inline
+      # Mark inherently pure forms as safe to discard when their results are unused.
+      # Example    no
       -> no
     ]
     [
@@ -90,68 +194,132 @@ mayHaveSideEffects =
       MS.PreDecrementOp, MS.PreIncrementOp, MS.PostDecrementOp, MS.PostIncrementOp
       MS.ClassProtoAssignOp, MS.Constructor, MS.Throw, MS.JavaScript, MS.ExtendsOp
       MS.AwaitOp
+      # Even a pure body writes its loop bindings. Code after the loop can
+      # read the final value or key. Accessors can throw or invoke a getter.
+      MS.ForIn, MS.ForOf, MS.MemberAccessOp, MS.DynamicMemberAccessOp
+      MS.ProtoMemberAccessOp, MS.DynamicProtoMemberAccessOp
+      MS.SoakedMemberAccessOp, MS.SoakedDynamicMemberAccessOp
+      MS.SoakedProtoMemberAccessOp, MS.SoakedDynamicProtoMemberAccessOp
+      # Callback · inline
+      # Keep effectful forms even when the surrounding statement discards their return value.
+      # Example    yes
       -> yes
     ]
+    # Callback · MS.Class
+    # Inspect superclass evaluation and class members for effects that must survive optimization.
+    # Example    An anonymous blueprint can still run an initializer.
     [MS.Class, (inScope) ->
-      (mayHaveSideEffects @parent, inScope) or
-      @nameAssignee? and (@name or (beingDeclared @nameAssignee).length > 0)
+      @nameAssignee? or (mayHaveSideEffects @parent, inScope) or mayHaveSideEffects @body, inScope
     ]
+    # Callback · MS.Conditional
+    # Include the condition and every reachable branch in the side-effect test.
+    # Example    if connected then save()    may write whenever the condition can succeed.
     [MS.Conditional, (inScope) ->
       (mayHaveSideEffects @condition, inScope) or
       (not isFalsey @condition) and (mayHaveSideEffects @consequent, inScope) or
       (not isTruthy @condition) and mayHaveSideEffects @alternate, inScope
     ]
+    # Callback · MS.DoOp
+    # Inspect the immediate function and arguments before deciding whether the invocation can be
+    # removed.
+    # Example    do -> save()    retains the effect of calling save.
     [MS.DoOp, (inScope) ->
       return yes unless @expression.instanceof MS.Functions
       newScope = difference inScope, concatMap @expression.parameters, beingDeclared
-      args = for p in @expression.parameters
-        if p.instanceof MS.AssignOp then p.expression else p
-      return yes if any args, (a) -> mayHaveSideEffects a, newScope
+      # Parameter patterns include defaults, which become arguments in the lowered call.
+      # Callback · any
+      # Keep the invocation if evaluating any derived argument can change state.
+      # Example    mayHaveSideEffects a, newScope
+      return yes if any @expression.parameters, (a) -> mayHaveSideEffects a, newScope
       mayHaveSideEffects @expression.body, newScope
     ]
+    # Callback · MS.ExistsOp
+    # Check the left side first and account for the fallback only when it can run.
+    # Example    42 orElse fetchValue()    skips the unreachable fallback.
     [MS.ExistsOp, (inScope) ->
       return yes if mayHaveSideEffects @left, inScope
       # a left side that can never be nothing or missing means the right side never runs
       return no if @left.instanceof MS.Int, MS.Float, MS.String, MS.Bool, MS.Function, MS.BoundFunction, MS.RegExp, MS.HeregExp, MS.ArrayInitialiser, MS.ObjectInitialiser
       mayHaveSideEffects @right, inScope
     ]
+    # Callback · MS.FunctionApplication
+    # Preserve calls unless both argument evaluation and the invoked code are known to be safe.
+    # Example    use readFile()    preserves the nested call even if its value is discarded.
     [MS.FunctionApplication, MS.SoakedFunctionApplication, (inScope) ->
       return yes unless @function.instanceof MS.Function, MS.BoundFunction
       newScope = difference inScope, concatMap @function.parameters, beingDeclared
+      # Callback · any
+      # Check each argument for effects that must occur before the function executes.
+      # Example    mayHaveSideEffects a, newScope
       return yes if any @arguments, (a) -> mayHaveSideEffects a, newScope
+      # Callback · parameter initializers
+      # An omitted argument can run a default even if the result is discarded.
+      # Example    ((x = record 1) -> 0)() must still record one value.
+      return yes if any @function.parameters, (p) -> mayHaveSideEffects p, newScope
       mayHaveSideEffects @function.body, newScope
     ]
+    # Callback · MS.LogicalAndOp
+    # Skip the right operand's effects only when the left side prevents AND from reaching it.
+    # Example    no and save()    never calls save.
     [MS.LogicalAndOp, (inScope) ->
       return yes if mayHaveSideEffects @left, inScope
       return no if isFalsey @left
       mayHaveSideEffects @right, inScope
     ]
+    # Callback · MS.LogicalOrOp
+    # Respect OR short-circuiting when deciding whether the right side can change state.
+    # Example    yes or save()    never calls save.
     [MS.LogicalOrOp, (inScope) ->
       return yes if mayHaveSideEffects @left, inScope
       return no if isTruthy @left
       mayHaveSideEffects @right, inScope
     ]
+    # Callback · MS.While
+    # Preserve condition effects and potential nontermination.
+    # Example    while yes then must not disappear when its result is discarded.
     [MS.While, (inScope) ->
-      (mayHaveSideEffects @condition, inScope) or
-      (not isFalsey @condition) and mayHaveSideEffects @body, inScope
+      # A loop that may run forever affects control flow even with an empty body.
+      (mayHaveSideEffects @condition, inScope) or not isFalsey @condition
     ]
     # category: AssignOp
+    # Callback · MS.AssignOp
+    # Preserve writes because later expressions can observe the updated binding.
+    # Example    yes
     [MS.AssignOp, MS.ClassProtoAssignOp, MS.CompoundAssignOp, (inScope) ->
       #(mayHaveSideEffects @expression, inScope) or (beingDeclared @assignee).length > 0
       yes
     ]
     # category: Primitive
+    # Callback · MS.Bool
+    # Treat evaluating a literal or reading a simple identifier as free of writes.
+    # Example    no
     [MS.Bool, MS.Float, MS.Identifier, MS.Int, MS.BigInt, MS.String, -> no]
+  # Callback · makeDispatcher
+  # Fall back to traversing child fields when the node has no specialized effect rule.
+  # Example    mayHaveSideEffects listLiteral, inScope    also checks its elements.
   ], (inScope) ->
+    # Callback · any
+    # Distinguish a single child from an ordered list before inspecting nested effects.
+    # Example    any @childNodes, (child) => …
     any @childNodes, (child) =>
       if child in @listMembers
+      # Callback · any
+      # Keep a list expression when evaluating any of its members could change state.
+      # Example    mayHaveSideEffects m, inScope
       then any this[child], (m) -> mayHaveSideEffects m, inScope
       else mayHaveSideEffects this[child], inScope
 
 
 
+# Blueprint · exports.Optimiser
+# Apply syntax-tree rewrites while retaining effects that remain observable to the program.
+# Methods    addRule
+# Example    make exports.Optimiser
 class exports.Optimiser
 
+  # Function · @optimise
+  # Create an independent optimizer for the current program and forward the caller's arguments.
+  # Example    @optimise()
   @optimise = => (new this).optimise arguments...
 
   # expose helpers so people have an easy time writing their own rules
@@ -162,27 +330,38 @@ class exports.Optimiser
   defaultRules = [
 
     # If a program has no side effects, then it is the empty program
+    # Callback · MS.Program
+    # Keep observable program effects while removing unused pure results.
+    # Example    MS.Program()
     [MS.Program, ->
       if !@body? or mayHaveSideEffects @body, [] then this
       else new MS.Program null
     ]
 
     # Turn blocks into expressions
+    # Callback · MS.Block
+    # Reduce the block according to its statement count while retaining the last value.
+    # Example    switch @statements.length
     [MS.Block, ({inScope}) ->
       switch @statements.length
         when 0 then (new MS.Undefined).g()
         when 1 then @statements[0]
         else
+          # Callback · foldl
+          # Join statements in order so the sequence still returns the last result.
+          # Example    foldl @statements[0], @statements[1..], (expr, s) -> …
           foldl @statements[0], @statements[1..], (expr, s) ->
             new MS.SeqOp expr, s
     ]
 
     # Reject unused and inconsequential expressions
     # TODO: comments
+    # Callback · MS.SeqOp
+    # Check the enclosing expression before dropping either side of a sequence.
+    # Example    canDropLast = not usedAsExpression this, ancestry
     [MS.SeqOp, ({inScope, ancestry}) ->
       canDropLast = not usedAsExpression this, ancestry
-      if @left.instanceof MS.Undefined then @right
-      else if @left.instanceof MS.Return, MS.Throw then @left
+      if @left.instanceof MS.Return, MS.Throw then @left
       else if mayHaveSideEffects @left, inScope
         if mayHaveSideEffects @right, inScope then this
         else if not canDropLast then this
@@ -192,8 +371,8 @@ class exports.Optimiser
       ((ancestry[0]?.instanceof MS.FunctionApplication) and ancestry[0].function is this or
       (ancestry[0]?.instanceof MS.DoOp) and ancestry[0].expression is this)
         if (@left.instanceof MS.Int) and 0 <= @left.data <= 9 then this
-        else if mayHaveSideEffects @left, inScope then this
         else new MS.SeqOp (new MS.Int 0).g(), @right
+      else if @left.instanceof MS.Undefined then @right
       else if mayHaveSideEffects @right, inScope
         new MS.SeqOp (declarationsFor @left, inScope), @right
       else if canDropLast
@@ -202,6 +381,9 @@ class exports.Optimiser
     ]
 
     # Push assignments through sequences
+    # Callback · MS.AssignOp
+    # Inspect the assigned expression before simplifying an assignment with a compound right side.
+    # Example    Assigning a sequence that logs and then yields 4 must log before the assignment.
     [MS.AssignOp, ->
       return this unless @expression.instanceof MS.SeqOp
       new MS.SeqOp @expression.left, new MS.AssignOp @assignee, @expression.right
@@ -210,26 +392,30 @@ class exports.Optimiser
     # A falsey condition with side effects -> (the condition; [])
     # A falsey condition without side effects -> []
     # A truthy condition without side effects -> a loop
+    # Callback · MS.While
+    # Remove an unreachable loop body while retaining any required condition evaluation.
+    # Example    new MS.SeqOp @condition, declarationsFor @body
     [MS.While, ({inScope}) ->
       if isFalsey @condition
         new MS.Block [
           if mayHaveSideEffects @condition, inScope
-            new MS.SeqOp @condition, declarationsFor @body
+            make MS.SeqOp @condition, declarationsFor @body, inScope
           else
             if @body? then declarationsFor @body, inScope else new MS.Undefined
           new MS.ArrayInitialiser []
         ]
       else if isTruthy @condition
-        if mayHaveSideEffects @condition, inScope then this
-        else if @body?
-          if this instanceof MS.Loop then this else (new MS.Loop @body).g()
-        else new MS.ArrayInitialiser []
+        return this if mayHaveSideEffects @condition, inScope
+        if this instanceof MS.Loop then this otherwise (make MS.Loop @body).g()
       else this
     ]
 
     # Produce the consequent when the condition is truthy
     # Produce the alternative when the condition is falsey
     # Prepend the condition if it has side effects
+    # Callback · MS.Conditional
+    # Select a provable branch and preserve effects of the original condition.
+    # Example    [removedBlock, block] = [@consequent, @alternate]
     [MS.Conditional, ({inScope}) ->
       if isFalsey @condition
         [removedBlock, block] = [@consequent, @alternate]
@@ -245,48 +431,74 @@ class exports.Optimiser
     ]
 
     # for-in over an empty list produces an empty list
+    # Callback · MS.ForIn
+    # Check the iteration target before simplifying a value loop, preserving observable work.
+    # Example    show item forEvery item in []    performs no calls.
     [MS.ForIn, ({inScope}) ->
+      return this if @step?
       return this unless (@target.instanceof MS.ArrayInitialiser) and @target.members.length is 0
       new MS.SeqOp (declarationsFor this, inScope), (new MS.ArrayInitialiser []).g()
     ]
 
     # for-own-of over empty object produces an empty list
+    # Callback · MS.ForOf
+    # Limit object-loop simplification to own keys so inherited properties cannot change the result.
+    # Example    new MS.SeqOp (declarationsFor this, inScope), (new MS.ArrayInitialiser []).g()
     [MS.ForOf, ({inScope}) ->
       return this unless @isOwn and (@target.instanceof MS.ObjectInitialiser) and @target.members.length is 0
       new MS.SeqOp (declarationsFor this, inScope), (new MS.ArrayInitialiser []).g()
     ]
 
-    # for-in or for-of with falsey filter
-    [MS.ForIn, MS.ForOf, ({inScope}) ->
-      return this unless isFalsey @filter
-      new MS.SeqOp (declarationsFor this, inScope), (new MS.ArrayInitialiser []).g()
-    ]
-
-    # for-in or for-of with truthy filter
+    # Even a permanently false filter runs after evaluating the collection,
+    # assigning the loop variables and reading each value. Preserve that work.
+    # Only literal true can be erased without evaluating a filter expression.
+    # Callback · MS.ForIn
+    # Drop a literal true filter while preserving the source, stride and bindings.
+    # Example    collect x forEvery x in rows when yes
     [MS.ForIn, ->
-      return this unless isTruthy @filter
-      new MS.ForIn @valAssignee, @keyAssignee, @target, @step, null, @body
+      return this unless (@filter?.instanceof MS.Bool) and @filter.data
+      make MS.ForIn @valAssignee, @keyAssignee, @target, @step, nothing, @body
     ]
+    # Callback · MS.ForOf
+    # Keep the own-key policy and both bindings when removing a literal true filter.
+    # Example    forEvery own k, v of rows when yes then collect v
     [MS.ForOf, ->
-      return this unless isTruthy @filter
-      new MS.ForOf @isOwn, @keyAssignee, @valAssignee, @target, null, @body
+      return this unless (@filter?.instanceof MS.Bool) and @filter.data
+      make MS.ForOf @isOwn, @keyAssignee, @valAssignee, @target, nothing, @body
     ]
 
     # Arrays in statement position might as well be Seqs
+    # Callback · MS.ArrayInitialiser
+    # Avoid constructing an unused array while retaining member evaluations that have observable
+    # effects.
+    # Example    new MS.SeqOp expr, m
     [MS.ArrayInitialiser, ({inScope, ancestry}) ->
       if usedAsExpression this, ancestry then this
       else
+        # Callback · foldl
+        # Accumulate the effects of unused array elements in their original order.
+        # Example    foldl (new MS.Undefined).g(), @members, (expr, m) -> …
         foldl (new MS.Undefined).g(), @members, (expr, m) ->
           new MS.SeqOp expr, m
     ]
 
     # Produce the right operand when the left operand is null or undefined
+    # Callback · MS.ExistsOp
+    # Check @left.instanceof MS.Null, MS.Undefined then @right else this before continuing in
+    # exports.Optimiser.
+    # Example    [MS.ExistsOp, -> if @left.instanceof MS.Null, MS.Undefined then @right else this]
     [MS.ExistsOp, -> if @left.instanceof MS.Null, MS.Undefined then @right else this]
 
     # Produce false when the expression is null or undefined
+    # Callback · MS.UnaryExistsOp
+    # Check @expression.instanceof MS.Null, MS.Undefined then (new MS.Bool false).g() else this before
+    # continuing in exports.Optimiser.
+    # Example    MS.UnaryExistsOp()
     [MS.UnaryExistsOp, -> if @expression.instanceof MS.Null, MS.Undefined then (new MS.Bool false).g() else this]
 
+    # Callback · MS.LogicalNotOp
     # LogicalNotOp applied to a literal or !!
+    # Example    switch
     [MS.LogicalNotOp, ({inScope}) ->
       switch
         when @expression.instanceof MS.Int, MS.Float, MS.String, MS.Bool
@@ -303,6 +515,9 @@ class exports.Optimiser
     ]
 
     # typeof on any literal
+    # Callback · MS.TypeofOp
+    # Fold typeof when the expression's runtime category is already known.
+    # Example    switch
     [MS.TypeofOp, ->
       switch
         when @expression.instanceof MS.Int, MS.Float, MS.UnaryNegateOp, MS.UnaryPlusOp
@@ -315,6 +530,9 @@ class exports.Optimiser
     ]
 
     # simplify trailing `return`/`undefined` in function bodies
+    # Callback · MS.SeqOp
+    # Use the surrounding context to decide whether the sequence's value is needed.
+    # Example    A function ending in a call followed by return 4 must preserve both steps.
     [MS.SeqOp, ({ancestry}) ->
       return this unless (ancestry[0]?.instanceof MS.Functions) and ancestry[0].body is this
       if (@right.instanceof MS.Return) and @right.expression?
@@ -324,18 +542,27 @@ class exports.Optimiser
       else this
     ]
 
-    # get rid of function bodies that are simply `return` or `undefined`
+    # Callback · MS.Function and MS.BoundFunction
+    # A function returning only missing already has the result of an empty body.
+    # Keep the original node so types, source locations and binding survive.
+    # Example    idle = -> missing
     [MS.Function, MS.BoundFunction, ->
-      return this unless @block? and (
-        (@block.instanceof MS.Undefined) or
-        (@block.instanceof MS.Return) and not @block.expression?
-      )
-      new @constructor @parameters, null
+      if @body? and ((@body.instanceof MS.Undefined) or ((@body.instanceof MS.Return) and not @body.expression?))
+        @body = nothing
+      this
     ]
 
     # `return undefined` -> `return`, everywhere
+    # Callback · MS.Return
+    # Check @expression?.instanceof MS.Undefined then new MS.Return else this before continuing in
+    # exports.Optimiser.
+    # Example    [MS.Return, -> if @expression?.instanceof MS.Undefined then new MS.Return else this]
     [MS.Return, -> if @expression?.instanceof MS.Undefined then new MS.Return else this]
 
+    # Callback · MS.Slice
+    # Check (@left?.instanceof MS.Int, MS.String) and +@left.data is 0 before continuing in
+    # exports.Optimiser.
+    # Example    new MS.Slice @expression, @isInclusive, null, @right
     [MS.Slice, ->
       if (@left?.instanceof MS.Int, MS.String) and +@left.data is 0
         new MS.Slice @expression, @isInclusive, null, @right
@@ -345,44 +572,87 @@ class exports.Optimiser
     ]
   ]
 
+  # Method · exports.Optimiser.constructor
+  # Create a per-instance rule table so custom optimizations do not alter other compiler instances.
+  # Example    make exports.Optimiser
   constructor: ->
     @rules = {}
-    for [ctors..., handler] in defaultRules
-      for ctor in ctors
+    forEvery rule in defaultRules
+      handler = rule[rule.length - 1]
+      forEvery ctor in rule[...-1]
         @addRule ctor::className, handler
 
+  # Method · exports.Optimiser.addRule
+  # Append a rewrite to the selected node's rule list and return the optimizer for chaining.
+  # Example    @addRule ctor::className, handler
   addRule: (ctor, handler) ->
     (@rules[ctor] ?= []).push handler
     this
 
-  optimise: do ->
+  # Method · Optimiser.optimise
+  # Keep scopes and ancestors local to each traversal. A shared node is legal
+  # in different branches, but the current ancestor path must stay acyclic.
+  # Example    optimizer.optimise program
+  optimise: (ast) ->
+    rules = @rules
 
-    walk = (fn, inScope = [], ancestry = []) ->
-      ancestry.unshift this
-      for childName in @childNodes when this[childName]?
-        if childName in @listMembers
-          for member, n in this[childName]
-            while this[childName][n] isnt walk.call (this[childName][n] = fn.call this[childName][n], {inScope, ancestry}), fn, inScope, ancestry then
-            inScope = extendScope inScope, envEnrichments this[childName][n], inScope
-        else
-          while this[childName] isnt walk.call (this[childName] = fn.call this[childName], {inScope, ancestry}), fn, inScope, ancestry then
-          inScope = extendScope inScope, envEnrichments this[childName], inScope
-      do ancestry.shift
-      replacementNode = fn.call this, {inScope, ancestry}
-      if this isnt replacementNode
-        while replacementNode isnt walk.call (replacementNode = fn.call replacementNode, {inScope, ancestry}), fn, inScope, ancestry then
-        replacementNode[p] = this[p] for p in ['raw', 'line', 'column', 'offset']
-      replacementNode
+    # Function · rewrite
+    # Allocate the rule context only when this kind has handlers. Plugins
+    # receive the same context in registration order until a rule replaces
+    # the node. Fetch the list again after descent in case a plugin changed it.
+    # Example    rewrite sum, inScope, ancestry
+    rewrite = (node, inScope, ancestry, handlers = rules[node.className]) ->
+      return node unless handlers
+      context = {inScope, ancestry}
+      forEvery rule in handlers
+        result = rule.call node, context
+        panic make Error 'Optimiser rules must produce a node.' unless result?.className?
+        return result unless result is node
+      node
 
-    (ast) ->
-      rules = @rules
-      walk.call ast, ({ancestry}) ->
-        if not this? or this is global
-          throw new Error 'Optimiser rules must produce a node. `null` is not a node.'
-        return this if this in ancestry
-        # not a fold for efficiency's sake
-        memo = this
-        for rule in rules[memo.className] ? []
-          memo = rule.apply memo, arguments
-          break if memo isnt this
-        memo
+    # Function · descend
+    # Run pre-order rules before visiting the child. Publish replacements to
+    # the parent immediately because expression rules inspect their position.
+    # Example    descend call.arguments, 0, inScope, ancestry
+    descend = (owner, field, inScope, ancestry) ->
+      child = owner[field]
+      # A rule-free leaf cannot introduce a binding or close a cycle.
+      handlers = rules[child.className]
+      return inScope unless handlers or child.childNodes.length
+      loop
+        # walk checks cycles on entry. Only a pre-order rewrite could
+        # hide a cycle before that check, so guard it before calling a rule.
+        next = child
+        if handlers
+          panic make Error 'Optimiser cannot traverse a cyclic syntax tree.' if child in ancestry
+          next = rewrite child, inScope, ancestry, handlers
+          owner[field] = next unless child is next
+        visited = walk next, inScope, ancestry, handlers and child is next
+        bail if child is visited
+        child = owner[field]
+        handlers = rules[child.className]
+      scopeAfter inScope, child
+
+    # Function · walk
+    # Keep the nearest ancestor first for existing rules. Leaves avoid both
+    # array shifts. Each sibling sees only names bound by earlier siblings.
+    # Example    walk program, [], []
+    walk = (node, inScope, ancestry, checked) ->
+      if node.childNodes.length
+        panic make Error 'Optimiser cannot traverse a cyclic syntax tree.' if not checked and node in ancestry
+        ancestry.unshift node
+        forEvery name in node.childNodes when node[name]?
+          if name in node.listMembers
+            list = node[name]
+            forEvery member, index in list
+              inScope = descend list, index, inScope, ancestry
+          otherwise
+            inScope = descend node, name, inScope, ancestry
+        ancestry.shift()
+      result = rewrite node, inScope, ancestry
+      unless result is node
+        while result isnt walk (result = rewrite result, inScope, ancestry), inScope, ancestry then
+        result[p] = node[p] forEvery p in ['raw', 'line', 'column', 'offset']
+      result
+
+    walk ast, [], []

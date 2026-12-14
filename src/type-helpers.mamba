@@ -1,40 +1,52 @@
+# MambaScript · type-helpers.mamba
+# Construct and inspect type annotations shared by the type checker and syntax walker.
+# Entry points and helpers    clone, rewrite, TypeError, ObjectInterface
+
 # ref: http://coffeescriptcookbook.com/chapters/classes_and_objects/cloning
-@clone = clone = (obj) ->
-  if not obj? or typeof obj isnt 'object'
-    return obj
-
+# Function · clone
+# Copy an annotation graph, preserving shared references, cycles and literal flags.
+# Own properties are defined as data so their names cannot invoke inherited setters.
+# Example    clone {pattern: /a/iu, fields: ['id']}
+@clone = clone = (obj, seen = make Map()) ->
+  return obj unless obj? and typeof obj is 'object'
+  return seen.get obj if seen.has obj
   if obj instanceof Date
-    return new Date(obj.getTime())
+    result = make Date obj.getTime()
+  otherwise if obj instanceof RegExp
+    result = make RegExp obj.source, obj.flags
+    result.lastIndex = obj.lastIndex
+  otherwise if Array.isArray obj
+    result = make Array obj.length
+  otherwise
+    result = Object.create Object.getPrototypeOf(obj)
+  seen.set obj, result
+  forEvery own key, value of obj
+    Object.defineProperty result, key, {value: clone(value, seen), writable: yes, configurable: yes, enumerable: yes}
+  result
 
-  if obj instanceof RegExp
-    flags = ''
-    flags += 'g' if obj.global?
-    flags += 'i' if obj.ignoreCase?
-    flags += 'm' if obj.multiline?
-    flags += 'y' if obj.sticky?
-    return new RegExp(obj.source, flags)
-
-  newInstance = new obj.constructor()
-
-  for key of obj
-    newInstance[key] = clone obj[key]
-
-  return newInstance
-
-# rewrite :: Object * Hash<String, String> -> ()
-@rewrite = rewrite = (obj, replacer) ->
-  return if (typeof obj) in ['string', 'number']
-  for key, val of obj
-    if (typeof val) is 'string'
-      if replacer[val]?
+# Function · rewrite
+# Substitute named types in a copied graph once per object. A type such as T can appear in
+# several fields or refer back to the surrounding declaration.
+# Example    rewrite {element: 'T'}, {T: 'String'}
+@rewrite = rewrite = (obj, replacer, seen = make Set()) ->
+  return unless obj? and typeof obj is 'object' and not seen.has obj
+  seen.add obj
+  forEvery own key, val of obj
+    if typeof val is 'string'
+      if Object.hasOwn replacer, val
         obj[key] = replacer[val]
-    else if val instanceof Object
-      rewrite(val, replacer)
+    otherwise
+      rewrite val, replacer, seen
+  return
 
 # A real Error subclass carrying the structured reporter entries.
 # `new TypeError(message, errors, file)`; `e instanceof Error` and
 # `e instanceof TypeError` are both true. (A plain constructor function so the
 # `new` call returns the Error object we build.)
+# Function · TypeError
+# Preserve Error behavior for callers inspecting a failed strict check and expose the full list
+# of diagnostics for editor integrations.
+# Example    make TypeError message, errors, file
 TypeError = (message, errors = [], file = null) ->
   err = new Error message
   err.name = 'MambaTypeError'
@@ -46,40 +58,3 @@ TypeError.prototype = Object.create Error.prototype,
   constructor: value: TypeError, writable: yes, configurable: yes
   name: value: 'MambaTypeError', writable: yes, configurable: yes
 @TypeError = TypeError
-
-NumberInterface =
-  toString:
-    name: 'function'
-    arguments: []
-    returnType: 'String'
-
-ArrayInterface =
-  length: 'Number'
-  push:
-    name: 'function'
-    arguments: ['T']
-    returnType: 'void'
-  unshift:
-    name: 'function'
-    arguments: ['T']
-    returnType: 'void'
-  shift:
-    name: 'function'
-    arguments: []
-    returnType: 'T'
-  toString:
-    name: 'function'
-    arguments: []
-    returnType: 'String'
-
-ObjectInterface = ->
-  toString:
-    name: 'function'
-    arguments: []
-    returnType: 'String'
-  keys:
-    name: 'function'
-    arguments: ['Any']
-    returnType:
-      array: 'String'
-

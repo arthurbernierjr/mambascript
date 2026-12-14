@@ -1,0 +1,376 @@
+# Type-walker contracts for editor rechecks and source-level inference.
+# Exercise the exported tree checker directly so tests can inspect the types
+# attached to individual expressions before compilation erases annotations.
+# Run    npm test -- --runInBand tdd/lang/walker-contracts.spec.mamba
+M = require '../../lib/module'
+MS = require '../../lib/nodes'
+{checkNodes} = require '../../lib/type-walker'
+reporter = require '../../lib/reporter'
+
+# Function · parseTree
+# Keep original node kinds and leave the first check to the test.
+# Example    parseTree 'x = 1' yields an unannotated assignment.
+parseTree = (src,parser = 'fast') -> M.parse src,{parser,raw:yes,typeCheck:'off',optimise:no}
+
+# Function · cleanDiagnostics
+# The checker supports incremental use. Reset the diagnostic buffer on both
+# sides of each test so a deliberate mismatch never contaminates a later case.
+# Example    cleanDiagnostics() clears a previous bad declaration.
+cleanDiagnostics = -> reporter.clean()
+beforeEach cleanDiagnostics
+afterEach cleanDiagnostics
+
+# Suite · Signature preservation
+# Existing metadata belongs to the caller until the checker infers a more
+# specific type. A second analysis must retain earlier literal annotations.
+# Example    Checking a float twice leaves its type Float.
+describe 'rechecking annotated expressions', ->
+  # Test · synthesized fluent methods
+  # Editors can supply an incomplete block and a method with no signature metadata.
+  # The final receiver still determines the call result on both the initial and later passes.
+  # Example    an inherited reset method preserves a Child instance.
+  it 'keeps a synthesized method fluent while the editor fills in an empty statement', ->
+    tree = parseTree "blueprint Base\n  reset: ->\n    @count = 0\n    @\nblueprint Child inheritsFrom Base\n  total: -> 1\nc = make Child\nc.reset().total()"
+    method = tree.body.statements[0].body.statements[0].expression
+    thanos method.typeAnnotation
+    method.body.statements.unshift nothing
+    call = tree.body.statements.at(-1).function.expression
+    checkNodes tree
+    expect(call.typeAnnotation.identifier.typeRef).toBe 'Child'
+    method.body.statements.shift()
+    checkNodes tree
+    expect(call.typeAnnotation.identifier.typeRef).toBe 'Child'
+    expect(reporter.errors).toHaveLength 0
+    return
+
+  # Test · Literal rechecks
+  # Record the first result for each primitive and operation. An incremental
+  # visit should not replace the attached objects with new implicit types.
+  # Example    Rechecking nothing keeps the original Null annotation.
+  it 'preserves the identity of existing annotations on a second walk', ->
+    cases = [
+      ['yes','Boolean']
+      ['nothing','Null']
+      ['missing','Undefined']
+      ['2n','BigInt']
+      ['3.5','Float']
+      ['1 of obj','Any']
+      ['items[0]','Any']
+      ['obj::[field]','Any']
+      ['obj::key','Any']
+      ['read?()','Any']
+      ['total += 1','Any']
+      ['[1].length','Any']
+    ]
+    forEvery [src,name] in cases
+      tree = parseTree src
+      node = tree.body.statements[0]
+      checkNodes tree
+      annotation = node.typeAnnotation
+      expect(annotation.identifier.typeRef).toBe name
+      checkNodes tree
+      expect(node.typeAnnotation).toBe annotation
+    expect(reporter.errors).toHaveLength 0
+    return
+
+  # Test · Edited blocks
+  # The last statement may disappear between editor passes. An empty
+  # function must not inherit a removed expression's inferred return type.
+  # Example    Removing 42 from a function body removes the Int result.
+  it 'handles an empty block and a class supplied without type arguments', ->
+    tree = parseTree 'blueprint Empty'
+    cls = tree.body.statements[0]
+    thanos cls.typeArguments
+    cls.body = make MS.Block []
+    scope = checkNodes tree
+    expect(scope.getTypeByString('Empty').identifier.typeArguments).toEqual []
+    blank = make MS.Block []
+    checkNodes make MS.Program make MS.Block [blank]
+    expect(blank.typeAnnotation).toBeUndefined()
+    return
+
+# Suite · Observable source types
+# Both parsers must expose the same promise, tuple and blueprint semantics.
+# Example    waitForIt source unwraps a Promise<Int> into Int.
+describe.each(['fast','peg']) 'type contracts with %s', (parser) ->
+  # Test · Async return types
+  # A promise with a known payload must be checked on assignment. A plain
+  # promise carries no element type and remains usable in gradual code.
+  # Example    A String destination rejects an awaited Int.
+  it 'unwraps only a declared Promise payload', ->
+    typed = parseTree 'source :: Promise<Int>\nvalue :: String = waitForIt source',parser
+    checkNodes typed
+    expect(typed.body.statements[1].expression.typeAnnotation.identifier.typeRef).toBe 'Int'
+    expect(reporter.errors[0].text).toMatch /String.*Int/
+    cleanDiagnostics()
+    raw = parseTree 'source :: Promise\nvalue = waitForIt source',parser
+    checkNodes raw
+    expect(raw.body.statements[1].expression.typeAnnotation.identifier.typeRef).toBe 'Any'
+    expect(reporter.errors).toHaveLength 0
+    return
+
+  # Test · Stored tuples
+  # A named collection can carry element metadata without the source array.
+  # Use the tuple length when locating a binding after a rest.
+  # Example    The last binding in [one,middle...,end] is Boolean.
+  it 'recovers each end of a named mixed tuple with a rest', ->
+    tree = parseTree 'items = [1,"x",2,yes]\n[one,middle...,end] = items',parser
+    scope = checkNodes tree
+    expect(scope.getVar('one').typeAnnotation.identifier.typeRef).toBe 'Int'
+    expect(scope.getVar('end').typeAnnotation.identifier.typeRef).toBe 'Boolean'
+    expect(scope.getVar('middle').typeAnnotation.identifier.isArray).toBe yes
+    return
+
+  # Test · Dynamic fields
+  # A computed prototype write opens a class to names unknown at compile
+  # time. A following unrelated class must still reject an undeclared field.
+  # Example    Report Fixed.extra only, never Dynamic.extra.
+  it 'limits dynamic prototype writes to the declaring class', ->
+    src = 'blueprint Dynamic\n  install: -> @::[key] = 3\nblueprint Fixed\na = make Dynamic\nb = make Fixed\na.extra\nb.extra'
+    checkNodes parseTree src,parser
+    expect(reporter.errors).toHaveLength 1
+    expect(reporter.errors[0].text).toMatch /Fixed has no member extra/
+    return
+
+  # Test · Mutable tuple
+  # Only the immediately preceding literal can supply positions. A mutation
+  # can change both order and length, so a later read must stay gradual.
+  # Example    Reversing a list invalidates its original first element type.
+  it 'does not carry literal positions across an intervening call', ->
+    tree = parseTree 'items = [1,"x"]\nitems.reverse()\n[first,others...] = items',parser
+    scope = checkNodes tree
+    expect(scope.getVar('first').typeAnnotation.identifier.typeRef).toBe 'Any'
+    return
+
+  # Test · Rest parameter without an explicit input shape
+  # Unknown tuple positions must not lead the checker to invent element types.
+  # Example    A rest binding in a destructured input can be returned as-is.
+  it 'keeps an unannotated rest parameter gradual', ->
+    tree = parseTree 'tail = ([first,others...]) -> others',parser
+    checkNodes tree
+    expect(reporter.errors).toHaveLength 0
+    expect(tree.body.statements[0].expression.typeAnnotation.returnType.identifier.typeRef).toBe 'Any'
+    return
+
+  # Test · Callable types
+  # A callback has a signature instead of a primitive identifier. It can
+  # be passed to a constructor without becoming a variadic parameter.
+  # Example    A handler accepts an Int and returns an Int.
+  it 'checks constructors taking a function as their first argument', ->
+    src = 'blueprint Pipe\n  constructor :: (Int -> Int) -> ()\n  constructor: (@handler) ->\np = make Pipe (x) -> x'
+    checkNodes parseTree src,parser
+    expect(reporter.errors).toHaveLength 0
+    return
+
+  # Test · Partially known constructors
+  # A factory is an expression, not a namespace. Leave the type open when
+  # a static lookup would have to evaluate the factory to choose a class.
+  # Example    The owner in make (factory().Item) can change at runtime.
+  it 'does not execute factory expressions during type resolution', ->
+    tree = parseTree 'item = make (factory().Item)',parser
+    checkNodes tree
+    expect(reporter.errors).toHaveLength 0
+    expect(tree.body.statements[0].expression.typeAnnotation.identifier.typeRef).toBe 'Any'
+    return
+
+# Suite · Gradual editor metadata
+# A caller may supply structural types without names or omit the type of
+# a not-yet-checked expression. Exercise the same public checker as the REPL.
+# Example    A partially typed receiver can still identify a misspelled field.
+describe 'structural metadata during edits', ->
+  # Function · checked
+  # Keep the syntax nodes accessible after checking one or more fragments.
+  # Example    checked [value] attaches the inferred type to value.
+  checked = (statements) -> checkNodes make MS.Program make MS.Block statements
+
+  # Test · Anonymous records
+  # Closed records remain strict without a declared name. Unknown property
+  # entries must not be printed as literal undefined in the suggested list.
+  # Example    A closed record with only label reports a missing title.
+  it 'reports readable anonymous and qualified receiver names', ->
+    forEvery [ref,name] in [[nothing,'this'],[{left:'Space',right:'Item'},'Item']]
+      tree = parseTree 'obj.title'
+      receiver = tree.body.statements[0].expression
+      shape = {nodeType:'members',closed:yes,properties:[{}, {identifier:{typeRef:'label'}}]}
+      shape.identifier = {typeRef:ref} if ref?
+      receiver.typeAnnotation = shape
+      cleanDiagnostics()
+      checkNodes tree
+      expect(reporter.errors[0].text).toBe name+' has no member title'
+      expect(reporter.errors[0].why).toContain 'its members are label'
+    return
+
+  # Test · Missing source annotations
+  # A plugin can submit an empty block while it builds a larger expression.
+  # Incomplete operands should remain gradual instead of crashing a recheck.
+  # Example    An unknown awaited value is Any, never a Promise of a made-up type.
+  it 'accepts temporarily untyped operands and call targets', ->
+    # Function · blank
+    # Empty blocks carry no inferred tail type. Use a fresh block per edit.
+    # Example    blank() supplies a missing expression under construction.
+    blank = -> make MS.Block []
+    call = make MS.FunctionApplication blank(),[]
+    awaitNode = make MS.AwaitOp blank()
+    sum = make MS.PlusOp blank(),(make MS.Int 1)
+    loopNode = make MS.ForIn (make MS.Identifier 'entry'),nothing,blank(),nothing,nothing,blank()
+    checked [call,awaitNode,sum,loopNode]
+    expect(awaitNode.typeAnnotation.identifier.typeRef).toBe 'Any'
+    expect(loopNode.valAssignee.typeAnnotation.identifier.typeRef).toBe 'Any'
+    expect(sum.typeAnnotation.identifier.typeRef).toBe 'Any'
+    expect(reporter.errors).toHaveLength 0
+    return
+
+  # Test · Incomplete call signature
+  # A caller can supply a function type while it is still resolving the
+  # return type. Use Any until the missing contract arrives.
+  # Example    fetchItem() has a signature but no known result yet.
+  it 'handles an omitted return type and an emptied implicit object', ->
+    tree = parseTree 'fetchItem name: 3'
+    call = tree.body.statements[0]
+    call.function.typeAnnotation = {nodeType:'functionType',arguments:[]}
+    call.arguments[0].members = []
+    checkNodes tree
+    expect(call.typeAnnotation.identifier.typeRef).toBe 'Any'
+    expect(reporter.errors).toHaveLength 0
+    return
+
+  # Test · Abstract numbers
+  # A tree produced by an editor may still be waiting for the concrete
+  # integer or float spelling. A second walk keeps the generic annotation.
+  # Example    An abstract 5 is Number until specialized to Int.
+  it 'retains an abstract Number between checks', ->
+    value = make MS.Numbers 5
+    checked [value]
+    original = value.typeAnnotation
+    checked [value]
+    expect(value.typeAnnotation).toBe original
+    expect(original.identifier.typeRef).toBe 'Number'
+    return
+
+  # Test · Dynamic class bodies
+  # An editor may append a comment record before a class is complete.
+  # Ignore metadata without letting the class silently become open.
+  # Example    A comment in Empty does not declare Empty.label.
+  it 'ignores editor metadata in an unfinished blueprint', ->
+    tree = parseTree 'blueprint Empty\nx = make Empty\nx.label'
+    cls = tree.body.statements[0]
+    cls.body = make MS.Block [{nodeType:'comment'}]
+    thanos cls.implementArguments
+    checkNodes tree
+    expect(reporter.errors[0].text).toBe 'Empty has no member label'
+    return
+
+  # Test · Unresolved module references
+  # A saved member may outlive its module in a persistent editor scope.
+  # Attach a diagnostic to the read and continue checking the next statement.
+  # Example    After removing a module, space.old has a recoverable error.
+  it 'diagnoses a stale module reference without abandoning later declarations', ->
+    tree = parseTree 'space.old\ncount :: Int = 3'
+    read = tree.body.statements[0]
+    field = {identifier:{typeRef:'old'},nodeType:'moduleRef',moduleId:'removed'}
+    read.expression.typeAnnotation = {nodeType:'members',properties:[field]}
+    scope = checkNodes tree
+    expect(reporter.errors[0].code).toBe 'MS2012'
+    expect(reporter.errors[0].line).toBe 1
+    expect(read.typeAnnotation.identifier.typeRef).toBe 'Any'
+    expect(scope.getVar('count').typeAnnotation.identifier.typeRef).toBe 'Int'
+    return
+
+  # Test · Persistent variables
+  # A partial REPL declaration can be visible before its annotation arrives.
+  # Example    A reference to pending remains gradual while the editor works.
+  it 'accepts a variable whose annotation is still pending', ->
+    root = checked [make MS.Int 1]
+    root.addVar {nodeType:'variable',identifier:{typeRef:'pending'}}
+    fragment = parseTree 'pending'
+    result = checkNodes fragment,{persistScope:yes}
+    expect(result).toBe root
+    expect(fragment.body.statements[0].typeAnnotation.identifier.typeRef).toBe 'Any'
+    return
+
+  # Test · Recreated functions
+  # Functions built through the node API do not receive a parsed signature.
+  # Example    A transform that returns 3 should still infer an Int result.
+  it 'constructs a missing function signature from its body', ->
+    fn = make MS.Function [],(make MS.Block [make MS.Int 3])
+    checked [fn]
+    expect(fn.typeAnnotation.nodeType).toBe 'functionType'
+    expect(fn.typeAnnotation.returnType.identifier.typeRef).toBe 'Int'
+    return
+
+  # Test · Prototype overrides
+  # An unfinished expression may supply no type. If a transform instead
+  # supplies a conflicting annotation, the checker must report the mismatch.
+  # Example    An Int slot cannot receive a String.
+  it 'checks incomplete and conflicting prototype assignments', ->
+    tree = parseTree 'blueprint Box\nBox::size = 3\nBox::label = "oops"'
+    tree.body.statements[1].expression = make MS.Block []
+    typed = parseTree 'value :: Int = 1'
+    tree.body.statements[2].assignee.typeAnnotation = typed.body.statements[0].assignee.typeAnnotation
+    scope = checkNodes tree
+    fields = scope.getTypeByString('Box').properties
+    expect(fields[0].typeAnnotation.identifier.typeRef).toBe 'Any'
+    expect(reporter.errors[0].text).toMatch /Int.*String/
+    return
+
+  # Test · Defaulted fields
+  # An incomplete pattern does not have a named field type yet. Nullable
+  # inference must copy the fallback rather than changing the shared Any.
+  # Example    The provisional key is optional only in this one shape.
+  it 'keeps optional fallback metadata local to a defaulted field', ->
+    {ImplicitAny} = require '../../lib/types'
+    target = make MS.Block []
+    value = make MS.DefaultParam target,(make MS.Int 1)
+    entry = make MS.ObjectInitialiserMember (make MS.Identifier 'key'),value
+    obj = make MS.ObjectInitialiser [entry]
+    checked [obj]
+    field = obj.typeAnnotation.properties[0].typeAnnotation
+    expect(field.identifier.nullable).toBe yes
+    expect(ImplicitAny.identifier.nullable).toBeFalsy()
+    return
+
+# Suite · Declared interfaces
+# Check the contract visible to callers once a blueprint has been registered.
+# Example    Misspelling Named in an implements clause is a type error.
+describe.each(['fast','peg']) 'interface resolution with %s', (parser) ->
+  # Test · Interface spelling
+  # An unknown interface must be diagnosed even if it contributes no fields.
+  # Example    MissingShape is not declared in this file.
+  it 'reports the missing type at the implements clause', ->
+    tree = parseTree 'blueprint Box implements MissingShape\n  size: -> 1',parser
+    checkNodes tree
+    expect(reporter.errors).toHaveLength 1
+    expect(reporter.errors[0].code).toBe 'MS2010'
+    expect(reporter.errors[0].text).toContain 'MissingShape'
+    return
+
+  # Test · Literal method names
+  # A quoted name and a numeric key become string properties on an instance.
+  # Example    Reading label must find the method declared with quotes.
+  it 'registers quoted and numeric keys with their actual property names', ->
+    tree = parseTree 'blueprint Box\n  "label": -> "hi"\n  5: -> 1\nx = make Box\nx.label()',parser
+    scope = checkNodes tree
+    props = scope.getTypeByString('Box').properties
+    expect(props.map((field) -> field.identifier.typeRef)).toEqual ['label','5']
+    expect(reporter.errors).toHaveLength 0
+    return
+
+# Test · per-instance dispatch
+# An editor can attach its own matcher to a native node. Neither the override
+# nor a preceding expression should change how later native nodes are typed.
+# Example    the two native integers remain Int on either side of a synthetic Null.
+it 'isolates a custom matcher from cached native visitors and preserves operand order', ->
+  left = make MS.Int 1
+  custom = make MS.Int 2
+  # Function · matchNull
+  # Model an editor placeholder on the same prototype as ordinary integer nodes.
+  # Example    matchNull MS.Null returns yes.
+  matchNull = (kind) -> kind is MS.Null
+  custom['instanceof'] = matchNull
+  right = make MS.Int 3
+  sum = make MS.PlusOp right, (make MS.Int 4)
+  checkNodes make MS.Program make MS.Block [left, custom, sum]
+  expect(left.typeAnnotation.identifier.typeRef).toBe 'Int'
+  expect(custom.typeAnnotation.identifier.typeRef).toBe 'Null'
+  expect(right.typeAnnotation.identifier.typeRef).toBe 'Int'
+  expect(sum.typeAnnotation.identifier.typeRef).toBe 'Int'

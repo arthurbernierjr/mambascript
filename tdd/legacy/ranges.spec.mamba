@@ -1,7 +1,17 @@
+# MambaScript · ranges.spec.mamba
+# Exercise ranges through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/ranges.spec.mamba
+
 require './_harness'
 
+# Suite · Range Literals
+# Includes basic inclusive ranges, basic exclusive ranges.
+# Example    npm test -- --runInBand tdd/legacy/ranges.spec.mamba
 suite 'Range Literals', ->
 
+  # Test · basic inclusive ranges
+  # Check both endpoints of ascending inclusive ranges, including those starting at zero.
+  # Example    arrayEq [1, 2, 3] , [1..3]
   test "basic inclusive ranges", ->
     arrayEq [1, 2, 3] , [1..3]
     arrayEq [0, 1, 2] , [0..2]
@@ -11,6 +21,9 @@ suite 'Range Literals', ->
     arrayEq [-1, 0]   , [-1..0]
     arrayEq [-1, 0, 1], [-1..1]
 
+  # Test · basic exclusive ranges
+  # Check that an exclusive upper bound never appears in the returned sequence.
+  # Example    arrayEq [1, 2, 3] , [1...4]
   test "basic exclusive ranges", ->
     arrayEq [1, 2, 3] , [1...4]
     arrayEq [0, 1, 2] , [0...3]
@@ -24,6 +37,9 @@ suite 'Range Literals', ->
     arrayEq [], [0...0]
     arrayEq [], [-1...-1]
 
+  # Test · downward ranges
+  # Compare descending integer ranges with reversed ascending sequences to verify direction and bounds.
+  # Example    arrayEq [0..9], [9..0].reverse()
   test "downward ranges", ->
     arrayEq [0..9], [9..0].reverse()
     arrayEq [5, 4, 3, 2] , [5..2]
@@ -49,6 +65,9 @@ suite 'Range Literals', ->
     arrayEq [1, 0]   , [1...-1]
     arrayEq [2, 1, 0], [2...-1]
 
+  # Test · ranges with variables as enpoints
+  # Setup    [a, b] = [1, 3]
+  # Example    arrayEq [1, 2, 3], [a..b]
   test "ranges with variables as enpoints", ->
     [a, b] = [1, 3]
     arrayEq [1, 2, 3], [a..b]
@@ -57,11 +76,17 @@ suite 'Range Literals', ->
     arrayEq [1, 0, -1, -2], [a..b]
     arrayEq [1, 0, -1]    , [a...b]
 
+  # Test · ranges with expressions as endpoints
+  # Setup    [a, b] = [1, 3]
+  # Example    arrayEq [2, 3, 4, 5, 6], [(a+1)..2*b]
   test "ranges with expressions as endpoints", ->
     [a, b] = [1, 3]
     arrayEq [2, 3, 4, 5, 6], [(a+1)..2*b]
     arrayEq [2, 3, 4, 5]   , [(a+1)...2*b]
 
+  # Test · large ranges are generated with looping constructs
+  # Setup    down = [99..0]
+  # Example    eq 100, (len = down.length)
   test "large ranges are generated with looping constructs", ->
     down = [99..0]
     eq 100, (len = down.length)
@@ -71,19 +96,39 @@ suite 'Range Literals', ->
     eq 100, (len = up.length)
     eq  99, up[len - 1]
 
+  # Test · #1012 slices with arguments object
+  # Setup    argsAtStart = (-> [arguments[0]..9]) 0
+  # Example    arrayEq expected, argsAtStart
   test "#1012 slices with arguments object", ->
     expected = [0..9]
+    # Callback · (-> [arguments[0]..9])
+    # Handle (-> [arguments[0]..9]) inside ranges.spec.
+    # Example    argsAtStart = (-> [arguments[0]..9]) 0
     argsAtStart = (-> [arguments[0]..9]) 0
     arrayEq expected, argsAtStart
+    # Callback · (-> [0..arguments[0]])
+    # Handle (-> [0..arguments[0]]) inside ranges.spec.
+    # Example    argsAtEnd = (-> [0..arguments[0]]) 9
     argsAtEnd = (-> [0..arguments[0]]) 9
     arrayEq expected, argsAtEnd
+    # Callback · (-> [arguments[0]..arguments[1]])
+    # Handle (-> [arguments[0]..arguments[1]]) inside ranges.spec.
+    # Example    argsAtBoth = (-> [arguments[0]..arguments[1]]) 0, 9
     argsAtBoth = (-> [arguments[0]..arguments[1]]) 0, 9
     arrayEq expected, argsAtBoth
 
+  # Test · #257: do not reference `arguments` outside of function context
+  # Compare the evaluated operands in “#257: do not reference `arguments` outside of function context”
+  # using the compatibility harness's equality checks.
+  # Example    eq -1, (CoffeeScript.cs2js 'f [a..b]').indexOf 'arguments'
   test '#257: do not reference `arguments` outside of function context', ->
     eq -1, (CoffeeScript.cs2js 'f [a..b]').indexOf 'arguments'
     neq -1, ((CoffeeScript.cs2js 'fn -> f arguments, [a..b]').replace 'arguments', 'a').indexOf 'arguments'
 
+  # Test · indexing inclusive ranges
+  # Compare the evaluated operands in “indexing inclusive ranges” using the compatibility harness's
+  # equality checks.
+  # Example    eq [1..4][0], 1
   test "indexing inclusive ranges", ->
     eq [1..4][0], 1
     eq [1..4][1], 2
@@ -100,6 +145,10 @@ suite 'Range Literals', ->
 
     eq [0..0][0], 0
 
+  # Test · indexing exclusive ranges
+  # Compare the evaluated operands in “indexing exclusive ranges” using the compatibility harness's
+  # equality checks.
+  # Example    eq [1...4][0], 1
   test "indexing exclusive ranges", ->
     eq [1...4][0], 1
     eq [1...4][1], 2
@@ -116,6 +165,10 @@ suite 'Range Literals', ->
 
     eq [0...0][0], undefined
 
+  # Test · toString method invocation on ranges
+  # Compare the evaluated operands in “toString method invocation on ranges” using the compatibility
+  # harness's equality checks.
+  # Example    eq [1..3].toString(), "1,2,3"
   test "toString method invocation on ranges", ->
     eq [1..3].toString(), "1,2,3"
     eq [3..1].toString(), "3,2,1"

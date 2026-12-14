@@ -1,0 +1,194 @@
+# MambaScript · optimiser-contracts.spec.mamba
+# Validate observable effects across both parsers, then inspect tree rewrites
+# that would be unsafe to execute directly, such as an unconditional loop.
+grab vm from 'node:vm'
+M = require '../../lib/module'
+N = require '../../lib/nodes'
+{Optimiser} = require '../../lib/optimiser'
+
+# Suite · Evaluation order
+# Compare optimized and original behavior against an independent call trace.
+# Example    A constant branch may disappear, but its assignment must run once.
+describe.each([['fast',yes],['fast',no],['peg',yes],['peg',no]]) 'effect traces with %s optimized %s', (parser,optimise) ->
+  # Function · trace
+  # Capture values in order, returning each value to its caller for short-circuiting.
+  # Example    trace 'record 3' produces [3].
+  trace = (source) ->
+    calls = []
+    # Function · record
+    # Make every invocation observable even if its result is discarded.
+    # Example    record 7 logs and returns 7.
+    record = (value) ->
+      calls.push value
+      value
+    ast = M.parse source,{parser,optimise,raw:yes,typeCheck:'off'}
+    vm.runInNewContext M.js(M.compile(ast,{bare:yes})),{record},{timeout:1000}
+    calls
+
+  # Test · Default arguments
+  # A call with an unused result still initializes missing arguments. Supplied
+  # values prevent the corresponding default from running.
+  # Example    The immediate call evaluates record once, even with a constant body.
+  it 'preserves defaults for immediate and ordinary function calls', ->
+    expect(trace 'do (value = record 1) -> 0').toEqual [1]
+    expect(trace '((value = record 2) -> 0)()').toEqual [2]
+    expect(trace '((value = record 3) -> 0)(4)').toEqual []
+    return
+
+  # Test · Conditions
+  # Folding a known result must retain each write without entering a dead arm.
+  # Example    An assigned false value prevents even the first iteration.
+  it 'retains condition writes while removing unreachable statements', ->
+    expect(trace 'if (flag = yes) then record 1 otherwise record 2\nrecord flag').toEqual [1,yes]
+    expect(trace 'flag = yes\nwhile (flag = no) then record 2\nrecord flag').toEqual [no]
+    return
+
+  # Test · Lazy expressions
+  # Check skipped calls independently from a coalescing left operand with an effect.
+  # Example    A zero is present and must not trigger the fallback.
+  it 'keeps the evaluated operand of a lazy operation and skips the rest', ->
+    expect(trace 'no and record 1').toEqual []
+    expect(trace 'yes or record 2').toEqual []
+    expect(trace 'record(0) ? record(3)').toEqual [0]
+    return
+
+# Suite · Structural rules
+# Exercise the public optimizer with syntax trees constructed by tooling.
+# Example    A frontend may omit the step on an empty collection loop.
+describe 'optimizer tree contracts', ->
+  # Test · Known and unknown truth values
+  # Truth analysis is conservative when the alternate case is unknown.
+  # Example    A switch with no fallback can evaluate to missing.
+  it 'distinguishes guaranteed outcomes from possible outcomes', ->
+    truth = make N.Bool yes
+    falsity = make N.Bool no
+    expect(Optimiser.isTruthy(make N.Conditional truth,truth,falsity)).toBe yes
+    expect(Optimiser.isTruthy(make N.LogicalAndOp truth,truth)).toBe yes
+    expect(Optimiser.isFalsey(make N.LogicalOrOp falsity,falsity)).toBe yes
+    positive = make N.SwitchCase [truth],truth
+    negative = make N.SwitchCase [falsity],falsity
+    expect(Optimiser.isTruthy(make N.Switch nothing,[positive],truth)).toBe yes
+    expect(Optimiser.isTruthy(make N.Switch nothing,[positive],nothing)).toBe no
+    expect(Optimiser.isFalsey(make N.Switch nothing,[negative],nothing)).toBe yes
+    expect(Optimiser.isFalsey(make N.Switch nothing,[negative],truth)).toBe no
+    return
+
+  # Test · Definitions
+  # Registering a name, evaluating a parent and executing an initializer are
+  # distinct effects. An empty anonymous blueprint has none.
+  # Example    A factory call can supply a base blueprint.
+  it 'accounts for effects of anonymous and named blueprints', ->
+    base = make N.FunctionApplication (make N.Identifier 'factory'),[]
+    expect(Optimiser.mayHaveSideEffects(make N.Class,[])).toBe no
+    expect(Optimiser.mayHaveSideEffects(make N.Class((make N.Identifier 'Box')),[])).toBe yes
+    expect(Optimiser.mayHaveSideEffects(make N.Class(nothing,base),[])).toBe yes
+    expect(Optimiser.mayHaveSideEffects(make N.Class(nothing,nothing,nothing,base),[])).toBe yes
+    return
+
+  # Test · Calls through a sequence
+  # Dropping a discarded operand can accidentally change an indirect call into
+  # a direct call. Inspect the callee without ever evaluating it.
+  # Example    (42, eval) may become (0, eval) when invoked.
+  it 'preserves indirect calls and reduces standalone sequences', ->
+    # Function · pair
+    # Create fresh operands so the in-place walk cannot affect the next assertion.
+    # Example    pair (make N.Int 1) yields a comma expression.
+    pair = (left) -> make N.SeqOp left,(make N.Identifier 'eval')
+    call = make N.FunctionApplication (pair make N.Int 42),[]
+    callee = Optimiser.optimise(call).function
+    expect(callee.className).toBe 'SeqOp'
+    expect(callee.left.data).toBe 0
+    expect(callee.right.data).toBe 'eval'
+    invoke = make N.DoOp (pair make N.Undefined)
+    expect(Optimiser.optimise(invoke).expression.left.data).toBe 0
+    expect(Optimiser.optimise(pair make N.Int 5).data).toBe 'eval'
+    effect = make N.FunctionApplication (make N.Identifier 'record'),[]
+    kept = make N.SeqOp effect,(make N.Int 5)
+    expect(Optimiser.optimise(kept)).toBe kept
+    return
+
+  # Test · Loop reachability
+  # Check unconditional and effectful loop tests structurally without executing
+  # an unbounded program. A provably empty collection must yield an empty list.
+  # Example    A true assignment must execute for each iteration.
+  it 'preserves potential nontermination and folds only a known empty target', ->
+    flag = make N.Identifier 'flag'
+    condition = make N.AssignOp flag,(make N.Bool yes)
+    loopNode = make N.While condition,nothing
+    expect(Optimiser.optimise(loopNode).condition).toBe condition
+    empty = make N.While (make N.Bool yes),nothing
+    program = Optimiser.optimise make N.Program empty
+    expect(program.body.condition.data).toBe yes
+    target = make N.ArrayInitialiser []
+    each = make N.ForIn nothing,nothing,target,nothing,nothing,nothing
+    expect(Optimiser.optimise(each).members).toEqual []
+    return
+
+  # Test · Iteration without a step
+  # The empty-list rule applies only to an empty literal. Preserve the body
+  # for both a populated literal and a collection supplied at runtime.
+  # Example    A one-element array must still invoke record once.
+  it 'retains a loop with no explicit step when the target may yield items', ->
+    literal = make N.ArrayInitialiser [make N.Int 1]
+    forEvery source in [literal,make N.Identifier 'items']
+      body = make N.FunctionApplication (make N.Identifier 'record'),[]
+      each = make N.ForIn (make N.Identifier 'item'),nothing,source,nothing,nothing,body
+      kept = Optimiser.optimise each
+      expect(kept.target).toBe source
+      expect(kept.body).toBe body
+    return
+
+  # Test · Extension rules
+  # Reject invalid replacements before traversal can recurse indefinitely.
+  # Legitimate sharing across siblings must remain possible.
+  # Example    Returning the enclosing unary operator would make it its own child.
+  it 'rejects invalid plugin results and cycles without rejecting shared leaves', ->
+    leaf = make N.Int 1
+    forEvery bad in [nothing,{}]
+      optimizer = make Optimiser
+      optimizer.addRule 'Int', -> bad
+      expect(-> optimizer.optimise leaf).toThrow /produce a node/
+    optimizer = make Optimiser
+    parent = make N.UnaryNegateOp leaf
+    optimizer.addRule 'Int', -> parent
+    expect(-> optimizer.optimise parent).toThrow /cyclic syntax tree/
+    sum = make N.PlusOp leaf,leaf
+    expect(Optimiser.optimise(sum).right).toBe leaf
+    return
+
+# Test · extension visibility
+# A leaf can bypass the ancestor stack only when its optimizer has no rules
+# for that kind. A later plugin must see both visits and the current parent.
+# Example    the same literal in both operands is visited twice per operand.
+it 'honors late leaf rules and rejects a direct cycle in a rule-free node', ->
+  optimizer = make Optimiser
+  leaf = make N.Int 7
+  pair = make N.PlusOp leaf, leaf
+  optimizer.optimise pair
+  calls = []
+  # Function · observe
+  # Capture the immediate parent without keeping the mutable path itself.
+  # Example    observe records the addition for each operand.
+  observe = ({ancestry}) ->
+    calls.push ancestry[0]
+    @
+  optimizer.addRule 'Int', observe
+  optimizer.optimise pair
+  expect(calls).toHaveLength 4
+  expect(parent).toBe pair forEvery parent in calls
+  pair.left = pair
+  expect(-> optimizer.optimise pair).toThrow /cyclic syntax tree/
+
+# Test · Cycles before plugin dispatch
+# A pre-order rule must never get to hide a back edge by replacing a node
+# that is already active on the ancestor stack.
+# Example    A sum with itself as the right operand fails before the rule runs.
+it 'rejects a cyclic operand before invoking its registered rewrite', ->
+  optimizer = make Optimiser
+  leaf = make N.Int 4
+  sum = make N.PlusOp leaf, leaf
+  sum.right = sum
+  replace = jest.fn -> leaf
+  optimizer.addRule 'PlusOp', replace
+  expect(-> optimizer.optimise sum).toThrow /cyclic syntax tree/
+  expect(replace).not.toHaveBeenCalled()

@@ -1,54 +1,114 @@
+# MambaScript · functional-helpers.mamba
+# Supply the compiler's small list operations. These helpers run during compilation without a
+# third-party collection dependency.
+# Entry points and helpers    @any, @all, @find, foldl, @foldl1, map
+
+# Function · @any
+# Stop at the first value that satisfies the predicate.
+# Example    any [1, 2], (n) -> n is 2
 @any = (list, fn) ->
   for e in list
     return yes if fn e
   no
 
+# Function · @all
+# Require every value to pass the predicate. An empty list passes.
+# Example    all [2, 4], (n) -> n % 2 is 0
 @all = (list, fn) ->
   for e in list
     return no unless fn e
   yes
 
+# Function · @find
+# Return the first matching item or null if no item satisfies the predicate.
+# Example    @find list, fn
 @find = (list, fn) ->
   for e in list
     return e if fn(e)
   null
 
+# Function · foldl
+# Thread the accumulator through each list item in order.
+# Example    foldl 0, [1, 2], (sum, n) -> sum + n
 @foldl = foldl = (memo, list, fn) ->
   for i in list
     memo = fn memo, i
   memo
 
+# Function · @foldl1
+# Seed a left fold with the first item. Callers supply a nonempty list instead of a separate seed.
+# Example    @foldl1 list, fn
 @foldl1 = (list, fn) -> foldl list[0], list[1..], fn
 
+# Function · map
+# Transform each item once, preserving the order of the original list.
+# Example    map list, fn
 @map = map = (list, fn) -> fn e for e in list
 
+# Function · concat
+# Flatten one array level so lists of declarations can be joined without changing nested values.
+# Example    concat map list, fn
 @concat = concat = (list) -> [].concat list...
 
-@concatMap = (list, fn) -> concat map list, fn
+# Function · @concatMap
+# Transform each item into a list and concatenate those lists in input order.
+# Example    @concatMap list, fn
+@concatMap = (list, fn) ->
+  # Most nodes have zero or one child. Skip an intermediate map and spread
+  # while keeping concat's fresh result, including for a single child list.
+  return [] unless list.length
+  return [].concat(fn list[0]) if list.length is 1
+  concat map list, fn
 
+# Function · @intersect
+# Keep items from the first list that occur in the second. Preserve duplicates and order.
+# Example    @intersect listA, listB
 @intersect = (listA, listB) -> a for a in listA when a in listB
 
+# Function · @difference
+# Exclude items present in the second list without modifying either input.
+# Example    @difference listA, listB
 @difference = (listA, listB) -> a for a in listA when a not in listB
 
+# Function · nub
+# Keep the first occurrence of each value so repeated bindings appear only once.
+# Example    nub list
 @nub = nub = (list) ->
   result = []
   result.push i for i in list when i not in result
   result
 
+# Function · @union
+# Append distinct values from the second list that the first list does not already contain.
+# Example    @union listA, listB
 @union = (listA, listB) ->
   listA.concat (b for b in (nub listB) when b not in listA)
 
 # `union` for a scope list that is never mutated in place: the same array comes
 # back when nothing is new, instead of a copy per node of the tree
+# Function · @extendScope
+# Share the existing scope array until a new binding requires a copy.
+# Example    @extendScope listA, listB
 @extendScope = (listA, listB) ->
-  return listA unless listB.length
-  added = (b for b in (nub listB) when b not in listA)
-  if added.length then listA.concat added else listA
+  result = listA
+  forEvery name in listB when name not in result
+    result = listA.slice() if result is listA
+    result.push name
+  result
 
+# Function · @flip
+# Reverse two arguments without losing the receiver, adapting a function to a different calling convention.
+# Example    @flip fn
 @flip = (fn) -> (b, a) -> fn.call this, a, b
 
+# Function · @owns
+# Check an own property even on records with no prototype or a shadowed hasOwnProperty method.
+# Example    @owns hop
 @owns = do (hop = {}.hasOwnProperty) -> (a, b) -> hop.call a, b
 
+# Function · span
+# Split off the longest prefix that passes the predicate. Keep the first failing element in the remainder.
+# Example    span list[1..], f
 @span = span = (list, f) ->
   if list.length is 0 then [[], []]
   else if f list[0]
@@ -56,18 +116,29 @@
     [[list[0], ys...], zs]
   else [[], list]
 
+# Function · @divMod
+# Pair the integer quotient with a remainder adjusted for negative dividends.
+# Example    @divMod a, b
 @divMod = (a, b) ->
   c = a % b
   mod = if c < 0 then c + b else c
   div = Math.floor a / b
   [div, mod]
 
-# The partition function takes a list and predicate fn and returns the pair of lists
-# of elements which do and do not satisfy the predicate, respectively.
+# Function · @partition
+# The partition function takes a list and predicate fn and returns the pair of lists of elements which
+# do and do not satisfy the predicate, respectively.
+# Example    @partition list, fn
 @partition = (list, fn) ->
   result = [[], []]
   result[+!fn item].push item for item in list
   result
 
+# Function · @first
+# Return the first list item or undefined for an empty input.
+# Example    @first list
 @first = (list) -> list[0]
+# Function · @last
+# Read the final item without removing it or changing the list.
+# Example    @last list
 @last = (list) -> list[list.length-1]

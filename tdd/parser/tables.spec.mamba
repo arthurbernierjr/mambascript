@@ -1,3 +1,7 @@
+# MambaScript · tables.spec.mamba
+# Exercise tables through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/parser/tables.spec.mamba
+
 # The operator tables and reserved words in src/syntax-tables.mamba must match
 # src/grammar.pegjs, which stays the reference grammar.
 fs = require 'fs'
@@ -8,32 +12,62 @@ grammar = fs.readFileSync (path.join __dirname, '..', '..', 'src', 'grammar.pegj
 
 # every quoted word in a grammar alternation such as ("a" / "b")
 # (matchAll returns an iterator: materialise it before the comprehension)
+# Function · words
+# Work with text in tables.spec.
+# Example    words m[1]
 words = (text) -> (m[1] for m in Array.from text.matchAll /"([^"]+)"/g)
+# Function · singleQuoted
+# Work with text in tables.spec.
+# Example    singleQuoted line
 singleQuoted = (text) -> (m[1] for m in Array.from text.matchAll /'([^']+)'/g)
+# Function · section
+# Read one keyword section of the grammar for comparison with the compiler's lookup tables.
+# In the body    words m[1]
+# Example    section name
 section = (name) ->
   m = (new RegExp "#{name}\\n  = \\(([\\s\\S]*?)\\) !identifierPart").exec grammar
   throw new Error "#{name} not found in grammar.pegjs" unless m?
   words m[1]
 
+# Suite · syntax tables match the grammar
+# Includes reserves exactly the grammar\'s keywords, uses the grammar\'s precedence hierarchy.
+# Example    npm test -- --runInBand tdd/parser/tables.spec.mamba
 describe 'syntax tables match the grammar', ->
+  # Test · reserves exactly the grammar\'s keywords
+  # Check the full result for “reserves exactly the grammar\'s keywords”, including the contents of any
+  # nested values.
+  # Example    expect(tables.RESERVED_WORDS.slice().sort()).toEqual fromGrammar.slice().sort()
   it 'reserves exactly the grammar\'s keywords', ->
     fromGrammar = [].concat (section 'SharedKeywords'), (section 'CSKeywords'), (section 'JSKeywords')
     expect(tables.RESERVED_WORDS.slice().sort()).toEqual fromGrammar.slice().sort()
     return
 
+  # Test · uses the grammar\'s precedence hierarchy
+  # Setup    m = /precedenceHierarchy =\n\s*\[([\s\S]*?)\],\n/.exec grammar
+  # Example    expect(tables.PRECEDENCE_HIERARCHY).toEqual levels
   it 'uses the grammar\'s precedence hierarchy', ->
     m = /precedenceHierarchy =\n\s*\[([\s\S]*?)\],\n/.exec grammar
     levels = (singleQuoted line for line in m[1].split('\n') when /\[/.test line)
     expect(tables.PRECEDENCE_HIERARCHY).toEqual levels
     return
 
+  # Test · agrees on chainable, negatable and right-associative operators
+  # Check the full result for “agrees on chainable, negatable and right-associative operators”,
+  # including the contents of any nested values.
+  # Example    expect(tables.CHAINABLE_COMPARISON_OPS).toEqual pick 'chainableComparisonOps'
   it 'agrees on chainable, negatable and right-associative operators', ->
+    # Function · pick
+    # Work with name in tables.spec.
+    # Example    pick 'chainableComparisonOps'
     pick = (name) -> singleQuoted ((new RegExp "#{name} = \\[([^\\]]*)\\]").exec grammar)[1]
     expect(tables.CHAINABLE_COMPARISON_OPS).toEqual pick 'chainableComparisonOps'
     expect(tables.NEGATABLE_OPS).toEqual pick 'negatableOps'
     expect(tables.RIGHT_ASSOC_OPS).toEqual pick 'rightAssocOps'
     return
 
+  # Test · maps every binary operator spelling in constructorLookup
+  # Setup    for line in m[1].split '\n'
+  # Example    expect(tables.BINARY_OP_CLASS[op]).toBeDefined()
   it 'maps every binary operator spelling in constructorLookup', ->
     m = /constructorLookup =\n([\s\S]*?)\n\s*\},/.exec grammar
     for line in m[1].split '\n'

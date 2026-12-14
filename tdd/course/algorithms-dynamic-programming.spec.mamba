@@ -1,3 +1,7 @@
+# MambaScript · algorithms-dynamic-programming.spec.mamba
+# Exercise algorithms dynamic programming through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/algorithms-dynamic-programming.spec.mamba
+
 # Course corpus: algorithms/dynamic-programming.js from the Super Coder prep library, in MambaScript 2.0.
 # WHAT   : solve overlapping subproblems once; combine via a recurrence over optimal substructure.
 # TELL   : "number of ways", "minimum cost / maximum value", "longest ... subsequence", "can you reach /
@@ -21,6 +25,10 @@
 # so the loops below never count down when the end falls below the start.
 
 # ── 1. [1-D] Climbing stairs / Fibonacci  —  dp[i] = dp[i-1] + dp[i-2]; rolling two vars  —  O(n) / O(1)
+# Function · climbStairs
+# Keep only the last two step counts while computing the number of stair paths.
+# In the body    b
+# Example    climbStairs 2
 climbStairs = (n) ->
   a = 1 # dp[0]
   b = 1 # dp[1]
@@ -28,6 +36,10 @@ climbStairs = (n) ->
   b
 
 # ── 2. [1-D] House robber I  —  dp[i] = max(dp[i-1], dp[i-2] + nums[i])  —  O(n) / O(1)
+# Function · rob
+# Compare skipping a house with taking its value and skipping its adjacent neighbor.
+# In the body    prev1
+# Example    rob(nums[1..])
 rob = (nums) ->
   prev2 = 0
   prev1 = 0
@@ -35,10 +47,18 @@ rob = (nums) ->
   prev1
 
 # ── 3. [1-D] House robber II (circular)  —  max(rob(without first), rob(without last))  —  O(n) / O(1)
+# Function · robCircular
+# Solve two linear ranges to avoid selecting both ends of the circular street.
+# Condition    if nums.length is 1 then nums[0] else Math.max rob(nums[1..]), rob(nums[...-1])
+# Example    robCircular [2, 3, 2]
 robCircular = (nums) ->
   if nums.length is 1 then nums[0] else Math.max rob(nums[1..]), rob(nums[...-1])
 
 # ── 4. [knapsack, unbounded, min] Coin change (fewest coins)  —  dp[a] = min(dp[a - c] + 1)  —  O(amount * coins) / O(amount)
+# Function · coinChange
+# Find the smallest number of coins that can make the target, distinguishing unreachable totals.
+# First step    dp = Array(amount + 1).fill(Infinity)
+# Example    coinChange [1, 2, 5], 11
 coinChange = (coins, amount) ->
   dp = Array(amount + 1).fill(Infinity)
   dp[0] = 0
@@ -48,6 +68,11 @@ coinChange = (coins, amount) ->
   if dp[amount] is Infinity then -1 else dp[amount]
 
 # ── 5. [knapsack, unbounded, count] Coin change II (number of combinations)  —  coins OUTER loop to avoid counting permutations  —  O(amount * coins)
+# Function · change
+# Count combinations by processing each denomination once so different orders do not inflate the
+# answer.
+# In the body    dp[amount]
+# Example    change 5, [1, 2, 5]
 change = (amount, coins) ->
   dp = Array(amount + 1).fill(0)
   dp[0] = 1
@@ -56,6 +81,10 @@ change = (amount, coins) ->
   dp[amount]
 
 # ── 6. [sequence] Longest increasing subsequence  —  O(n^2): dp[i] = 1 + max dp[j] for j<i, a[j]<a[i]
+# Function · lengthOfLIS
+# Track the longest increasing subsequence ending at each position and return the best length.
+# First step    dp = Array(nums.length).fill(1)
+# Example    lengthOfLIS [10, 9, 2, 5, 3, 7, 101, 18]
 lengthOfLIS = (nums) ->
   dp = Array(nums.length).fill(1)
   forEvery i in [0...nums.length]
@@ -63,6 +92,10 @@ lengthOfLIS = (nums) ->
       dp[i] = Math.max dp[i], dp[j] + 1
   if nums.length then Math.max(dp...) else 0
 # Patience sorting / binary search O(n log n): tails[k] = smallest tail of an increasing subsequence of length k+1
+# Function · lengthOfLISFast
+# Track the smallest tail for each increasing subsequence length using binary search.
+# In the body    tails.length
+# Example    lengthOfLISFast [10, 9, 2, 5, 3, 7, 101, 18]
 lengthOfLISFast = (nums) ->
   tails = []
   forEvery x in nums
@@ -75,6 +108,10 @@ lengthOfLISFast = (nums) ->
   tails.length
 
 # ── 7. [string, 2-D] Longest common subsequence  —  match: 1 + dp[i-1][j-1]; else max(dp[i-1][j], dp[i][j-1])  —  O(mn) / O(mn)
+# Function · lcs
+# Compare the two prefixes to find the length of their longest common subsequence.
+# In the body    dp[a.length][b.length]
+# Example    lcs 'abcde', 'ace'
 lcs = (a, b) ->
   dp = ((0 for j in [0..b.length]) for i in [0..a.length])
   forEvery i in [1..a.length] by +1
@@ -83,6 +120,10 @@ lcs = (a, b) ->
   dp[a.length][b.length]
 
 # ── 8. [string, 2-D] Edit distance (Levenshtein)  —  dp[i][j] = min(delete, insert, replace) + 1 unless chars match  —  O(mn)
+# Function · minDistance
+# Choose the cheapest edit at each pair of prefixes to compute their edit distance.
+# In the body    dp[a.length][b.length]
+# Example    minDistance 'horse', 'ros'
 minDistance = (a, b) ->
   dp = ([i, (0 for j in [0...b.length])...] for i in [0..a.length])
   dp[0][j] = j forEvery j in [0..b.length]
@@ -92,6 +133,10 @@ minDistance = (a, b) ->
   dp[a.length][b.length]
 
 # ── 9. [knapsack 0/1] max value with capacity W  —  1-D dp over capacity, iterate capacity DESCENDING so each item used once  —  O(nW) / O(W)
+# Function · knapsack01
+# Maximize the value that fits the capacity, using each available item at most once.
+# In the body    dp[W]
+# Example    knapsack01 [1, 3, 4, 5], [1, 4, 5, 7], 7
 knapsack01 = (weights, values, W) ->
   dp = Array(W + 1).fill(0)
   forEvery weight, i in weights
@@ -100,6 +145,10 @@ knapsack01 = (weights, values, W) ->
   dp[W]
 
 # ── 10. [knapsack unbounded] same but capacity ASCENDING so items can repeat  —  O(nW) / O(W)
+# Function · knapsackUnbounded
+# Allow repeated selections while maximizing the value within the capacity limit.
+# In the body    dp[W]
+# Example    knapsackUnbounded [2, 3], [3, 4], 7
 knapsackUnbounded = (weights, values, W) ->
   dp = Array(W + 1).fill(0)
   forEvery w in [1..W] by +1
@@ -108,6 +157,10 @@ knapsackUnbounded = (weights, values, W) ->
   dp[W]
 
 # ── 11. [2-D grid] Unique paths  —  dp[r][c] = dp[r-1][c] + dp[r][c-1]; rolling row  —  O(mn) / O(n)
+# Function · uniquePaths
+# Count paths reaching a cell by combining the counts from the preceding row and column.
+# In the body    row[n - 1]
+# Example    uniquePaths 3, 7
 uniquePaths = (m, n) ->
   row = Array(n).fill(1)
   forEvery r in [1...m]
@@ -115,6 +168,10 @@ uniquePaths = (m, n) ->
   row[n - 1]
 
 # ── 12. [2-D grid] Min path sum  —  dp[r][c] = grid + min(up, left); in place  —  O(mn) / O(1) extra
+# Function · minPathSum
+# Extend the cheaper incoming path by the current cell's cost.
+# In the body    grid[m - 1][n - 1]
+# Example    minPathSum [[1, 3, 1], [1, 5, 1], [4, 2, 1]]
 minPathSum = (grid) ->
   m = grid.length
   n = grid[0].length
@@ -127,6 +184,10 @@ minPathSum = (grid) ->
   grid[m - 1][n - 1]
 
 # ── 13. [string, 1-D] Word break  —  dp[i] = any j<i with dp[j] and s[j..i) in dict  —  O(n^2 * L) / O(n)
+# Function · wordBreak
+# Track reachable prefix boundaries to determine whether dictionary words can form the entire string.
+# In the body    dp[s.length]
+# Example    wordBreak 'leetcode', ['leet', 'code']
 wordBreak = (s, wordDict) ->
   dict = make Set wordDict
   dp = Array(s.length + 1).fill(no)
@@ -138,7 +199,14 @@ wordBreak = (s, wordDict) ->
   dp[s.length]
 
 # ── 14. [knapsack 0/1, boolean] Partition equal subset sum  —  target = sum/2; dp[s] reachable; descending capacity  —  O(n * sum) / O(sum)
+# Function · canPartition
+# Test whether a subset can reach half the total so the remaining items have the same sum.
+# In the body    dp[target]
+# Example    canPartition [1, 5, 11, 5]
 canPartition = (nums) ->
+  # Callback · nums.reduce
+  # Handle nums.reduce inside canPartition with a, b.
+  # Example    total = nums.reduce ((a, b) -> a + b), 0
   total = nums.reduce ((a, b) -> a + b), 0
   return no if total % 2
   target = total / 2
@@ -149,6 +217,10 @@ canPartition = (nums) ->
   dp[target]
 
 # ── 15. [1-D string] Decode ways  —  dp[i] += dp[i-1] if s[i-1] isnt '0'; += dp[i-2] if 10..26  —  O(n) / O(1)
+# Function · numDecodings
+# Count valid one-digit and two-digit choices without decoding a leading zero.
+# In the body    prev1
+# Example    numDecodings '226'
 numDecodings = (s) ->
   return 0 if not s or s[0] is '0'
   prev2 = 1 # dp[0]
@@ -162,6 +234,11 @@ numDecodings = (s) ->
   prev1
 
 # ── 16. [1-D] Maximum product subarray  —  track max AND min (negatives flip); swap when x < 0  —  O(n) / O(1)
+# Function · maxProduct
+# Track both extrema because multiplying by a negative number can turn the smallest product into the
+# largest.
+# In the body    best
+# Example    maxProduct [2, 3, -2, 4]
 maxProduct = (nums) ->
   best = nums[0]
   hi = nums[0]
@@ -174,6 +251,10 @@ maxProduct = (nums) ->
   best
 
 # ── 17. [interval DP] Longest palindromic subsequence  —  dp[i][j] over substrings by increasing length; = LCS(s, reverse(s))  —  O(n^2)
+# Function · longestPalindromeSubseq
+# Compare the two ends of each interval to find the longest palindromic subsequence.
+# First step    n = s.length
+# Example    longestPalindromeSubseq 'bbbab'
 longestPalindromeSubseq = (s) ->
   n = s.length
   dp = ((0 for j in [0...n]) for i in [0...n])
@@ -184,6 +265,10 @@ longestPalindromeSubseq = (s) ->
   if n then dp[0][n - 1] else 0
 
 # ── 18. [1-D] Kadane as DP  —  dp[i] = max(nums[i], dp[i-1] + nums[i]) = "best subarray ENDING at i"; answer = max dp  —  O(n) / O(1)
+# Function · maxSubArray
+# Extend or restart the current subarray and remember the largest sum seen.
+# In the body    best
+# Example    maxSubArray [-2, 1, -3, 4, -1, 2, 1, -5, 4]
 maxSubArray = (nums) ->
   endingHere = nums[0]
   best = nums[0]
@@ -192,93 +277,150 @@ maxSubArray = (nums) ->
     best = Math.max best, endingHere
   best
 
+# Suite · course: algorithms/dynamic-programming
+# Run related cases under the same fixture and compiler options.
+# Example    npm test -- --runInBand tdd/course/algorithms-dynamic-programming.spec.mamba
 describe 'course: algorithms/dynamic-programming', ->
+  # Test · 1. [1-D] Climbing stairs / Fibonacci: dp[i] = dp[i-1] + dp[i-2]; rolling two vars; O(n) / O(1)
+  # Require 2 as the exact result of climbStairs 2.
+  # Example    expect(climbStairs 2).toBe 2
   it '1. [1-D] Climbing stairs / Fibonacci: dp[i] = dp[i-1] + dp[i-2]; rolling two vars; O(n) / O(1)', ->
     expect(climbStairs 2).toBe 2
     expect(climbStairs 5).toBe 8
     expect(climbStairs 0).toBe 1
 
+  # Test · 2. [1-D] House robber I: dp[i] = max(dp[i-1], dp[i-2] + nums[i]); O(n) / O(1)
+  # Require 12 as the exact result of rob [2, 7, 9, 3, 1].
+  # Example    expect(rob [2, 7, 9, 3, 1]).toBe 12
   it '2. [1-D] House robber I: dp[i] = max(dp[i-1], dp[i-2] + nums[i]); O(n) / O(1)', ->
     expect(rob [2, 7, 9, 3, 1]).toBe 12
     expect(rob [1]).toBe 1
     expect(rob []).toBe 0
 
+  # Test · 3. [1-D] House robber II (circular): max(rob(without first), rob(without last)); O(n) / O(1)
+  # Require 3 as the exact result of robCircular [2, 3, 2].
+  # Example    expect(robCircular [2, 3, 2]).toBe 3
   it '3. [1-D] House robber II (circular): max(rob(without first), rob(without last)); O(n) / O(1)', ->
     expect(robCircular [2, 3, 2]).toBe 3
     expect(robCircular [1, 2, 3, 1]).toBe 4
     expect(robCircular [5]).toBe 5
 
+  # Test · 4. [knapsack, unbounded, min] Coin change (fewest coins): dp[a] = min(dp[a - c] + 1); O(amount * coins) / O(amount)
+  # Require 3 as the exact result of coinChange [1, 2, 5], 11.
+  # Example    expect(coinChange [1, 2, 5], 11).toBe 3
   it '4. [knapsack, unbounded, min] Coin change (fewest coins): dp[a] = min(dp[a - c] + 1); O(amount * coins) / O(amount)', ->
     expect(coinChange [1, 2, 5], 11).toBe 3
     expect(coinChange [2], 3).toBe -1
     expect(coinChange [1], 0).toBe 0
 
+  # Test · 5. [knapsack, unbounded, count] Coin change II (number of combinations): coins OUTER loop to avoid counting permutations;…
+  # Require 4 as the exact result of change 5, [1, 2, 5].
+  # Example    expect(change 5, [1, 2, 5]).toBe 4
   it '5. [knapsack, unbounded, count] Coin change II (number of combinations): coins OUTER loop to avoid counting permutations; O(amount * coins)', ->
     expect(change 5, [1, 2, 5]).toBe 4
     expect(change 3, [2]).toBe 0
     expect(change 0, [7]).toBe 1
 
+  # Test · 6. [sequence] Longest increasing subsequence: O(n^2) dp, and patience sorting O(n log n)
+  # Require 4 as the exact result of lengthOfLIS [10, 9, 2, 5, 3, 7, 101, 18].
+  # Example    expect(lengthOfLIS [10, 9, 2, 5, 3, 7, 101, 18]).toBe 4
   it '6. [sequence] Longest increasing subsequence: O(n^2) dp, and patience sorting O(n log n)', ->
     expect(lengthOfLIS [10, 9, 2, 5, 3, 7, 101, 18]).toBe 4
     expect(lengthOfLISFast [10, 9, 2, 5, 3, 7, 101, 18]).toBe 4
     expect(lengthOfLISFast [7, 7, 7]).toBe 1
     expect(lengthOfLIS []).toBe 0
 
+  # Test · 7. [string, 2-D] Longest common subsequence: match: 1 + dp[i-1][j-1]; else max(dp[i-1][j], dp[i][j-1]); O(mn) / O(mn)
+  # Require 3 as the exact result of lcs 'abcde', 'ace'.
+  # Example    expect(lcs 'abcde', 'ace').toBe 3
   it '7. [string, 2-D] Longest common subsequence: match: 1 + dp[i-1][j-1]; else max(dp[i-1][j], dp[i][j-1]); O(mn) / O(mn)', ->
     expect(lcs 'abcde', 'ace').toBe 3
     expect(lcs 'abc', 'def').toBe 0
     expect(lcs '', 'a').toBe 0
 
+  # Test · 8. [string, 2-D] Edit distance (Levenshtein): dp[i][j] = min(delete, insert, replace) + 1 unless chars match; O(mn)
+  # Require 3 as the exact result of minDistance 'horse', 'ros'.
+  # Example    expect(minDistance 'horse', 'ros').toBe 3
   it '8. [string, 2-D] Edit distance (Levenshtein): dp[i][j] = min(delete, insert, replace) + 1 unless chars match; O(mn)', ->
     expect(minDistance 'horse', 'ros').toBe 3
     expect(minDistance 'intention', 'execution').toBe 5
     expect(minDistance '', 'abc').toBe 3
 
+  # Test · 9. [knapsack 0/1] max value with capacity W: 1-D dp over capacity, iterate capacity DESCENDING so each item used once; O(nW)…
+  # Require 9 as the exact result of knapsack01 [1, 3, 4, 5], [1, 4, 5, 7], 7.
+  # Example    expect(knapsack01 [1, 3, 4, 5], [1, 4, 5, 7], 7).toBe 9
   it '9. [knapsack 0/1] max value with capacity W: 1-D dp over capacity, iterate capacity DESCENDING so each item used once; O(nW) / O(W)', ->
     expect(knapsack01 [1, 3, 4, 5], [1, 4, 5, 7], 7).toBe 9
     expect(knapsack01 [10], [5], 5).toBe 0
     expect(knapsack01 [], [], 5).toBe 0
 
+  # Test · 10. [knapsack unbounded] same but capacity ASCENDING so items can repeat; O(nW) / O(W)
+  # Require 7 as the exact result of knapsack01 [2, 3], [3, 4], 7.
+  # Example    expect(knapsack01 [2, 3], [3, 4], 7).toBe 7
   it '10. [knapsack unbounded] same but capacity ASCENDING so items can repeat; O(nW) / O(W)', ->
     expect(knapsackUnbounded [2, 3], [3, 4], 7).toBe 10 # 2+2+3 -> 3+3+4; 0/1 version can only do 2+3 -> 7
     expect(knapsack01 [2, 3], [3, 4], 7).toBe 7
     expect(knapsackUnbounded [2], [3], 7).toBe 9
 
+  # Test · 11. [2-D grid] Unique paths: dp[r][c] = dp[r-1][c] + dp[r][c-1]; rolling row; O(mn) / O(n)
+  # Require 28 as the exact result of uniquePaths 3, 7.
+  # Example    expect(uniquePaths 3, 7).toBe 28
   it '11. [2-D grid] Unique paths: dp[r][c] = dp[r-1][c] + dp[r][c-1]; rolling row; O(mn) / O(n)', ->
     expect(uniquePaths 3, 7).toBe 28
     expect(uniquePaths 3, 2).toBe 3
     expect(uniquePaths 1, 1).toBe 1
 
+  # Test · 12. [2-D grid] Min path sum: dp[r][c] = grid + min(up, left); in place; O(mn) / O(1) extra
+  # Require 7 as the exact result of minPathSum [[1, 3, 1], [1, 5, 1], [4, 2, 1]].
+  # Example    expect(minPathSum [[1, 3, 1], [1, 5, 1], [4, 2, 1]]).toBe 7
   it '12. [2-D grid] Min path sum: dp[r][c] = grid + min(up, left); in place; O(mn) / O(1) extra', ->
     expect(minPathSum [[1, 3, 1], [1, 5, 1], [4, 2, 1]]).toBe 7
     expect(minPathSum [[1, 2, 3], [4, 5, 6]]).toBe 12
     expect(minPathSum [[5]]).toBe 5
 
+  # Test · 13. [string, 1-D] Word break: dp[i] = any j<i with dp[j] and s[j..i) in dict; O(n^2 * L) / O(n)
+  # Require yes as the exact result of wordBreak 'leetcode', ['leet', 'code'].
+  # Example    expect(wordBreak 'leetcode', ['leet', 'code']).toBe yes
   it '13. [string, 1-D] Word break: dp[i] = any j<i with dp[j] and s[j..i) in dict; O(n^2 * L) / O(n)', ->
     expect(wordBreak 'leetcode', ['leet', 'code']).toBe yes
     expect(wordBreak 'catsandog', ['cats', 'dog', 'sand', 'and', 'cat']).toBe no
     expect(wordBreak '', ['a']).toBe yes
 
+  # Test · 14. [knapsack 0/1, boolean] Partition equal subset sum: target = sum/2; dp[s] reachable; descending capacity; O(n * sum) / O(sum)
+  # Require yes as the exact result of canPartition [1, 5, 11, 5].
+  # Example    expect(canPartition [1, 5, 11, 5]).toBe yes
   it '14. [knapsack 0/1, boolean] Partition equal subset sum: target = sum/2; dp[s] reachable; descending capacity; O(n * sum) / O(sum)', ->
     expect(canPartition [1, 5, 11, 5]).toBe yes
     expect(canPartition [1, 2, 3, 5]).toBe no
     expect(canPartition []).toBe yes
 
+  # Test · 15. [1-D string] Decode ways: dp[i] += dp[i-1] if s[i-1] isnt '0'; += dp[i-2] if 10..26; O(n) / O(1)
+  # Require 3 as the exact result of numDecodings '226'.
+  # Example    expect(numDecodings '226').toBe 3
   it "15. [1-D string] Decode ways: dp[i] += dp[i-1] if s[i-1] isnt '0'; += dp[i-2] if 10..26; O(n) / O(1)", ->
     expect(numDecodings '226').toBe 3
     expect(numDecodings '06').toBe 0
     expect(numDecodings '10').toBe 1
 
+  # Test · 16. [1-D] Maximum product subarray: track max AND min (negatives flip); swap when x < 0; O(n) / O(1)
+  # Require 6 as the exact result of maxProduct [2, 3, -2, 4].
+  # Example    expect(maxProduct [2, 3, -2, 4]).toBe 6
   it '16. [1-D] Maximum product subarray: track max AND min (negatives flip); swap when x < 0; O(n) / O(1)', ->
     expect(maxProduct [2, 3, -2, 4]).toBe 6
     expect(maxProduct [-2, 0, -1]).toBe 0
     expect(maxProduct [-2, 3, -4]).toBe 24
 
+  # Test · 17. [interval DP] Longest palindromic subsequence: dp[i][j] over substrings by increasing length; = LCS(s, reverse(s)); O(n^2)
+  # Require 4 as the exact result of longestPalindromeSubseq 'bbbab'.
+  # Example    expect(longestPalindromeSubseq 'bbbab').toBe 4
   it '17. [interval DP] Longest palindromic subsequence: dp[i][j] over substrings by increasing length; = LCS(s, reverse(s)); O(n^2)', ->
     expect(longestPalindromeSubseq 'bbbab').toBe 4
     expect(longestPalindromeSubseq 'cbbd').toBe 2
     expect(longestPalindromeSubseq '').toBe 0
 
+  # Test · 18. [1-D] Kadane as DP: dp[i] = max(nums[i], dp[i-1] + nums[i]) = "best subarray ENDING at i"; answer = max dp; O(n) / O(1)
+  # Require 6 as the exact result of maxSubArray [-2, 1, -3, 4, -1, 2, 1, -5, 4].
+  # Example    expect(maxSubArray [-2, 1, -3, 4, -1, 2, 1, -5, 4]).toBe 6
   it '18. [1-D] Kadane as DP: dp[i] = max(nums[i], dp[i-1] + nums[i]) = "best subarray ENDING at i"; answer = max dp; O(n) / O(1)', ->
     expect(maxSubArray [-2, 1, -3, 4, -1, 2, 1, -5, 4]).toBe 6
     expect(maxSubArray [-1]).toBe -1

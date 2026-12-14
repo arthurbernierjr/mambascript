@@ -1,37 +1,92 @@
+# MambaScript · scope.spec.mamba
+# Exercise scope through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/scope.spec.mamba
+
 require './_harness'
 
+# Suite · Scope
+# Includes basics, assignments within assignments.
+# Example    npm test -- --runInBand tdd/legacy/scope.spec.mamba
 suite 'Scope', ->
 
+  # Test · basics
+  # Setup    a = true
+  # Example    ok a
   test 'basics', ->
     a = true
     ok a
+    # Function · fn
+    # Introduce an inner numeric binding to exercise lexical scope.
+    # Example    fn()
     fn = -> b = 0
+    # Callback · throws
+    # Invoke the operation inside the error assertion for “basics” so a missing exception fails the
+    # test.
+    # Example    b
     throws -> b
     eq 'undefined', typeof b
 
+  # Test · assignments within assignments
+  # Setup    a = b = 0
+  # Example    eq 'number', typeof a
   test 'assignments within assignments', ->
+    # Callback · throws
+    # Invoke the operation inside the error assertion for “assignments within assignments” so a missing
+    # exception fails the test.
+    # Example    a
     throws -> a
+    # Callback · throws
+    # Invoke the operation inside the error assertion for “assignments within assignments” so a missing
+    # exception fails the test.
+    # Example    b
     throws -> b
+    # Function · fn
+    # Bind two names in one assignment chain and check that both resolve to numbers.
+    # Example    fn()
     fn = ->
       a = b = 0
       eq 'number', typeof a
       eq 'number', typeof b
+    # Callback · throws
+    # Invoke the operation inside the error assertion for “assignments within assignments” so a missing
+    # exception fails the test.
+    # Example    a
     throws -> a
+    # Callback · throws
+    # Invoke the operation inside the error assertion for “assignments within assignments” so a missing
+    # exception fails the test.
+    # Example    b
     throws -> b
 
+  # Test · reassignments in a closure
+  # Setup    a = false
+  # Example    ok not a
   test 'reassignments in a closure', ->
     a = false
     ok not a
+    # Function · do -> a
+    # Use an immediate function to isolate the assignment from its surrounding scope.
+    # Example    do -> a()
     do -> a = true
     ok a
 
     b = false
+    # Function · fn
+    # Set a boolean inside the function to probe the visibility of the binding.
+    # Example    fn()
     fn = -> b = true
     ok not b
     ok fn()
     ok b
 
+  # Test · vars are function-scoped, not block-scoped
+  # Setup    fn = -> true
+  # Example    ok a
   test 'vars are function-scoped, not block-scoped', ->
+    # Function · fn
+    # Supply the fixed value true to isolate the behavior of vars are function-scoped, not block-scoped
+    # from varying input.
+    # Example    fn()
     fn = -> true
     if fn()
       a = 1
@@ -39,20 +94,39 @@ suite 'Scope', ->
       a = 0
     ok a
 
+  # Test · function params are added to scope
+  # Require the predicate in “function params are added to scope” to hold when the legacy fixture
+  # executes.
+  # Example    fn = (p) -> ok p
   test 'function params are added to scope', ->
+    # Function · fn
+    # In function params are added to scope, fn evaluates ok p.
+    # Example    fn()
     fn = (p) -> ok p
     fn true
 
+  # Test · re-assignments of function params
+  # Setup    nonce = {}
+  # Example    eq nonce, p
   test 're-assignments of function params', ->
     nonce = {}
+    # Function · fn
+    # Replace a parameter locally and verify the incoming sentinel before and after reassignment.
+    # Example    fn()
     fn = (p) ->
       eq nonce, p
       p = 0
       ok not p
     fn nonce
 
+  # Test · re-assignments of function params in a loop
+  # Setup    nonce = {}
+  # Example    eq nonce, p
   test 're-assignments of function params in a loop', ->
     nonce = {}
+    # Function · fn
+    # Reassign the parameter inside a loop to check that it still refers to the function binding.
+    # Example    fn()
     fn = (p) ->
       eq nonce, p
       a = 1
@@ -61,8 +135,14 @@ suite 'Scope', ->
       ok not p
     fn nonce
 
+  # Test · re-assignments of function params in a loop used as a value
+  # Setup    nonce = {}
+  # Example    eq nonce, p
   test 're-assignments of function params in a loop used as a value', ->
     nonce = {}
+    # Function · fn
+    # Capture a loop result while updating a parameter to test scope in expression context.
+    # Example    fn()
     fn = (p) ->
       eq nonce, p
       a = 1
@@ -71,12 +151,18 @@ suite 'Scope', ->
       ok not p
     fn nonce
 
+  # Test · #46: declarations in a loop used as a value
+  # Setup    a = 0
+  # Example    eq undefined, b
   test '#46: declarations in a loop used as a value', ->
     a = 0
     a = while a--
       b = 1
     eq undefined, b
 
+  # Test · #46: declarations in a switch used as a value
+  # Setup    b = 0
+  # Example    eq 1, a
   test '#46: declarations in a switch used as a value', ->
     b = 0
     c = 1
@@ -85,21 +171,36 @@ suite 'Scope', ->
       else a = c
     eq 1, a
 
+  # Test · loop iterators available within the loop
+  # Setup    for v, k in [1]
+  # Example    ok v
   test 'loop iterators available within the loop', ->
     for v, k in [1]
       ok v
       ok not k
     return
 
+  # Test · loop iterators available outside the loop (ew)
+  # Setup    for v, k in [1]
+  # Example    ok v
   test 'loop iterators available outside the loop (ew)', ->
+    # Function · fn
+    # Work with local state in scope.spec.
+    # Example    fn()
     fn = ->
     for v, k in [1]
       fn()
     ok v
     ok not k
 
+  # Test · `do` acts as `let`
+  # Setup    outerNonce = nonce = {}
+  # Example    eq outerNonce, nonce
   test '`do` acts as `let`', ->
     outerNonce = nonce = {}
+    # Callback · do
+    # Pass the outer sentinel to a new parameter and replace only that local binding.
+    # Example    eq outerNonce, nonce
     do (nonce) ->
       eq outerNonce, nonce
       nonce = {}

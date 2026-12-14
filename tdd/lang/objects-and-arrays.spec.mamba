@@ -1,65 +1,145 @@
+# MambaScript · objects-and-arrays.spec.mamba
+# Exercise objects and arrays through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/objects-and-arrays.spec.mamba
+
 # Object and array literals: implicit objects across lines, keyword keys, shorthand, nesting, trailing commas,
 # arrays with splats, and how they compile.
 {parsers, run, first, evaluate, code, agree, rejects} = require './_support'
 
+# Suite · objects and arrays (%s)
+# Includes objects, braces are optional on their own lines.
+# Example    npm test -- --runInBand tdd/lang/objects-and-arrays.spec.mamba
 describe.each(parsers) 'objects and arrays (%s)', (parser) ->
+  # Suite · objects
+  # Includes braces are optional on their own lines, an implicit object spans a line when given as an
+  # argument.
+  # Example    npm test -- --runInBand tdd/lang/objects-and-arrays.spec.mamba
   describe 'objects', ->
+    # Test · braces are optional on their own lines
+    # Setup    src = "o =\n  a: 1\n  b:\n    c: 2\n  d: [3]\npresent o"
+    # Example    expect(first src, parser).toEqual {a: 1, b: {c: 2}, d: [3]}
     it 'braces are optional on their own lines', ->
       src = "o =\n  a: 1\n  b:\n    c: 2\n  d: [3]\npresent o"
       expect(first src, parser).toEqual {a: 1, b: {c: 2}, d: [3]}
 
+    # Test · an implicit object spans a line when given as an argument
+    # Check the full result for “an implicit object spans a line when given as an argument”, including
+    # the contents of any nested values.
+    # Example    expect(first "f = (x) -> x\npresent f a: 1, b: 2", parser).toEqual {a: 1, b: 2}
     it 'an implicit object spans a line when given as an argument', ->
       expect(first "f = (x) -> x\npresent f a: 1, b: 2", parser).toEqual {a: 1, b: 2}
 
+    # Test · shorthand {a, b} and mixed shorthand with pairs
+    # Check the full result for “shorthand {a, b} and mixed shorthand with pairs”, including the
+    # contents of any nested values.
+    # Example    expect(first "a = 1\nb = 2\npresent {a, b, c: 3}", parser).toEqual {a: 1, b: 2, c: 3}
     it 'shorthand {a, b} and mixed shorthand with pairs', ->
       expect(first "a = 1\nb = 2\npresent {a, b, c: 3}", parser).toEqual {a: 1, b: 2, c: 3}
 
+    # Test · reserved words, numbers and strings as keys
+    # A property label must remain a key even when it could not be used as a local binding.
+    # Example    npm test -- --runInBand tdd/lang/objects-and-arrays.spec.mamba
     it 'reserved words, numbers and strings as keys', ->
       expect(first "present {class: 1, if: 2, 3: 'three', 'two words': 4, 1.5: 'x'}", parser).toEqual {class: 1, if: 2, 3: 'three', 'two words': 4, 1.5: 'x'}
 
+    # Test · MambaScript word keywords are keys when written before a colon
+    # Check the full result for “MambaScript word keywords are keys when written before a colon”,
+    # including the contents of any nested values.
+    # Example    expect(first "present {is: 1, has: 2, yes: 3}", parser).toEqual {is: 1, has: 2, yes: 3}
     it 'MambaScript word keywords are keys when written before a colon', ->
       expect(first "present {is: 1, has: 2, yes: 3}", parser).toEqual {is: 1, has: 2, yes: 3}
 
+    # Test · keys are accessed with dots even when they are reserved words
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first "o = {class: 1, new: 2}\npresent [o.class, o.new]", parser).toEqual [1, 2]
     it 'keys are accessed with dots even when they are reserved words', ->
       expect(first "o = {class: 1, new: 2}\npresent [o.class, o.new]", parser).toEqual [1, 2]
 
+    # Test · trailing commas and one member per line with commas are both fine
+    # Check the full result for “trailing commas and one member per line with commas are both fine”,
+    # including the contents of any nested values.
+    # Example    expect(first "present {\n  a: 1,\n  b: 2,\n}", parser).toEqual {a: 1, b: 2}
     it 'trailing commas and one member per line with commas are both fine', ->
       expect(first "present {\n  a: 1,\n  b: 2,\n}", parser).toEqual {a: 1, b: 2}
 
+    # Test · functions and nested objects as values
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first src, parser).toEqual [3, 'd']
     it 'functions and nested objects as values', ->
       src = "o =\n  add: (a, b) -> a + b\n  inner:\n    deep: -> 'd'\npresent [o.add(1, 2), o.inner.deep()]"
       expect(first src, parser).toEqual [3, 'd']
 
+    # Test · an object literal in an expression position needs braces or parentheses
+    # Check the full result for “an object literal in an expression position needs braces or
+    # parentheses”, including the contents of any nested values.
+    # Example    expect(first "present (a: 1)", parser).toEqual {a: 1}
     it 'an object literal in an expression position needs braces or parentheses', ->
       expect(first "present (a: 1)", parser).toEqual {a: 1}
 
+    # Test · computed keys and spread (braces required)
+    # Delimit the literal explicitly so the computed name and copied properties share one object.
+    # Example    npm test -- --runInBand tdd/lang/objects-and-arrays.spec.mamba
     it 'computed keys and spread (braces required)', ->
       expect(first "k = 'x'\nbase = {p: 1}\npresent {[k]: 2, base..., q: 3}", parser).toEqual {x: 2, p: 1, q: 3}
 
+  # Suite · arrays
+  # Includes multi-line arrays without commas, with trailing commas, nested, splats inside array literals
+  # concatenate.
+  # Example    npm test -- --runInBand tdd/lang/objects-and-arrays.spec.mamba
   describe 'arrays', ->
+    # Test · multi-line arrays without commas, with trailing commas, nested
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first "present [\n  1\n  2\n  [3, 4,]\n]", parser).toEqual [1, 2, [3, 4]]
     it 'multi-line arrays without commas, with trailing commas, nested', ->
       expect(first "present [\n  1\n  2\n  [3, 4,]\n]", parser).toEqual [1, 2, [3, 4]]
 
+    # Test · splats inside array literals concatenate
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first "a = [2, 3]\npresent [1, a..., 4, [5]...]", parser).toEqual [1, 2, 3, 4, 5]
     it 'splats inside array literals concatenate', ->
       expect(first "a = [2, 3]\npresent [1, a..., 4, [5]...]", parser).toEqual [1, 2, 3, 4, 5]
 
+    # Test · an array of objects, one per line
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(first "present [\n  {a: 1, b: 2}\n  {a: 3}\n]", parser).toEqual [{a: 1, b: 2}, {a: 3}]
     it 'an array of objects, one per line', ->
       expect(first "present [\n  {a: 1, b: 2}\n  {a: 3}\n]", parser).toEqual [{a: 1, b: 2}, {a: 3}]
 
+    # Test · holes are not allowed in literals (use undefined)
+    # Require 3 as the exact result of first "present [1, undefined, 3].length", parser.
+    # Example    expect(first "present [1, undefined, 3].length", parser).toBe 3
     it 'holes are not allowed in literals (use undefined)', ->
       expect(first "present [1, undefined, 3].length", parser).toBe 3
 
+    # Test · negative indexes and length
+    # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+    # Example    expect(evaluate "[[1, 2, 3][-1], [1, 2, 3][2], [].length]", parser).toEqual [undefined, 3, 0]
     it 'negative indexes and length', ->
       expect(evaluate "[[1, 2, 3][-1], [1, 2, 3][2], [].length]", parser).toEqual [undefined, 3, 0]
 
+  # Suite · brace-less objects in calls
+  # Includes a computed key needs braces.
+  # Example    npm test -- --runInBand tdd/lang/objects-and-arrays.spec.mamba
   describe 'brace-less objects in calls', ->
+    # Test · a trailing spread after an implicit object is a spread argument, not an object spread
+    # The argument count exposes whether the trailing expansion was parsed inside the preceding object.
+    # Example    npm test -- --runInBand tdd/lang/objects-and-arrays.spec.mamba
     it 'a trailing spread after an implicit object is a spread argument, not an object spread', ->
       expect(first "f = (args...) -> args\nrest = [2, 3]\npresent f a: 1, rest...", parser).toEqual [{a: 1}, 2, 3]
 
+    # Test · a computed key needs braces
+    # Check both rejection and the diagnostic pattern so a different syntax error cannot pass.
+    # Example    rejects "f a: 1, [k]: v", parser, /braces/
     it 'a computed key needs braces', ->
       rejects "f a: 1, [k]: v", parser, /braces/
 
+  # Suite · parity
+  # Includes both parsers agree.
+  # Example    npm test -- --runInBand tdd/lang/objects-and-arrays.spec.mamba
   describe 'parity', ->
+    # Test · both parsers agree
+    # Compare the two parsers on the same input to catch a change that only one parser accepts.
+    # Example    npm test -- --runInBand tdd/lang/objects-and-arrays.spec.mamba
     it 'both parsers agree', ->
       agree "o =\n  a: 1\n  b: [1, 2,]\n  c:\n    d: -> e\nf g, h: 1\np = {q, r: s, [t]: u, v...}\nw = [x..., y]"
   return

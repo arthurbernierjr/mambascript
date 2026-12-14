@@ -1,3 +1,7 @@
+# MambaScript · computed-keys.spec.mamba
+# Exercise computed keys through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/computed-keys.spec.mamba
+
 # Computed object keys: {[expr]: value} in literals and patterns. Members are inserted in source
 # order; the key expression is evaluated once in a literal.
 vm = require 'vm'
@@ -5,55 +9,103 @@ path = require 'path'
 libDir = process.env.MAMBA_LIB ? path.join(__dirname, '..', '..', 'lib')
 MambaScript = require path.resolve(libDir, 'module')
 
+# Function · js
+# Run MambaScript.parse on the js input so computed keys can check how the compiler handles it.
+# First step    ast = MambaScript.parse src, {parser, typeCheck: 'off', raw: yes, optimise: yes}
+# Example    MambaScript.js MambaScript.compile ast, bare: yes
 js = (src, parser) ->
   ast = MambaScript.parse src, {parser, typeCheck: 'off', raw: yes, optimise: yes}
   MambaScript.js MambaScript.compile ast, bare: yes
 
+# Function · run
+# Collect the values in ctx in encounter order so computed keys can inspect the full sequence.
+# First step    ctx = {out: [], JSON, Object}
+# Example    run "key = 'score'\nstats = {[key]: 10, total: 1}\npresent stats", parser
 run = (src, parser) ->
   ctx = {out: [], JSON, Object}
+  # Function · log
+  # Append the next entry to ctx.out in encounter order so run can inspect what happened during the
+  # callback.
+  # Example    log x
   ctx.console = {log: (x) -> ctx.out.push x}
   vm.runInNewContext js(src, parser), ctx
   ctx
 
+# Suite · computed keys (%s)
+# Includes a computed key in a literal, keys are inserted in source order.
+# Example    npm test -- --runInBand tdd/lang/computed-keys.spec.mamba
 describe.each([['fast'], ['peg']]) 'computed keys (%s)', (parser) ->
+  # Test · a computed key in a literal
+  # Setup    {out} = run "key = 'score'\nstats = {[key]: 10, total: 1}\npresent stats", parser
+  # Example    expect(out[0]).toEqual {score: 10, total: 1}
   it 'a computed key in a literal', ->
     {out} = run "key = 'score'\nstats = {[key]: 10, total: 1}\npresent stats", parser
     expect(out[0]).toEqual {score: 10, total: 1}
 
+  # Test · keys are inserted in source order
+  # Setup    {out} = run "k = 'b'\no = {a: 1, [k]: 2, c: 3}\npresent Object.keys o", parser
+  # Example    expect(out[0]).toEqual ['a', 'b', 'c']
   it 'keys are inserted in source order', ->
     {out} = run "k = 'b'\no = {a: 1, [k]: 2, c: 3}\npresent Object.keys o", parser
     expect(out[0]).toEqual ['a', 'b', 'c']
 
+  # Test · an interpolated computed key
+  # Setup    {out} = run "key = 'score'\nstats = {[\"\#{key}Max\"]: 100}\npresent stats", parser
+  # Example    expect(out[0]).toEqual {scoreMax: 100}
   it 'an interpolated computed key', ->
     {out} = run "key = 'score'\nstats = {[\"\#{key}Max\"]: 100}\npresent stats", parser
     expect(out[0]).toEqual {scoreMax: 100}
 
+  # Test · the key expression runs once
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(out[0]).toEqual [{k1: 'a', k2: 'b'}, 2]
   it 'the key expression runs once', ->
     {out} = run "n = 0\nnext = -> n += 1; \"k\#{n}\"\no = {[next()]: 'a', [next()]: 'b'}\npresent [o, n]", parser
     expect(out[0]).toEqual [{k1: 'a', k2: 'b'}, 2]
 
+  # Test · computed keys mix with spreads
+  # Setup    {out} = run "base = {x: 1}\nk = 'y'\npresent {base..., [k]: 2, z: 3}", parser
+  # Example    expect(out[0]).toEqual {x: 1, y: 2, z: 3}
   it 'computed keys mix with spreads', ->
     {out} = run "base = {x: 1}\nk = 'y'\npresent {base..., [k]: 2, z: 3}", parser
     expect(out[0]).toEqual {x: 1, y: 2, z: 3}
 
+  # Test · a computed key in a pattern reads that property
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(out[0]).toEqual [10, 1]
   it 'a computed key in a pattern reads that property', ->
     {out} = run "key = 'score'\n{[key]: current, total} = {score: 10, total: 1}\npresent [current, total]", parser
     expect(out[0]).toEqual [10, 1]
 
+  # Test · a computed key with a default and a rest
+  # Setup    {out} = run "k = 'missingOne'\n{[k]: v = 'd', rest...} = {a: 1}\npresent [v, rest]", parser
+  # Example    expect(out[0]).toEqual ['d', {a: 1}]
   it 'a computed key with a default and a rest', ->
     {out} = run "k = 'missingOne'\n{[k]: v = 'd', rest...} = {a: 1}\npresent [v, rest]", parser
     expect(out[0]).toEqual ['d', {a: 1}]
 
+  # Test · compiles to assignments on a temporary
+  # Setup    code = js "stats = {[key]: 10, total: 1}", parser
+  # Example    expect(code).toMatch /cache\$ = \{\}, cache\$\[key\] = 10, cache\$\.total = 1, cache\$/
   it 'compiles to assignments on a temporary', ->
     code = js "stats = {[key]: 10, total: 1}", parser
     expect(code).toMatch /cache\$ = \{\}, cache\$\[key\] = 10, cache\$\.total = 1, cache\$/
 
+  # Test · both parsers agree on the tree
+  # Setup    src = "o = {[k]: 1, a: 2, [\"x\#{k}\"]: 3}\n{[k]: v} = o"
+  # Example    expect(js(src, 'fast')).toBe js(src, 'peg')
   it 'both parsers agree on the tree', ->
     src = "o = {[k]: 1, a: 2, [\"x\#{k}\"]: 3}\n{[k]: v} = o"
     expect(js(src, 'fast')).toBe js(src, 'peg')
   return
 
+# Suite · computed keys (fast parser diagnostics)
+# Includes needs braces in an implicit object.
+# Example    npm test -- --runInBand tdd/lang/computed-keys.spec.mamba
 describe 'computed keys (fast parser diagnostics)', ->
+  # Test · needs braces in an implicit object
+  # Setup    js "f a: 1, [k]: v", 'fast'
+  # Example    expect(e.code).toBe 'MS1129'
   it 'needs braces in an implicit object', ->
     try
       js "f a: 1, [k]: v", 'fast'

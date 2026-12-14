@@ -1,30 +1,65 @@
+# MambaScript · async.spec.mamba
+# Exercise async through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/ydkjs/async.spec.mamba
+
 # Topics after "You Don't Know JS" by Kyle Simpson (https://github.com/getify/You-Dont-Know-JS), used under its CC BY-NC-ND 4.0 licence as a topic list only; all code and text here are original.
 # Book: Async & Performance (1st edition). The `it` bodies use waitForIt, so each compiles to an async
 # function that jest awaits.
 
 # a promise for `value` that settles after `ms` milliseconds (the "later" of every example)
+# Function · later
+# Fulfill the promise with the supplied value after the requested delay.
+# Example    later nothing, 10
 later = (value, ms = 1) -> make Promise (resolve) -> setTimeout (-> resolve value), ms
 
 # a promise that rejects with an Error after `ms` milliseconds
+# Function · failLater
+# Delay rejection to test recovery after the caller has already suspended.
+# Example    failLater('bad')
 failLater = (message, ms = 1) -> make Promise (_, reject) -> setTimeout (-> reject make Error message), ms
 
 # one full turn of the event loop: every microtask and every timer due now has run when this settles
+# Function · turn
+# Allow a timer turn to pass before examining queued work.
+# Example    turn()
 turn = -> make Promise (resolve) -> setTimeout resolve, 0
 
+# Suite · ydkjs: Async & Performance
+# Includes ch1 asynchrony now and later, concurrency: two chains of steps interleave one step at a
+# time.
+# Example    npm test -- --runInBand tdd/ydkjs/async.spec.mamba
 describe 'ydkjs: Async & Performance', ->
 
   # Chapter 1: Asynchrony: Now & Later — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/async%20%26%20performance/ch1.md
+  # Suite · ch1 asynchrony now and later
+  # Includes concurrency: two chains of steps interleave one step at a time, a gate: combine two results
+  # only when both have arrived.
+  # Example    npm test -- --runInBand tdd/ydkjs/async.spec.mamba
   describe 'ch1 asynchrony now and later', ->
+    # Test · now and later: the program does not wait for a timer; the lines after it run first
+    # Setup    log = []
+    # Example    expect(log).toEqual ['now']
     it 'now and later: the program does not wait for a timer; the lines after it run first', ->
       log = []
+      # Callback · setTimeout
+      # Handle setTimeout inside async.spec.
+      # Example    setTimeout (-> log.push 'later'), 0
       setTimeout (-> log.push 'later'), 0
       log.push 'now'
       expect(log).toEqual ['now']
       waitForIt turn()
       expect(log).toEqual ['now', 'later']
 
+    # Test · run to completion: a callback that is busy delays every other callback until it finishes
+    # Setup    log = []
+    # Example    expect(log).toEqual ['first starts', 'first ends', 'second']
     it 'run to completion: a callback that is busy delays every other callback until it finishes', ->
       log = []
+      # Callback · setTimeout
+      # Collect the values in log in encounter order so run to completion: a callback that is busy
+      # delays every other callback until it finishes can inspect the full sequence.
+      # In the body    log.push 'first ends'
+      # Example    setTimeout (->
       setTimeout (->
         log.push 'first starts'
         i = 0
@@ -32,73 +67,161 @@ describe 'ydkjs: Async & Performance', ->
           i += 1
         log.push 'first ends'
       ), 0
+      # Callback · setTimeout
+      # Handle setTimeout inside async.spec.
+      # Example    setTimeout (-> log.push 'second'), 0
       setTimeout (-> log.push 'second'), 0
       waitForIt later nothing, 10
       expect(log).toEqual ['first starts', 'first ends', 'second']
 
+    # Test · jobs before timers: promise callbacks (microtasks) run before any setTimeout callback
+    # Setup    log = []
+    # Example    expect(log).toEqual ['sync', 'microtask', 'timer']
     it 'jobs before timers: promise callbacks (microtasks) run before any setTimeout callback', ->
       log = []
+      # Callback · setTimeout
+      # Handle setTimeout inside async.spec.
+      # Example    setTimeout (-> log.push 'timer'), 0
       setTimeout (-> log.push 'timer'), 0
+      # Callback · Promise.resolve().then
+      # Record the observed value in call order so the test can detect extra or missing calls.
+      # Example    log.push 'microtask'
       Promise.resolve().then -> log.push 'microtask'
       log.push 'sync'
       waitForIt turn()
       expect(log).toEqual ['sync', 'microtask', 'timer']
 
+    # Test · a then on an already settled promise still runs later, never synchronously
+    # Setup    log = []
+    # Example    expect(log).toEqual ['after then was attached']
     it 'a then on an already settled promise still runs later, never synchronously', ->
       log = []
       settled = Promise.resolve 'value'
+      # Callback · settled.then
+      # Record the observed value in call order so the test can detect extra or missing calls.
+      # Example    log.push v
       settled.then (v) -> log.push v
       log.push 'after then was attached'
       expect(log).toEqual ['after then was attached']
       waitForIt settled
       expect(log).toEqual ['after then was attached', 'value']
 
+    # Test · timers with the same delay keep their order; a shorter delay runs first
+    # Setup    log = []
+    # Example    expect(log).toEqual ['c', 'a', 'b']
     it 'timers with the same delay keep their order; a shorter delay runs first', ->
       log = []
+      # Callback · setTimeout
+      # Handle setTimeout inside async.spec.
+      # Example    setTimeout (-> log.push 'a'), 5
       setTimeout (-> log.push 'a'), 5
+      # Callback · setTimeout
+      # Handle setTimeout inside async.spec.
+      # Example    setTimeout (-> log.push 'b'), 5
       setTimeout (-> log.push 'b'), 5
+      # Callback · setTimeout
+      # Handle setTimeout inside async.spec.
+      # Example    setTimeout (-> log.push 'c'), 0
       setTimeout (-> log.push 'c'), 0
       waitForIt later nothing, 20
       expect(log).toEqual ['c', 'a', 'b']
 
+    # Test · concurrency: two chains of steps interleave one step at a time
+    # Setup    log = []
+    # Example    expect(log).toEqual ['A1', 'B1', 'A2', 'B2', 'A3', 'B3']
     it 'concurrency: two chains of steps interleave one step at a time', ->
       log = []
+      # Function · step
+      # Collect the values in log in encounter order so concurrency: two chains of steps interleave one
+      # step at a time can inspect the full sequence.
+      # First step    return if n > 3
+      # Example    step name, n + 1
       step = (name, n) ->
         return if n > 3
         log.push "#{name}#{n}"
+        # Callback · setTimeout
+        # Handle setTimeout inside step.
+        # Example    setTimeout (-> step name, n + 1), 0
         setTimeout (-> step name, n + 1), 0
       step 'A', 1
       step 'B', 1
       waitForIt later nothing, 30
       expect(log).toEqual ['A1', 'B1', 'A2', 'B2', 'A3', 'B3']
 
+    # Test · a race on shared state: the last writer wins, whichever response was requested first
+    # Setup    state = {answer: nothing}
+    # Example    expect(state.answer).toBe 'slow'
     it 'a race on shared state: the last writer wins, whichever response was requested first', ->
       state = {answer: nothing}
+      # Callback · later('fast', 1).then
+      # In a race on shared state: the last writer wins, whichever response was requested first, the
+      # callback evaluates state.answer = v.
+      # Example    state.answer = v
       fast = later('fast', 1).then (v) -> state.answer = v
+      # Callback · later('slow', 8).then
+      # In a race on shared state: the last writer wins, whichever response was requested first, the
+      # callback evaluates state.answer = v.
+      # Example    state.answer = v
       slow = later('slow', 8).then (v) -> state.answer = v
       waitForAll [slow, fast]
       expect(state.answer).toBe 'slow'
 
+    # Test · a gate: combine two results only when both have arrived
+    # Setup    [left, right] = waitForAll [later('L', 6), later('R', 1)]
+    # Example    expect(left + right).toBe 'LR'
     it 'a gate: combine two results only when both have arrived', ->
       [left, right] = waitForAll [later('L', 6), later('R', 1)]
       expect(left + right).toBe 'LR'
       # the hand-made gate the promise helper replaces
       parts = {}
+      # Callback · combined
+      # Wait for both independent values before resolving the combined result.
+      # Example    parts[key] = v
       combined = make Promise (resolve) ->
+        # Function · arrive
+        # Save a partial result by name and complete the promise only when both inputs have arrived.
+        # In the body    resolve parts.a + parts.b if parts.a? and parts.b?
+        # Example    arrive 'b', 2
         arrive = (key, v) ->
           parts[key] = v
           resolve parts.a + parts.b if parts.a? and parts.b?
+        # Callback · setTimeout
+        # Handle setTimeout inside async.spec.
+        # Example    setTimeout (-> arrive 'b', 2), 3
         setTimeout (-> arrive 'b', 2), 3
+        # Callback · setTimeout
+        # Handle setTimeout inside async.spec.
+        # Example    setTimeout (-> arrive 'a', 1), 1
         setTimeout (-> arrive 'a', 1), 1
       expect(waitForIt combined).toBe 3
 
+    # Test · program-wide ordering: synchronous code, then microtasks in order, then timers in order
+    # Record the complete callback order to catch a timer that runs before queued microtasks settle.
+    # Example    log = []
     it 'program-wide ordering: synchronous code, then microtasks in order, then timers in order', ->
       log = []
       log.push 'start'
+      # Callback · setTimeout
+      # Handle setTimeout inside async.spec.
+      # Example    setTimeout (-> log.push 'timer 1'), 0
       setTimeout (-> log.push 'timer 1'), 0
+      # Callback · Promise.resolve().then
+      # Record the observed value in call order so the test can detect extra or missing calls.
+      # Example    log.push 'micro 1'
       Promise.resolve().then(-> log.push 'micro 1').then(-> log.push 'micro 1b')
+      # Callback · Promise.resolve().then
+      # Record the observed value in call order so the test can detect extra or missing calls.
+      # Example    log.push 'micro 2'
       Promise.resolve().then -> log.push 'micro 2'
+      # Callback · setTimeout
+      # Handle setTimeout inside async.spec.
+      # Example    setTimeout (-> log.push 'timer 2'), 0
       setTimeout (-> log.push 'timer 2'), 0
+      # Function · asyncPart
+      # Collect the values in log in encounter order so program-wide ordering: synchronous code, then
+      # microtasks in order, then timers in order can inspect the full sequence.
+      # In the body    log.push 'after await'
+      # Example    asyncPart()
       asyncPart = ->
         log.push 'async body'
         waitForIt nothing
@@ -110,97 +233,272 @@ describe 'ydkjs: Async & Performance', ->
     return
 
   # Chapter 2: Callbacks — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/async%20%26%20performance/ch2.md
+  # Suite · ch2 callbacks
+  # Includes nested callbacks read out of order on the page but run in sequence, error-first callbacks:
+  # the first argument is the error or nothing.
+  # Example    npm test -- --runInBand tdd/ydkjs/async.spec.mamba
   describe 'ch2 callbacks', ->
     # the callback-style "later": hands the value to a continuation after a timer
+    # Function · laterCb
+    # Deliver the value through a timer callback so callers can observe scheduling order.
+    # Example    laterCb 'a', cb
     laterCb = (value, cb) -> setTimeout (-> cb value), 1
 
+    # Test · a continuation: the rest of the program is handed over as a function
+    # Setup    laterCb 'done', (v) -> resolve v + '!'
+    # Example    expect(result).toBe 'done!'
     it 'a continuation: the rest of the program is handed over as a function', ->
+      # Callback · result
+      # Resolve the promise from an ordinary callback so its result can be consumed with waitForIt.
+      # Example    laterCb 'done', (v) -> resolve v + '!'
       result = waitForIt make Promise (resolve) ->
+        # Callback · laterCb
+        # In a continuation: the rest of the program is handed over as a function, the callback
+        # evaluates resolve v + '!'.
+        # Example    resolve v + '!'
         laterCb 'done', (v) -> resolve v + '!'
       expect(result).toBe 'done!'
 
+    # Test · nested callbacks read out of order on the page but run in sequence
+    # Setup    log = []
+    # Example    expect(log).toEqual [1, 2, 3]
     it 'nested callbacks read out of order on the page but run in sequence', ->
       log = []
+      # Callback · waitForIt
+      # Record dependent callbacks in completion order before resolving the enclosing promise.
+      # In the body    resolve()
+      # Example    log.push a
       waitForIt make Promise (resolve) ->
+        # Callback · laterCb
+        # Collect the values in log in encounter order so nested callbacks read out of order on the
+        # page but run in sequence can inspect the full sequence.
+        # In the body    resolve()
+        # Example    laterCb 1, (a) -> …
         laterCb 1, (a) ->
           log.push a
+          # Callback · laterCb
+          # Collect the values in log in encounter order so nested callbacks read out of order on the
+          # page but run in sequence can inspect the full sequence.
+          # In the body    resolve()
+          # Example    laterCb 2, (b) -> …
           laterCb 2, (b) ->
             log.push b
+            # Callback · laterCb
+            # Collect the values in log in encounter order so nested callbacks read out of order on the
+            # page but run in sequence can inspect the full sequence.
+            # In the body    resolve()
+            # Example    laterCb 3, (c) -> …
             laterCb 3, (c) ->
               log.push c
               resolve()
       expect(log).toEqual [1, 2, 3]
 
+    # Test · inversion of control: the callee may call back too often, so a guard allows one call
+    # Setup    setTimeout (-> cb 'first'), 1
+    # Example    expect(calls).toEqual ['first']
     it 'inversion of control: the callee may call back too often, so a guard allows one call', ->
+      # Function · chattyApi
+      # Control when chatty Api completes so inversion of control: the callee may call back too often,
+      # so a guard allows one call can observe the order of asynchronous work.
+      # First step    setTimeout (-> cb 'first'), 1
+      # Example    chattyApi cb
       chattyApi = (cb) ->
+        # Callback · setTimeout
+        # Handle setTimeout inside chattyApi.
+        # Example    setTimeout (-> cb 'first'), 1
         setTimeout (-> cb 'first'), 1
+        # Callback · setTimeout
+        # Handle setTimeout inside chattyApi.
+        # Example    setTimeout (-> cb 'again'), 2
         setTimeout (-> cb 'again'), 2
       calls = []
+      # Function · once
+      # Retain the first return value and prevent subsequent calls from repeating the wrapped
+      # operation.
+      # In the body    fn args...
+      # Example    worker.once 'message', resolve
       once = (fn) ->
         used = no
+        # Callback · args...
+        # Invoke the supplied function in once with the arguments shown below so the fixture can
+        # observe its behavior.
+        # In the body    fn args...
+        # Example    (args...) ->
         (args...) ->
           return if used
           used = yes
           fn args...
+      # Callback · once
+      # Record the observed value in call order so the test can detect extra or missing calls.
+      # Example    calls.push v
       chattyApi once (v) -> calls.push v
       waitForIt later nothing, 10
       expect(calls).toEqual ['first']
 
+    # Test · trust issue: an API that sometimes calls back synchronously (Zalgo) breaks assumptions; always defer
+    # A consistently deferred callback lets the caller finish initialization before observing the result.
+    # Example    cache = {}
     it 'trust issue: an API that sometimes calls back synchronously (Zalgo) breaks assumptions; always defer', ->
       cache = {}
+      # Function · unreliable
+      # Simulate a transient failure so the caller can verify the retry path.
+      # Example    unreliable key, cb
       unreliable = (key, cb) ->
+        # Callback · setTimeout
+        # Handle setTimeout inside unreliable.
+        # Example    setTimeout()
         if cache[key]? then cb cache[key] otherwise setTimeout (-> cache[key] = key.length; cb cache[key]), 1
+      # Function · reliable
+      # Control when reliable completes so trust issue: an API that sometimes calls back synchronously
+      # (Zalgo) breaks assumptions; always defer can observe the order of asynchronous work.
+      # Condition    if cache[key]? then setTimeout (-> cb cache[key]), 0 otherwise unreliable key, cb
+      # Example    reliable key, cb
       reliable = (key, cb) ->
+        # Callback · setTimeout
+        # Handle setTimeout inside reliable.
+        # Example    if cache[key]? then setTimeout (-> cb cache[key]), 0 otherwise unreliable key, cb
         if cache[key]? then setTimeout (-> cb cache[key]), 0 otherwise unreliable key, cb
       cache.warm = 4
       log = []
+      # Callback · unreliable
+      # Record the observed value in call order so the test can detect extra or missing calls.
+      # Example    log.push 'unreliable callback'
       unreliable 'warm', (v) -> log.push 'unreliable callback'
       log.push 'after unreliable'
+      # Callback · reliable
+      # Record the observed value in call order so the test can detect extra or missing calls.
+      # Example    log.push 'reliable callback'
       reliable 'warm', (v) -> log.push 'reliable callback'
       log.push 'after reliable'
       waitForIt turn()
       expect(log).toEqual ['unreliable callback', 'after unreliable', 'after reliable', 'reliable callback']
 
+    # Test · error-first callbacks: the first argument is the error or nothing
+    # Setup    if b is 0 then cb make Error 'division by zero' otherwise cb nothing, a / b
+    # Example    expect(good).toEqual [nothing, 2]
     it 'error-first callbacks: the first argument is the error or nothing', ->
+      # Function · divide
+      # Control when divide completes so error-first callbacks: the first argument is the error or
+      # nothing can observe the order of asynchronous work.
+      # Condition    if b is 0 then cb make Error 'division by zero' otherwise cb nothing, a / b
+      # Example    divide a, b, cb
       divide = (a, b, cb) ->
+        # Callback · setTimeout
+        # Deliver division through an error-first callback and report a zero divisor asynchronously.
+        # Condition    if b is 0 then cb make Error 'division by zero' otherwise cb nothing, a / b
+        # Example    setTimeout (->
         setTimeout (->
           if b is 0 then cb make Error 'division by zero' otherwise cb nothing, a / b
         ), 1
+      # Callback · good
+      # Resolve the successful division callback as a promise for the asynchronous assertion.
+      # Example    divide 6, 3, (err, v) -> resolve [err, v]
       good = waitForIt make Promise (resolve) -> divide 6, 3, (err, v) -> resolve [err, v]
+      # Callback · bad
+      # Capture the division error from its callback so the test can verify the failure path.
+      # Example    divide 6, 0, (err, v) -> resolve [err?.message, v]
       bad = waitForIt make Promise (resolve) -> divide 6, 0, (err, v) -> resolve [err?.message, v]
       expect(good).toEqual [nothing, 2]
       expect(bad).toEqual ['division by zero', missing]
 
+    # Test · split callbacks: one for success and one for failure
+    # Setup    setTimeout (-> if n < 0 then onFailure 'negative' otherwise onSuccess n * 2), 1
+    # Example    ok = waitForIt make Promise (resolve) -> fetchNumber 4, resolve, resolve
     it 'split callbacks: one for success and one for failure', ->
+      # Function · fetchNumber
+      # Control when fetch Number completes so split callbacks: one for success and one for failure can
+      # observe the order of asynchronous work.
+      # First step    setTimeout (-> if n < 0 then onFailure 'negative' otherwise onSuccess n * 2), 1
+      # Example    fetchNumber 4, resolve, resolve
       fetchNumber = (n, onSuccess, onFailure) ->
+        # Callback · setTimeout
+        # Handle setTimeout inside fetchNumber.
+        # Example    setTimeout (-> if n < 0 then onFailure 'negative' otherwise onSuccess n * 2), 1
         setTimeout (-> if n < 0 then onFailure 'negative' otherwise onSuccess n * 2), 1
+      # Callback · ok
+      # In split callbacks: one for success and one for failure, the callback evaluates fetchNumber 4,
+      # resolve, resolve.
+      # Example    fetchNumber 4, resolve, resolve
       ok = waitForIt make Promise (resolve) -> fetchNumber 4, resolve, resolve
+      # Callback · ko
+      # In split callbacks: one for success and one for failure, the callback evaluates fetchNumber -1,
+      # resolve, resolve.
+      # Example    fetchNumber -1, resolve, resolve
       ko = waitForIt make Promise (resolve) -> fetchNumber -1, resolve, resolve
       expect([ok, ko]).toEqual [8, 'negative']
 
+    # Test · a callback that never comes: a timeout guard reports the silence
+    # Setup    neverCalls = (cb) -> return
+    # Example    expect(outcome).toBe 'timed out'
     it 'a callback that never comes: a timeout guard reports the silence', ->
+      # Function · neverCalls
+      # Work with cb in async.spec.
+      # Example    neverCalls cb
       neverCalls = (cb) -> return
+      # Function · withTimeout
+      # Control when with Timeout completes so a callback that never comes: a timeout guard reports the
+      # silence can observe the order of asynchronous work.
+      # First step    timer = setTimeout (-> cb 'timed out'), ms
+      # Example    withTimeout neverCalls, 5, resolve
       withTimeout = (fn, ms, cb) ->
+        # Callback · setTimeout
+        # Handle setTimeout inside withTimeout.
+        # Example    timer = setTimeout (-> cb 'timed out'), ms
         timer = setTimeout (-> cb 'timed out'), ms
+        # Callback · fn
+        # In withTimeout, the callback evaluates clearTimeout timer; cb v.
+        # Example    clearTimeout timer; cb v
         fn (v) -> clearTimeout timer; cb v
+      # Callback · outcome
+      # In a callback that never comes: a timeout guard reports the silence, the callback evaluates
+      # withTimeout neverCalls, 5, resolve.
+      # Example    withTimeout neverCalls, 5, resolve
       outcome = waitForIt make Promise (resolve) -> withTimeout neverCalls, 5, resolve
       expect(outcome).toBe 'timed out'
 
+    # Test · series: a helper that runs callback-taking tasks one after another
+    # Setup    results = []
+    # Example    expect(out).toEqual ['a', 'b', 'c']
     it 'series: a helper that runs callback-taking tasks one after another', ->
+      # Function · series
+      # Start the next operation only after the current callback has completed.
+      # In the body    next 0
+      # Example    series tasks, resolve
       series = (tasks, done) ->
         results = []
+        # Function · next
+        # Advance one position in the series while forwarding the result to the next operation.
+        # First step    return done results if i is tasks.length
+        # Example    next i + 1
         next = (i) ->
           return done results if i is tasks.length
+          # Callback · tasks[i]
+          # Append the next entry to results in encounter order so next can inspect what happened
+          # during the callback.
+          # Example    results.push v; next i + 1
           tasks[i] (v) -> results.push v; next i + 1
         next 0
+      # Callback · tasks
+      # Handle tasks inside async.spec with cb.
+      # Example    tasks = [((cb) -> laterCb 'a', cb), ((cb) -> laterCb 'b', cb), ((cb) -> laterCb 'c', cb)]
       tasks = [((cb) -> laterCb 'a', cb), ((cb) -> laterCb 'b', cb), ((cb) -> laterCb 'c', cb)]
+      # Callback · out
+      # In series: a helper that runs callback-taking tasks one after another, the callback evaluates
+      # series tasks, resolve.
+      # Example    series tasks, resolve
       out = waitForIt make Promise (resolve) -> series tasks, resolve
       expect(out).toEqual ['a', 'b', 'c']
 
+    # Test · an exception inside a callback cannot be caught by the attempt around the call that scheduled it
+    # Setup    caughtOutside = no
+    # Example    expect(caughtOutside).toBe no
     it 'an exception inside a callback cannot be caught by the attempt around the call that scheduled it', ->
       caughtOutside = no
       caughtInside = nothing
       attempt
+        # Callback · setTimeout
+        # Catch a timer exception in the callback that actually raises it.
+        # Example    setTimeout (->
         setTimeout (->
           attempt
             panic 'inside the timer'
@@ -215,105 +513,262 @@ describe 'ydkjs: Async & Performance', ->
     return
 
   # Chapter 3: Promises — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/async%20%26%20performance/ch3.md
+  # Suite · ch3 promises
+  # Includes a promise is a future value: then receives it once it exists.
+  # Example    npm test -- --runInBand tdd/ydkjs/async.spec.mamba
   describe 'ch3 promises', ->
+    # Test · a promise is a future value: then receives it once it exists
+    # Setup    p = later 42, 2
+    # Example    expect(p areYouA Promise).toBe yes
     it 'a promise is a future value: then receives it once it exists', ->
       p = later 42, 2
       expect(p areYouA Promise).toBe yes
+      # Callback · p.then
+      # Evaluate the arithmetic expression v + 1 with the operands supplied by a promise is a future
+      # value: then receives it once it exists.
+      # Example    v + 1
       expect(waitForIt p.then (v) -> v + 1).toBe 43
 
+    # Test · thenables are recognised by duck typing: Promise.resolve adopts anything with a then method
+    # Setup    thenable = {then: (resolve) -> resolve 'from thenable'}
+    # Example    expect(waitForIt Promise.resolve thenable).toBe 'from thenable'
     it 'thenables are recognised by duck typing: Promise.resolve adopts anything with a then method', ->
+      # Function · then
+      # In thenables are recognised by duck typing: Promise.resolve adopts anything with a then method,
+      # then evaluates resolve 'from thenable'.
+      # Example    then resolve
       thenable = {then: (resolve) -> resolve 'from thenable'}
       expect(waitForIt Promise.resolve thenable).toBe 'from thenable'
+      # Function · then
+      # Resolve one thenable with another to check recursive promise adoption.
+      # Example    then resolve
       nested = {then: (resolve) -> resolve {then: (r) -> r 'unwrapped twice'}}
       expect(waitForIt Promise.resolve nested).toBe 'unwrapped twice'
       # a plain value is wrapped; a real promise is returned as is
       real = Promise.resolve 1
       expect(Promise.resolve real).toBe real
 
+    # Test · trust: a promise settles once, extra resolutions are ignored, and a late throw is swallowed
+    # Setup    resolve 'first'
+    # Example    expect(waitForIt p).toBe 'first'
     it 'trust: a promise settles once, extra resolutions are ignored, and a late throw is swallowed', ->
+      # Callback · p
+      # Try to settle the promise more than once and verify that the first resolution wins.
+      # Example    resolve 'first'
       p = make Promise (resolve) ->
         resolve 'first'
         resolve 'second'
         panic 'after resolve'
       expect(waitForIt p).toBe 'first'
       count = 0
+      # Callback · p.then
+      # In trust: a promise settles once, extra resolutions are ignored, and a late throw is swallowed,
+      # the callback evaluates count += 1.
+      # Example    count += 1
       p.then -> count += 1
+      # Callback · p.then
+      # In trust: a promise settles once, extra resolutions are ignored, and a late throw is swallowed,
+      # the callback evaluates count += 1.
+      # Example    count += 1
       p.then -> count += 1
       waitForIt p
       waitForIt turn()
       expect(count).toBe 2
 
+    # Test · trust: an exception thrown while creating or handling a promise becomes a rejection, never an uncaught throw
+    # Setup    broken = make Promise -> panic 'in the executor'
+    # Example    expect(err).toBe 'in the executor'
     it 'trust: an exception thrown while creating or handling a promise becomes a rejection, never an uncaught throw', ->
+      # Callback · broken
+      # Throw inside the executor and verify that construction yields a rejected promise.
+      # Example    panic 'in the executor'
       broken = make Promise -> panic 'in the executor'
+      # Callback · broken.catch
+      # In trust: an exception thrown while creating or handling a promise becomes a rejection, never
+      # an uncaught throw, the callback evaluates e.message.
+      # Example    e.message
       err = waitForIt broken.catch (e) -> e.message
       expect(err).toBe 'in the executor'
+      # Callback · Promise.resolve(1).then
+      # Raise an exception after fulfillment to test rejection of the chained promise.
+      # Example    panic 'in a handler'
       fromHandler = Promise.resolve(1).then -> panic 'in a handler'
+      # Callback · fromHandler.catch
+      # In trust: an exception thrown while creating or handling a promise becomes a rejection, never
+      # an uncaught throw, the callback evaluates e.message.
+      # Example    e.message
       expect(waitForIt fromHandler.catch (e) -> e.message).toBe 'in a handler'
 
+    # Test · chain flow: each then returns a new promise; returning a value passes it on, returning a promise waits for it
+    # Setup    steps = []
+    # Example    expect(result).toBe 'final 4'
     it 'chain flow: each then returns a new promise; returning a value passes it on, returning a promise waits for it', ->
       steps = []
       result = waitForIt Promise.resolve(1)
+        # Callback · Promise.resolve(1).then
+        # Append the next entry to steps in encounter order so chain flow: each then returns a new
+        # promise; returning a value passes it on, returning a promise waits for it can inspect what
+        # happened during the callback.
+        # Example    steps.push v; v * 2
         .then((v) -> steps.push v; v * 2)
+        # Callback · .then
+        # Append the next entry to steps in encounter order so chain flow: each then returns a new
+        # promise; returning a value passes it on, returning a promise waits for it can inspect what
+        # happened during the callback.
+        # Example    steps.push v; later v * 2, 2
         .then((v) -> steps.push v; later v * 2, 2)
+        # Callback · .then
+        # Append the next entry to steps in encounter order so chain flow: each then returns a new
+        # promise; returning a value passes it on, returning a promise waits for it can inspect what
+        # happened during the callback.
+        # Example    steps.push v; "final #{v}"
         .then((v) -> steps.push v; "final #{v}")
       expect(result).toBe 'final 4'
       expect(steps).toEqual [1, 2, 4]
 
+    # Test · error propagation: a rejection skips every then until a catch; a catch can recover with a value
+    # Setup    visited = []
+    # Example    expect(recovered).toBe 'recovered from boom'
     it 'error propagation: a rejection skips every then until a catch; a catch can recover with a value', ->
       visited = []
       recovered = waitForIt Promise.reject(make Error 'boom')
+        # Callback · Promise.reject(make Error 'boom').then
+        # Append the next entry to visited in encounter order so error propagation: a rejection skips
+        # every then until a catch; a catch can recover with a value can inspect what happened during
+        # the callback.
+        # Example    visited.push 'skipped'; v
         .then((v) -> visited.push 'skipped'; v)
+        # Callback · .then
+        # Append the next entry to visited in encounter order so error propagation: a rejection skips
+        # every then until a catch; a catch can recover with a value can inspect what happened during
+        # the callback.
+        # Example    visited.push 'also skipped'; v
         .then((v) -> visited.push 'also skipped'; v)
+        # Callback · .catch
+        # Append the next entry to visited in encounter order so error propagation: a rejection skips
+        # every then until a catch; a catch can recover with a value can inspect what happened during
+        # the callback.
+        # Example    visited.push 'caught'; "recovered from #{e.message}"
         .catch((e) -> visited.push 'caught'; "recovered from #{e.message}")
+        # Callback · .then
+        # Append the next entry to visited in encounter order so error propagation: a rejection skips
+        # every then until a catch; a catch can recover with a value can inspect what happened during
+        # the callback.
+        # Example    visited.push 'continues'; v
         .then((v) -> visited.push 'continues'; v)
       expect(recovered).toBe 'recovered from boom'
       expect(visited).toEqual ['caught', 'continues']
 
+    # Test · then takes a rejection handler as its second argument, but it does not cover the fulfilment handler beside it
+    # Setup    seen = []
+    # Example    expect(seen).toEqual ['handler failed']
     it 'then takes a rejection handler as its second argument, but it does not cover the fulfilment handler beside it', ->
       seen = []
+      # Callback · Promise.resolve('ok').then
+      # Handle Promise.resolve('ok').then inside async.spec with v.
+      # Example    Promise.resolve('ok').then()
       handled = Promise.resolve('ok').then(((v) -> panic 'handler failed'), ((e) -> seen.push 'wrong place'))
+      # Callback · handled.catch
+      # Append the next entry to seen in encounter order so then takes a rejection handler as its
+      # second argument, but it does not cover the fulfilment handler beside it can inspect what
+      # happened during the callback.
+      # Example    seen.push e.message
       waitForIt handled.catch (e) -> seen.push e.message
       expect(seen).toEqual ['handler failed']
 
+    # Test · finally runs either way and passes the settled value or rejection through
+    # Setup    trail = []
+    # Example    expect(value).toBe 'v'
     it 'finally runs either way and passes the settled value or rejection through', ->
       trail = []
+      # Callback · later('v').finally
+      # Append the next entry to trail in encounter order so finally runs either way and passes the
+      # settled value or rejection through can inspect what happened during the callback.
+      # Example    trail.push 'cleanup after success'
       value = waitForIt later('v').finally -> trail.push 'cleanup after success'
       expect(value).toBe 'v'
+      # Callback · failLater('bad').finally
+      # Append the next entry to trail in encounter order so finally runs either way and passes the
+      # settled value or rejection through can inspect what happened during the callback.
+      # Example    trail.push 'cleanup after failure'
       failure = waitForIt failLater('bad').finally(-> trail.push 'cleanup after failure').catch (e) -> e.message
       expect(failure).toBe 'bad'
       expect(trail).toEqual ['cleanup after success', 'cleanup after failure']
 
+    # Test · Promise.all: results in input order, rejects as soon as one rejects
+    # Setup    ordered = waitForIt Promise.all [later('slow', 6), later('fast', 1), 'plain value']
+    # Example    expect(ordered).toEqual ['slow', 'fast', 'plain value']
     it 'Promise.all: results in input order, rejects as soon as one rejects', ->
       ordered = waitForIt Promise.all [later('slow', 6), later('fast', 1), 'plain value']
       expect(ordered).toEqual ['slow', 'fast', 'plain value']
       start = Date.now()
+      # Callback · failed
+      # In Promise.all: results in input order, rejects as soon as one rejects, the callback evaluates
+      # e.message.
+      # Example    e.message
       failed = waitForIt Promise.all([later('x', 50), failLater('early', 1)]).catch (e) -> e.message
       expect(failed).toBe 'early'
       expect(Date.now() - start < 45).toBe yes
 
+    # Test · Promise.race: the first to settle wins, which is how a timeout is written
+    # Setup    winner = waitForIt Promise.race [later('tortoise', 20), later('hare', 1)]
+    # Example    expect(winner).toBe 'hare'
     it 'Promise.race: the first to settle wins, which is how a timeout is written', ->
       winner = waitForIt Promise.race [later('tortoise', 20), later('hare', 1)]
       expect(winner).toBe 'hare'
+      # Function · timeout
+      # In Promise.race: the first to settle wins, which is how a timeout is written, timeout evaluates
+      # Promise.race [p, failLater("timed out after #{ms}ms", ms)].
+      # Example    timeout later('in time', 1), 20
       timeout = (p, ms) -> Promise.race [p, failLater("timed out after #{ms}ms", ms)]
       expect(waitForIt timeout later('in time', 1), 20).toBe 'in time'
+      # Callback · timeout(later('too slow', 30), 2).catch
+      # In Promise.race: the first to settle wins, which is how a timeout is written, the callback
+      # evaluates e.message.
+      # Example    e.message
       expect(waitForIt timeout(later('too slow', 30), 2).catch (e) -> e.message).toBe 'timed out after 2ms'
 
+    # Test · allSettled reports every outcome; any takes the first fulfilment and fails with an AggregateError
+    # Setup    report = waitForIt Promise.allSettled [later(1), failLater('nope'), later(3)]
+    # Example    expect(report.map (r) -> r.status).toEqual ['fulfilled', 'rejected', 'fulfilled']
     it 'allSettled reports every outcome; any takes the first fulfilment and fails with an AggregateError', ->
       report = waitForIt Promise.allSettled [later(1), failLater('nope'), later(3)]
+      # Callback · report.map
+      # In allSettled reports every outcome; any takes the first fulfilment and fails with an
+      # AggregateError, the callback evaluates r.status.
+      # Example    r.status
       expect(report.map (r) -> r.status).toEqual ['fulfilled', 'rejected', 'fulfilled']
       expect(report[1].reason.message).toBe 'nope'
       first = waitForIt Promise.any [failLater('a'), later('b', 3), later('c', 1)]
       expect(first).toBe 'c'
+      # Callback · Promise.any([failLater('x'), failLater('y')]).catch
+      # Pass e through unchanged to isolate the surrounding behavior of allSettled reports every
+      # outcome; any takes the first fulfilment and fails with an AggregateError.
+      # Example    e
       allFailed = waitForIt Promise.any([failLater('x'), failLater('y')]).catch (e) -> e
       expect(allFailed areYouA AggregateError).toBe yes
+      # Callback · allFailed.errors.map
+      # In allSettled reports every outcome; any takes the first fulfilment and fails with an
+      # AggregateError, the callback evaluates e.message.
+      # Example    e.message
       expect(allFailed.errors.map (e) -> e.message).toEqual ['x', 'y']
 
+    # Test · waitForIt is sugar over then: sequential awaits run one after another, waitForAll runs them together
+    # Setup    pending = 0
+    # Example    expect([a, b]).toEqual ['a', 'b']
     it 'waitForIt is sugar over then: sequential awaits run one after another, waitForAll runs them together', ->
       pending = 0
       peak = 0
+      # Function · tracked
+      # Keep the larger candidate at each comparison while calculating tracked.
+      # First step    pending += 1
+      # Example    tracked 'a', 3
       tracked = (v, ms) ->
         pending += 1
         peak = Math.max peak, pending
+        # Callback · later(v, ms).then
+        # In tracked, the callback evaluates pending -= 1; r.
+        # Example    pending -= 1; r
         later(v, ms).then (r) -> pending -= 1; r
       a = waitForIt tracked 'a', 3
       b = waitForIt tracked 'b', 3
@@ -323,20 +778,45 @@ describe 'ydkjs: Async & Performance', ->
       expect(both).toEqual ['c', 'd']
       expect(peak).toBe 2
 
+    # Test · a function with waitForIt returns a promise; its return value resolves it and a panic rejects it
+    # Setup    base = waitForIt later n
+    # Example    expect(p areYouA Promise).toBe yes
     it 'a function with waitForIt returns a promise; its return value resolves it and a panic rejects it', ->
+      # Function · compute
+      # Control when compute completes so a function with waitForIt returns a promise; its return value
+      # resolves it and a panic rejects it can observe the order of asynchronous work.
+      # In the body    base * 2
+      # Example    compute 4
       compute = (n) ->
         base = waitForIt later n
         base * 2
       p = compute 4
       expect(p areYouA Promise).toBe yes
       expect(waitForIt p).toBe 8
+      # Function · explode
+      # Control when explode completes so a function with waitForIt returns a promise; its return value
+      # resolves it and a panic rejects it can observe the order of asynchronous work.
+      # First step    waitForIt later nothing
+      # Example    explode()
       explode = ->
         waitForIt later nothing
         panic 'exploded'
+      # Callback · explode().catch
+      # In a function with waitForIt returns a promise; its return value resolves it and a panic
+      # rejects it, the callback evaluates e.message.
+      # Example    e.message
       expect(waitForIt explode().catch (e) -> e.message).toBe 'exploded'
 
+    # Test · attempt / onFail / regardless work across awaits, so promise errors read like synchronous ones
+    # Setup    trail = []
+    # Example    expect(waitForIt outcome()).toEqual ['got it', 'caught then failed', 'cleanup']
     it 'attempt / onFail / regardless work across awaits, so promise errors read like synchronous ones', ->
       trail = []
+      # Function · outcome
+      # Control when outcome completes so attempt / onFail / regardless work across awaits, so promise
+      # errors read like synchronous ones can observe the order of asynchronous work.
+      # First step    attempt
+      # Example    outcome()
       outcome = ->
         attempt
           v = waitForIt later 'got it'
@@ -352,9 +832,20 @@ describe 'ydkjs: Async & Performance', ->
     return
 
   # Chapter 4: Generators — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/async%20%26%20performance/ch4.md
+  # Suite · ch4 generators
+  # Run related cases under the same fixture and compiler options.
+  # Example    npm test -- --runInBand tdd/ydkjs/async.spec.mamba
   describe 'ch4 generators', ->
+    # Test · yield pauses a function; next resumes it, breaking run-to-completion on purpose
+    # Setup    log = []
+    # Example    expect(log).toEqual []
     it 'yield pauses a function; next resumes it, breaking run-to-completion on purpose', ->
       log = []
+      # Function · gen
+      # Collect the values in log in encounter order so yield pauses a function; next resumes it,
+      # breaking run-to-completion on purpose can inspect the full sequence.
+      # First step    log.push 'start'
+      # Example    gen()
       gen = ->
         log.push 'start'
         yield
@@ -370,7 +861,14 @@ describe 'ydkjs: Async & Performance', ->
       it_.next()
       expect(log).toEqual ['start', 'between', 'middle', 'end']
 
+    # Test · two-way messaging: yield sends a value out and receives the argument of the next call
+    # Setup    received = yield 'ready'
+    # Example    expect(g.next().value).toBe 'ready'
     it 'two-way messaging: yield sends a value out and receives the argument of the next call', ->
+      # Function · doubler
+      # Suspend at the ready signal and double the value supplied on resumption.
+      # In the body    yield received * 2
+      # Example    doubler()
       doubler = ->
         received = yield 'ready'
         yield received * 2
@@ -379,7 +877,13 @@ describe 'ydkjs: Async & Performance', ->
       expect(g.next(21).value).toBe 42
       expect(g.next().done).toBe yes
 
+    # Test · generating values: forEvery x from and Array.from drive the iterator to completion
+    # Setup    n = 1
+    # Example    expect(Array.from squares 4).toEqual [1, 4, 9, 16]
     it 'generating values: forEvery x from and Array.from drive the iterator to completion', ->
+      # Function · squares
+      # Generate one square per request through the specified limit.
+      # Example    squares 4
       squares = (limit) ->
         n = 1
         while n <= limit
@@ -393,7 +897,14 @@ describe 'ydkjs: Async & Performance', ->
       expect(seen).toEqual [1, 4, 9]
       expect((s for s from squares(2))).toEqual [1, 4]
 
+    # Test · an infinite generator is consumed lazily; the loop decides when to stop
+    # Setup    n = 0
+    # Example    expect(firstFive).toEqual [1, 2, 3, 4, 5]
     it 'an infinite generator is consumed lazily; the loop decides when to stop', ->
+      # Function · naturals
+      # Provide an unbounded sequence starting at one for a consumer that stops early.
+      # In the body    yield n += 1
+      # Example    naturals()
       naturals = ->
         n = 0
         loop
@@ -404,14 +915,26 @@ describe 'ydkjs: Async & Performance', ->
         firstFive.push n
       expect(firstFive).toEqual [1, 2, 3, 4, 5]
 
+    # Test · a generator object is its own iterator and iterable, and is spent after one pass
+    # Setup    g = (-> yield 1; yield 2; return)()
+    # Example    expect(g[Symbol.iterator]()).toBe g
     it 'a generator object is its own iterator and iterable, and is spent after one pass', ->
+      # Callback · (-> yield 1; yield 2; return)
+      # Handle (-> yield 1; yield 2; return) inside async.spec.
+      # Example    g = (-> yield 1; yield 2; return)()
       g = (-> yield 1; yield 2; return)()
       expect(g[Symbol.iterator]()).toBe g
       expect(Array.from g).toEqual [1, 2]
       expect(Array.from g).toEqual []
 
+    # Test · early termination: leaving a forEvery … from loop early calls return, so regardless blocks run
+    # Setup    cleaned = no
+    # Example    expect(taken).toEqual ['a', 'b']
     it 'early termination: leaving a forEvery … from loop early calls return, so regardless blocks run', ->
       cleaned = no
+      # Function · resource
+      # Yield successive values inside a protected region so early termination can trigger cleanup.
+      # Example    resource()
       resource = ->
         attempt
           yield 'a'
@@ -426,11 +949,22 @@ describe 'ydkjs: Async & Performance', ->
       expect(taken).toEqual ['a', 'b']
       expect(cleaned).toBe yes
 
+    # Test · yield from delegates to another iterable and evaluates to its return value
+    # Setup    yield 'i1'
+    # Example    expect(Array.from outer()).toEqual ['o1', 'i1', 'i2', 'got inner result', 'x', 'y']
     it 'yield from delegates to another iterable and evaluates to its return value', ->
+      # Function · inner
+      # Yield two intermediate values before returning a result to the delegating generator.
+      # In the body    'inner result'
+      # Example    inner()
       inner = ->
         yield 'i1'
         yield 'i2'
         'inner result'
+      # Function · outer
+      # Yield a leading value, delegate to the inner iterator and expose its final return value.
+      # First step    yield 'o1'
+      # Example    outer()
       outer = ->
         yield 'o1'
         got = yield from inner()
@@ -439,7 +973,14 @@ describe 'ydkjs: Async & Performance', ->
         return
       expect(Array.from outer()).toEqual ['o1', 'i1', 'i2', 'got inner result', 'x', 'y']
 
+    # Test · throwing into a generator: it.throw raises at the paused yield, where attempt / onFail can handle it
+    # Setup    attempt
+    # Example    expect(g.next().value).toBe 'waiting'
     it 'throwing into a generator: it.throw raises at the paused yield, where attempt / onFail can handle it', ->
+      # Function · guarded
+      # Suspend inside the handler so the test can inject an error at the yield point.
+      # In the body    'finished'
+      # Example    guarded()
       guarded = ->
         attempt
           yield 'waiting'
@@ -451,26 +992,60 @@ describe 'ydkjs: Async & Performance', ->
       expect(g.throw(make Error 'injected').value).toBe 'handled injected'
       expect(g.next()).toEqual {value: 'finished', done: yes}
 
+    # Test · generators + promises: a small runner yields promises and resumes with their values
+    # Setup    it_ = gen()
+    # Example    expect(waitForIt run flow).toBe 8
     it 'generators + promises: a small runner yields promises and resumes with their values', ->
+      # Function · run
+      # Start the generator and drive it through each suspended asynchronous operation.
+      # In the body    step()
+      # Example    run flow
       run = (gen) ->
         it_ = gen()
+        # Function · step
+        # Advance the iterator with the resolved value or deliver the rejection through its error path.
+        # Condition    if done then Promise.resolve value otherwise Promise.resolve(value).then step
+        # Example    step name, n + 1
         step = (input) ->
           {value, done} = it_.next input
           if done then Promise.resolve value otherwise Promise.resolve(value).then step
         step()
+      # Function · flow
+      # Control when flow completes so generators + promises: a small runner yields promises and
+      # resumes with their values can observe the order of asynchronous work.
+      # In the body    a + b
+      # Example    flow()
       flow = ->
         a = yield later 2
         b = yield later a * 3
         a + b
       expect(waitForIt run flow).toBe 8
 
+    # Test · the runner routes a rejection back into the generator as an exception
+    # Setup    it_ = gen()
+    # Example    expect(waitForIt run flow).toBe 'recovered: network down'
     it 'the runner routes a rejection back into the generator as an exception', ->
+      # Function · run
+      # Convert the iterator's sequence of yielded operations into a single completion result.
+      # In the body    step 'next'
+      # Example    run flow
       run = (gen) ->
         it_ = gen()
+        # Function · step
+        # Resume the iterator after each yielded promise settles and stop when the iterator is done.
+        # First step    {value, done} = it_[method] input
+        # Example    step name, n + 1
         step = (method, input) ->
           {value, done} = it_[method] input
+          # Callback · Promise.resolve(value).then
+          # Handle Promise.resolve(value).then inside step with v.
+          # Example    ((v) -> step 'next', v)
           if done then Promise.resolve value otherwise Promise.resolve(value).then ((v) -> step 'next', v), ((e) -> step 'throw', e)
         step 'next'
+      # Function · flow
+      # Coordinate asynchronous steps by yielding intermediate operations to the runner.
+      # In the body    "recovered: #{e.message}"
+      # Example    flow()
       flow = ->
         attempt
           yield failLater 'network down'
@@ -479,8 +1054,16 @@ describe 'ydkjs: Async & Performance', ->
           "recovered: #{e.message}"
       expect(waitForIt run flow).toBe 'recovered: network down'
 
+    # Test · concurrency with generators: two generators advanced by a round-robin scheduler interleave their steps
+    # Setup    log = []
+    # Example    expect(log).toEqual ['A1', 'B1', 'A2', 'B2', 'A3', 'B3']
     it 'concurrency with generators: two generators advanced by a round-robin scheduler interleave their steps', ->
       log = []
+      # Function · worker
+      # Collect the values in log in encounter order so concurrency with generators: two generators
+      # advanced by a round-robin scheduler interleave their steps can inspect the full sequence.
+      # First step    log.push "#{name}1"
+      # Example    worker 'A'
       worker = (name) ->
         log.push "#{name}1"
         yield
@@ -488,21 +1071,53 @@ describe 'ydkjs: Async & Performance', ->
         yield
         log.push "#{name}3"
         return
+      # Function · roundRobin
+      # Advance the iterators in turn so no single producer supplies all the results first.
+      # First step    active = gens.map (g) -> g()
+      # Example    roundRobin gens...
       roundRobin = (gens...) ->
+        # Callback · gens.map
+        # In roundRobin, the callback evaluates g().
+        # Example    g()
         active = gens.map (g) -> g()
         until active.length is 0
           active = (g for g in active when not g.next().done)
         return
+      # Callback · roundRobin
+      # Handle roundRobin inside async.spec.
+      # Example    roundRobin (-> worker 'A'), (-> worker 'B')
       roundRobin (-> worker 'A'), (-> worker 'B')
       expect(log).toEqual ['A1', 'B1', 'A2', 'B2', 'A3', 'B3']
 
+    # Test · thunks: a function with its arguments already applied, waiting only for the continuation
+    # Setup    thunkify = (fn, args...) -> (cb) -> fn args..., cb
+    # Example    expect(waitForIt make Promise (resolve) -> thunk resolve).toBe 5
     it 'thunks: a function with its arguments already applied, waiting only for the continuation', ->
+      # Function · thunkify
+      # Capture arguments now and defer the callback-style invocation until a callback arrives.
+      # Example    thunkify addLater, 2, 3
       thunkify = (fn, args...) -> (cb) -> fn args..., cb
+      # Function · addLater
+      # Add later.
+      # First step    setTimeout (-> cb a + b), 1
+      # Example    addLater a, b, cb
       addLater = (a, b, cb) -> setTimeout (-> cb a + b), 1
       thunk = thunkify addLater, 2, 3
+      # Callback · expect
+      # In thunks: a function with its arguments already applied, waiting only for the continuation,
+      # the callback evaluates thunk resolve.
+      # Example    thunk resolve
       expect(waitForIt make Promise (resolve) -> thunk resolve).toBe 5
 
+    # Test · async generators: a function with both yield and waitForIt, consumed with forEvery waitForIt x from
+    # Setup    page = 1
+    # Example    expect(seen).toEqual ['page 1', 'page 2', 'page 3']
     it 'async generators: a function with both yield and waitForIt, consumed with forEvery waitForIt x from', ->
+      # Function · pages
+      # Control when pages completes so async generators: a function with both yield and waitForIt,
+      # consumed with forEvery waitForIt x from can observe the order of asynchronous work.
+      # First step    page = 1
+      # Example    pages()
       pages = ->
         page = 1
         while page <= 3
@@ -514,7 +1129,15 @@ describe 'ydkjs: Async & Performance', ->
         seen.push p
       expect(seen).toEqual ['page 1', 'page 2', 'page 3']
 
+    # Test · an async generator is driven by next() returning promises of result objects
+    # Setup    yield waitForIt later 'tick'
+    # Example    expect(typeof g[Symbol.asyncIterator]).toBe 'function'
     it 'an async generator is driven by next() returning promises of result objects', ->
+      # Function · ticks
+      # Control when ticks completes so an async generator is driven by next() returning promises of
+      # result objects can observe the order of asynchronous work.
+      # First step    yield waitForIt later 'tick'
+      # Example    ticks()
       ticks = ->
         yield waitForIt later 'tick'
         yield waitForIt later 'tock'
@@ -528,12 +1151,23 @@ describe 'ydkjs: Async & Performance', ->
     return
 
   # Chapter 5: Program Performance — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/async%20%26%20performance/ch5.md
+  # Suite · ch5 program performance
+  # Includes a worker thread runs on another thread and talks through messages, typed arrays hold raw
+  # numbers of one fixed type.
+  # Example    npm test -- --runInBand tdd/ydkjs/async.spec.mamba
   describe 'ch5 program performance', ->
     {Worker} = require 'worker_threads'
 
+    # Test · a worker thread runs on another thread and talks through messages
+    # Setup    worker = make Worker source, {eval: yes}
+    # Example    expect(reply).toBe 42
     it 'a worker thread runs on another thread and talks through messages', ->
       source = "const {parentPort} = require('worker_threads'); parentPort.on('message', (n) => parentPort.postMessage(n * 2));"
       worker = make Worker source, {eval: yes}
+      # Callback · reply
+      # Resolve on the worker's first message and surface worker errors through the same promise.
+      # In the body    worker.postMessage 21
+      # Example    worker.once 'message', resolve
       reply = waitForIt make Promise (resolve, reject) ->
         worker.once 'message', resolve
         worker.once 'error', reject
@@ -541,10 +1175,17 @@ describe 'ydkjs: Async & Performance', ->
       waitForIt worker.terminate()
       expect(reply).toBe 42
 
+    # Test · messages are structured clones: the worker gets a copy, not the sender\'s object
+    # Setup    worker = make Worker source, {eval: yes}
+    # Example    expect(copy).toEqual {payload: [1, 2], touched: yes}
     it 'messages are structured clones: the worker gets a copy, not the sender\'s object', ->
       source = "const {parentPort} = require('worker_threads'); parentPort.on('message', (o) => { o.touched = true; parentPort.postMessage(o); });"
       worker = make Worker source, {eval: yes}
       original = {payload: [1, 2]}
+      # Callback · copy
+      # Receive the worker's copy of the value so the test can compare it with the original.
+      # In the body    worker.postMessage original
+      # Example    worker.once 'message', resolve
       copy = waitForIt make Promise (resolve, reject) ->
         worker.once 'message', resolve
         worker.once 'error', reject
@@ -554,11 +1195,18 @@ describe 'ydkjs: Async & Performance', ->
       expect(original.touched).toBe missing
       expect(copy.payload).not.toBe original.payload
 
+    # Test · shared memory: a SharedArrayBuffer is seen by both sides and Atomics updates it safely
+    # Setup    shared = make SharedArrayBuffer 4
+    # Example    expect(Atomics.load counter, 0).toBe 2000
     it 'shared memory: a SharedArrayBuffer is seen by both sides and Atomics updates it safely', ->
       shared = make SharedArrayBuffer 4
       counter = make Int32Array shared
       source = "const {parentPort} = require('worker_threads'); parentPort.on('message', (buf) => { const view = new Int32Array(buf); for (let i = 0; i < 1000; i++) Atomics.add(view, 0, 1); parentPort.postMessage('done'); });"
       worker = make Worker source, {eval: yes}
+      # Callback · waitForIt
+      # Wait for the worker acknowledgement before inspecting the effect of the transfer.
+      # In the body    worker.postMessage shared
+      # Example    worker.once 'message', resolve
       waitForIt make Promise (resolve, reject) ->
         worker.once 'message', resolve
         worker.once 'error', reject
@@ -568,32 +1216,64 @@ describe 'ydkjs: Async & Performance', ->
         Atomics.add counter, 0, 1
       expect(Atomics.load counter, 0).toBe 2000
 
+    # Test · typed arrays hold raw numbers of one fixed type
+    # Setup    bytes = make Uint8Array [250, 5]
+    # Example    expect(bytes[0]).toBe 4
     it 'typed arrays hold raw numbers of one fixed type', ->
       bytes = make Uint8Array [250, 5]
       bytes[0] += 10
       expect(bytes[0]).toBe 4
       floats = Float64Array.from [0.5, 1.5]
+      # Callback · floats.reduce
+      # Evaluate the arithmetic expression a + b with the operands supplied by typed arrays hold raw
+      # numbers of one fixed type.
+      # Example    a + b
       expect(floats.reduce (a, b) -> a + b).toBe 2
       expect(bytes.byteLength).toBe 2
       expect(floats.byteLength).toBe 16
 
+    # Test · chunking long work across turns keeps the loop responsive to other callbacks
+    # Setup    log = []
+    # Example    expect(waitForIt done).toBe 55
     it 'chunking long work across turns keeps the loop responsive to other callbacks', ->
       log = []
       total = 0
+      # Function · processChunked
+      # Process chunked.
+      # In the body    work 0
+      # Example    processChunked [1..10], 4
       processChunked = (items, size) ->
+        # Callback · make
+        # Collect the values in log in encounter order so processChunked can inspect the full sequence.
+        # In the body    work 0
+        # Example    forEvery n in items[start...start + size]
         make Promise (resolve) ->
+          # Function · work
+          # Collect the values in log in encounter order so processChunked can inspect the full
+          # sequence.
+          # First step    forEvery n in items[start...start + size]
+          # Example    work start + size
           work = (start) ->
             forEvery n in items[start...start + size]
               total += n
             log.push "chunk #{start}"
+            # Callback · setTimeout
+            # Handle setTimeout inside work.
+            # Example    setTimeout()
             if start + size < items.length then setTimeout (-> work start + size), 0 otherwise resolve total
           work 0
       done = processChunked [1..10], 4
+      # Callback · setTimeout
+      # Handle setTimeout inside async.spec.
+      # Example    setTimeout (-> log.push 'other work'), 0
       setTimeout (-> log.push 'other work'), 0
       expect(waitForIt done).toBe 55
       # the first chunk ran synchronously and queued the second before the other timer was queued
       expect(log).toEqual ['chunk 0', 'chunk 4', 'other work', 'chunk 8']
 
+    # Test · waitForAll finishes in about the time of the slowest task, not the sum
+    # Setup    start = performance.now()
+    # Example    expect(sequential > concurrent).toBe yes
     it 'waitForAll finishes in about the time of the slowest task, not the sum', ->
       start = performance.now()
       waitForAll [later(1, 15), later(2, 15), later(3, 15)]
@@ -608,18 +1288,41 @@ describe 'ydkjs: Async & Performance', ->
     return
 
   # Chapter 6: Benchmarking & Tuning — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/async%20%26%20performance/ch6.md
+  # Suite · ch6 benchmarking and tuning
+  # Includes performance.now is monotonic and finer than Date.now.
+  # Example    npm test -- --runInBand tdd/ydkjs/async.spec.mamba
   describe 'ch6 benchmarking and tuning', ->
+    # Test · a single timing is noise: take several samples and compare the best of each
+    # Setup    start = performance.now()
+    # Example    expect(bestOf(heavy, 3) >= bestOf(light, 3)).toBe yes
     it 'a single timing is noise: take several samples and compare the best of each', ->
+      # Function · time
+      # Measure one synchronous invocation using the difference between two monotonic timestamps.
+      # In the body    performance.now() - start
+      # Example    time fn
       time = (fn) ->
         start = performance.now()
         fn()
         performance.now() - start
+      # Function · bestOf
+      # In a single timing is noise: take several samples and compare the best of each, bestOf
+      # evaluates Math.min (time fn for _ in [1..samples]).
+      # Example    bestOf(heavy, 3)
       bestOf = (fn, samples) -> Math.min (time fn for _ in [1..samples])...
+      # Function · light
+      # Sum a small fixed range for the lighter timing comparison.
+      # Example    light()
       light = -> [1..100].reduce (a, b) -> a + b
+      # Function · heavy
+      # Sum a larger range to give the timing comparison more work per call.
+      # Example    heavy()
       heavy = -> [1..100000].reduce (a, b) -> a + b
       expect(bestOf(heavy, 3) >= bestOf(light, 3)).toBe yes
       expect(typeof bestOf(light, 3)).toBe 'number'
 
+    # Test · performance.now is monotonic and finer than Date.now
+    # Setup    a = performance.now()
+    # Example    expect(b >= a).toBe yes
     it 'performance.now is monotonic and finer than Date.now', ->
       a = performance.now()
       b = performance.now()
@@ -628,20 +1331,41 @@ describe 'ydkjs: Async & Performance', ->
       expect(performance.timeOrigin > 0).toBe yes
       expect(Math.abs(performance.timeOrigin + performance.now() - Date.now()) < 1000).toBe yes
 
+    # Test · correctness first: two implementations must agree before one is called faster
+    # Setup    total = 0
+    # Example    expect((sumLoop xs for xs in inputs)).toEqual (sumReduce xs for xs in inputs)
     it 'correctness first: two implementations must agree before one is called faster', ->
+      # Function · sumLoop
+      # Accumulate the input values with an explicit loop for comparison with reduction.
+      # Example    sumLoop xs
       sumLoop = (xs) ->
         total = 0
         forEvery x in xs
           total += x
         total
+      # Function · sumReduce
+      # Use a zero-seeded reduction to compute the same total as the loop.
+      # Example    sumReduce xs
       sumReduce = (xs) -> xs.reduce ((a, b) -> a + b), 0
       inputs = [[], [1], [1, 2, 3], [-5, 5, 10]]
       expect((sumLoop xs for xs in inputs)).toEqual (sumReduce xs for xs in inputs)
 
+    # Test · memoisation trades memory for repeated work: the second call costs nothing
+    # Setup    computed = 0
+    # Example    expect(results).toEqual [9, 9, 9, 16]
     it 'memoisation trades memory for repeated work: the second call costs nothing', ->
       computed = 0
+      # Function · slowSquare
+      # In memoisation trades memory for repeated work: the second call costs nothing, slowSquare
+      # evaluates computed += 1; n * n.
+      # Example    slowSquare n
       slowSquare = (n) -> computed += 1; n * n
       memo = make Map
+      # Function · fast
+      # Track visited values with memo.has to avoid repeating work while evaluating memoisation trades
+      # memory for repeated work: the second call costs nothing.
+      # In the body    v
+      # Example    fast n
       fast = (n) ->
         return memo.get n if memo.has n
         v = slowSquare n
@@ -651,25 +1375,63 @@ describe 'ydkjs: Async & Performance', ->
       expect(results).toEqual [9, 9, 9, 16]
       expect(computed).toBe 2
 
+    # Test · deep recursion overflows the stack; there is no tail-call optimisation to rely on
+    # Setup    countDown = (n) -> if n is 0 then 'bottom' otherwise countDown n - 1
+    # Example    expect(countDown 100).toBe 'bottom'
     it 'deep recursion overflows the stack; there is no tail-call optimisation to rely on', ->
+      # Function · countDown
+      # Check n is 0 then 'bottom' otherwise countDown n - 1 before continuing in async.spec.
+      # Condition    if n is 0 then 'bottom' otherwise countDown n - 1
+      # Example    countDown n - 1
       countDown = (n) -> if n is 0 then 'bottom' otherwise countDown n - 1
       expect(countDown 100).toBe 'bottom'
+      # Callback · expect
+      # Invoke the operation inside the error assertion for “deep recursion overflows the stack; there
+      # is no tail-call optimisation to rely on” so a missing exception fails the test.
+      # Example    countDown 1000000
       expect(-> countDown 1000000).toThrow RangeError
 
+    # Test · a trampoline turns tail recursion into a loop that runs at any depth
+    # Setup    result = fn args...
+    # Example    expect(sumTo 10).toBe 55
     it 'a trampoline turns tail recursion into a loop that runs at any depth', ->
+      # Function · trampoline
+      # Invoke the supplied function in a trampoline turns tail recursion into a loop that runs at any
+      # depth with the arguments shown below so the fixture can observe its behavior.
+      # First step    result = fn args...
+      # Example    trampoline step
       trampoline = (fn) ->
+        # Callback · args...
+        # Invoke the supplied function in trampoline with the arguments shown below so the fixture can
+        # observe its behavior.
+        # Example    result = fn args...
         (args...) ->
           result = fn args...
           while typeof result is 'function'
             result = result()
           result
+      # Function · step
+      # Check n is 0 then acc otherwise (-> step n - 1, acc + n) before continuing in async.spec.
+      # Condition    if n is 0 then acc otherwise (-> step n - 1, acc + n)
+      # Example    step name, n + 1
       step = (n, acc = 0) -> if n is 0 then acc otherwise (-> step n - 1, acc + n)
       sumTo = trampoline step
       expect(sumTo 10).toBe 55
       expect(sumTo 200000).toBe 200000 * 200001 / 2
 
+    # Test · measure the real thing: a micro-benchmark of an expression the engine can fold proves nothing
+    # Setup    folded = -> 2 * 3 * 7
+    # Example    expect(folded()).toBe computed 2, 3, 7
     it 'measure the real thing: a micro-benchmark of an expression the engine can fold proves nothing', ->
+      # Function · folded
+      # In measure the real thing: a micro-benchmark of an expression the engine can fold proves
+      # nothing, folded evaluates 2 * 3 * 7.
+      # Example    folded()
       folded = -> 2 * 3 * 7
+      # Function · computed
+      # In measure the real thing: a micro-benchmark of an expression the engine can fold proves
+      # nothing, computed evaluates a * b * c.
+      # Example    computed 2, 3, 7
       computed = (a, b, c) -> a * b * c
       expect(folded()).toBe computed 2, 3, 7
       # the only honest check is on the result; timing a constant expression measures the harness

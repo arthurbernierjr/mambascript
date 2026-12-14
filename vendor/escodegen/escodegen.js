@@ -150,6 +150,7 @@
         BitwiseSHIFT: 10,
         Additive: 11,
         Multiplicative: 12,
+        Exponentiation: 12.5,
         Unary: 13,
         Await: 13,
         Postfix: 14,
@@ -183,6 +184,7 @@
         '>>>': Precedence.BitwiseSHIFT,
         '+': Precedence.Additive,
         '-': Precedence.Additive,
+        '**': Precedence.Exponentiation,
         '*': Precedence.Multiplicative,
         '%': Precedence.Multiplicative,
         '/': Precedence.Multiplicative
@@ -988,8 +990,9 @@
 
             allowIn |= (currentPrecedence < precedence);
 
+            // Exponentiation associates right and forbids a bare unary base.
             fragment = generateExpression(expr.left, {
-                precedence: currentPrecedence,
+                precedence: expr.operator === '**' ? Precedence.Postfix : currentPrecedence,
                 allowIn: allowIn,
                 allowCall: true
             });
@@ -1003,7 +1006,7 @@
             }
 
             fragment = generateExpression(expr.right, {
-                precedence: currentPrecedence + 1,
+                precedence: expr.operator === '**' ? currentPrecedence : currentPrecedence + 1,
                 allowIn: allowIn,
                 allowCall: true
             });

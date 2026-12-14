@@ -1,55 +1,103 @@
+# MambaScript · scope.spec.mamba
+# Exercise scope through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/scope.spec.mamba
+
 # Scope: how MambaScript declares variables, closures, loop variables, shadowing (there is none),
 # catch variables, helpers not colliding with user names, and this.
 {parsers, run, first, evaluate, code, agree} = require './_support'
 
+# Suite · scope (%s)
+# Includes all variables of a function are declared once at its top, an assignment inside a function
+# never shadows an outer variable.
+# Example    npm test -- --runInBand tdd/lang/scope.spec.mamba
 describe.each(parsers) 'scope (%s)', (parser) ->
+  # Test · all variables of a function are declared once at its top
+  # Inspect declarations across assignments to catch duplicated bindings in emitted functions.
+  # Example    npm test -- --runInBand tdd/lang/scope.spec.mamba
   it 'all variables of a function are declared once at its top', ->
     expect(code "f = ->\n  a = 1\n  if a then b = 2\n  c = 3", parser).toMatch /function \(\) \{\n\s+var a, b, c;/
 
+  # Test · an assignment inside a function never shadows an outer variable
+  # Setup    src = "x = 'outer'\nf = -> x = 'inner'\nf()\npresent x"
+  # Example    expect(first src, parser).toBe 'inner'
   it 'an assignment inside a function never shadows an outer variable', ->
     src = "x = 'outer'\nf = -> x = 'inner'\nf()\npresent x"
     expect(first src, parser).toBe 'inner'
 
+  # Test · parameters are local even when an outer variable has the same name
+  # Setup    src = "x = 'outer'\nf = (x) -> x = 'param'\nf 1\npresent x"
+  # Example    expect(first src, parser).toBe 'outer'
   it 'parameters are local even when an outer variable has the same name', ->
     src = "x = 'outer'\nf = (x) -> x = 'param'\nf 1\npresent x"
     expect(first src, parser).toBe 'outer'
 
+  # Test · do creates a fresh scope, which fixes closures in loops
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(first src, parser).toEqual [[3, 3, 3], [1, 2, 3]]
   it 'do creates a fresh scope, which fixes closures in loops', ->
     src = "fs = []\nforEvery i in [1, 2, 3]\n  fs.push -> i\ngs = []\nforEvery i in [1, 2, 3]\n  gs.push do (i) -> -> i\npresent [(f() for f in fs), (g() for g in gs)]"
     expect(first src, parser).toEqual [[3, 3, 3], [1, 2, 3]]
 
+  # Test · the loop variable is still visible after the loop
+  # Read the iteration binding after traversal to verify that it remains available in the enclosing
+  # function.
+  # Example    expect(first "seen = []\nforEvery n in [1, 2, 3]\n  seen.push n\npresent n", parser).toBe 3
   it 'the loop variable is still visible after the loop', ->
     expect(first "seen = []\nforEvery n in [1, 2, 3]\n  seen.push n\npresent n", parser).toBe 3
 
+  # Test · comprehension variables do not leak out of a function
+  # Setup    src = "f = -> (x for x in [1, 2])\nf()\npresent typeof x"
+  # Example    expect(first src, parser).toBe 'undefined'
   it 'comprehension variables do not leak out of a function', ->
     src = "f = -> (x for x in [1, 2])\nf()\npresent typeof x"
     expect(first src, parser).toBe 'undefined'
 
+  # Test · the onFail variable is an ordinary variable of the surrounding scope
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(first src, parser).toEqual ['e', 'e']
   it 'the onFail variable is an ordinary variable of the surrounding scope', ->
     src = "r = attempt\n  panic make Error 'e'\nonFail err\n  err.message\npresent [r, err.message]"
     expect(first src, parser).toEqual ['e', 'e']
 
+  # Test · user variables named like compiler helpers are left alone
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(first src, parser).toEqual ['mine', 2, 3, [2]]
   it 'user variables named like compiler helpers are left alone', ->
     src = "slice = 'mine'\nextend = 2\nhasOwnProperty = 3\n[a, rest...] = [1, 2]\npresent [slice, extend, hasOwnProperty, rest]"
     expect(first src, parser).toEqual ['mine', 2, 3, [2]]
 
+  # Test · generated names never collide with user names
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(first src, parser).toEqual ['user', 'user2', 1, [1]]
   it 'generated names never collide with user names', ->
     src = "cache$ = 'user'\naccum$ = 'user2'\no = {a: 1}\n{a} = o\nxs = (x for x in [1])\npresent [cache$, accum$, a, xs]"
     expect(first src, parser).toEqual ['user', 'user2', 1, [1]]
 
+  # Test · this at the top level is the module context; @ in a method is the receiver
+  # Setup    src = "o = {v: 1, get: -> @v}\npresent [o.get(), typeof this]"
+  # Example    expect(first src, parser).toEqual [1, 'object']
   it 'this at the top level is the module context; @ in a method is the receiver', ->
     src = "o = {v: 1, get: -> @v}\npresent [o.get(), typeof this]"
     expect(first src, parser).toEqual [1, 'object']
 
+  # Test · closures keep their variables alive
+  # Setup    src = "counter = ->\n  n = 0\n  -> n += 1\nc = counter()\nc()\nc()\npresent c()"
+  # Example    expect(first src, parser).toBe 3
   it 'closures keep their variables alive', ->
     src = "counter = ->\n  n = 0\n  -> n += 1\nc = counter()\nc()\nc()\npresent c()"
     expect(first src, parser).toBe 3
 
+  # Test · blueprint names are scoped like variables, inside functions too
+  # Inspect the generated JavaScript to catch changes in how the operator or expression is emitted.
+  # Example    expect(code "blueprint A\nf = -> blueprint B", parser).toMatch /^var A, f;/
   it 'blueprint names are scoped like variables, inside functions too', ->
     expect(code "blueprint A\nf = -> blueprint B", parser).toMatch /^var A, f;/
     expect(code "f = ->\n  blueprint B\n    m: -> 1\n  make B", parser).toMatch /function \(\) \{\n\s+var B;/
     expect(first "f = ->\n  blueprint B\n    m: -> 1\n  make B\npresent [f().m(), typeof B]", parser).toEqual [1, 'undefined']
 
+  # Test · parity
+  # Compare the two parsers on the same input to catch a change that only one parser accepts.
+  # Example    npm test -- --runInBand tdd/lang/scope.spec.mamba
   it 'parity', ->
     agree "x = 1\nf = (x) ->\n  y = x\n  do (y) -> y\ng = -> (z for z in w)\nattempt\n  h()\nonFail e\n  e"
   return

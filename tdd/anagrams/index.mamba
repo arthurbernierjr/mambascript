@@ -1,3 +1,7 @@
+# MambaScript · index.mamba
+# Support anagrams with the index module.
+# Entry points and helpers    anagrams :: String * String -> Boolean, cleanString :: String -> String
+
 # --- Directions
 # Check to see if two provided strings are anagrams of eachother.
 # One string is an anagram of another if it uses the same characters
@@ -8,9 +12,17 @@
 #   anagrams 'RAIL! SAFETY!', 'fairy tales' --> True
 #   anagrams 'Hi there', 'Bye there' --> False
 
+# Function · anagrams :: String * String -> Boolean
+# Compare the normalized strings so punctuation, capitalization and letter order do not decide the
+# result.
+# Example    anagrams :: String * String -> Boolean stringA, stringB
 anagrams :: String * String -> Boolean = (stringA, stringB) ->
   cleanString(stringA) is cleanString(stringB)
 
+# Function · cleanString :: String -> String
+# Normalize each input string before comparing its character order in the anagram check.
+# In the body    .join('')
+# Example    cleanString :: String -> String str
 cleanString :: String -> String = (str) ->
   str
     .replace(/[^\w]/g, '')

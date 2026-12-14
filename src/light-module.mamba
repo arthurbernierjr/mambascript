@@ -1,3 +1,8 @@
+# MambaScript · light-module.mamba
+# Expose the compiler pipeline without the runtime integrations. Browser, CLI and Node callers can
+# request individual stages.
+# Entry points and helpers    parserChoice
+
 # The compiler core: preprocess -> parse -> type check -> optimise -> compile
 # -> JavaScript. `module.mamba` adds MambaView, Decision, the stdlib and the
 # require hook on top of this. MambaView requires this file directly to avoid
@@ -6,16 +11,12 @@
 Diagnostics = require './diagnostics'
 Nodes = require './nodes'
 {Preprocessor} = require './preprocessor'
-Parser = require './parser'
 FastParser = require './fast-parser'
-TypeWalker = require './type-walker'
 {Optimiser} = require './optimiser'
 {Compiler} = require './compiler'
 reporter = require './reporter'
 {TypeError} = require './type-helpers'
-mscodegen = require '../vendor/mambacodegen/lib/mscodegen'
 escodegen = require '../vendor/escodegen/escodegen'
-ESMRewriter = require '../utils/esm'
 path = require 'path'
 
 pkg = require './../package.json'
@@ -36,20 +37,39 @@ TYPE_CHECK_MODES = ['off', 'warn', 'error']
 # `parser`, then the MAMBA_PARSER environment variable, then the default.
 PARSERS = ['peg', 'fast']
 DEFAULT_PARSER = 'fast'
+# Function · parserChoice
+# Pick the parser requested by the caller or the environment, falling back to the default compiler path.
+# Example    parserChoice options
 parserChoice = (options) ->
   name = options.parser ? process.env.MAMBA_PARSER ? DEFAULT_PARSER
   unless name in PARSERS
     throw new Error "parser must be one of #{PARSERS.join ', '} (got #{name})"
   name
 
+# Function · printTree
+# The printer returns plain text when name is absent. Only callers requesting a map
+# should pay for building and serializing mappings. Both paths use the same layout.
+# Example    printTree tree, nothing, {compact: yes}
+printTree = (jsAst, name, options = {}) ->
+  unless {}.hasOwnProperty.call jsAst, 'type'
+    jsAst = jsAst.toBasicObject()
+  # A relative output such as app.js is already a basename. Handle both
+  # separators even when a build tool runs on a different host platform.
+  targetName = options.sourceMapFile or (options.sourceMap and options.output and options.output.split(/[\\\/]/).pop())
+  escodegen.generate jsAst,
+    comment: not options.compact
+    sourceMapWithCode: yes
+    sourceMap: name
+    file: targetName or 'unknown'
+    format: if options.compact then escodegen.FORMAT_MINIFY else options.format ? escodegenFormat
+
 MambaScript =
 
   MambaScript: MambaScript
   Compiler: Compiler
   Optimiser: Optimiser
-  Parser: Parser
   FastParser: FastParser
-  parsers: {peg: Parser, fast: FastParser}
+  parsers: {fast: FastParser}
   defaultParser: DEFAULT_PARSER
   Preprocessor: Preprocessor
   Nodes: Nodes
@@ -74,6 +94,10 @@ MambaScript =
   #   literate      literate input
   #   persistScope  keep the type scope from the previous parse (REPL)
   #   parser        'fast' | 'peg' (default: MAMBA_PARSER or the built-in default)
+  # Function · parse
+  # Choose a parser, preserve requested positions and apply the configured type checks to the syntax
+  # tree.
+  # Example    tree = MambaScript.parse 'present 42', {typeCheck: 'error'}
   parse: (mamba, options = {}) ->
     mode = options.typeCheck ? 'warn'
     unless mode in TYPE_CHECK_MODES
@@ -85,6 +109,7 @@ MambaScript =
     errorSource = mamba
     try
       if which is 'peg'
+        Parser = require './parser'
         errorSource = Preprocessor.process mamba, literate: options.literate
         parsed = Parser.parse errorSource,
           raw: raw
@@ -100,11 +125,21 @@ MambaScript =
       Object.defineProperty parsed, 'sourceText', {value: errorSource, enumerable: no, configurable: yes}
       Object.defineProperty parsed, 'sourceFile', {value: file ? '<input>', enumerable: no, configurable: yes}
       unless mode is 'off'
+        TypeWalker = require './type-walker'
         TypeWalker.checkNodes parsed, persistScope: options.persistScope
         ctx = {file, source: errorSource}
+        # Callback · warn
+        # Send a type warning to the console when the caller has not installed its own diagnostic handler.
+        # Example    console.warn msg
         warn = options.warn ? (msg) -> console.warn msg
         if reporter.has_warnings()
-          warn reporter.reportWarnings ctx
+          # Both advisory forms can run an unintended call or read a loop
+          # target too early. In strict mode require an explicit grouping.
+          if mode is 'error'
+            reporter.errors.push item forEvery item in reporter.warnings
+            reporter.warnings.length = 0
+          otherwise
+            warn reporter.reportWarnings ctx
         if reporter.has_errors()
           if mode is 'error'
             throw new TypeError (reporter.report ctx), reporter.errors.slice(), file
@@ -113,7 +148,7 @@ MambaScript =
       return (if options.optimise then Optimiser.optimise parsed else parsed)
     catch e
       throw e if e instanceof TypeError
-      if e instanceof Parser.SyntaxError
+      if which is 'peg' and e instanceof Parser.SyntaxError
         # The PEG fallback only knows the position and the token it saw.
         column = (cleanMarkers "#{(errorSource.split '\n')[e.line - 1]}\n"[...e.column]).length
         found = if e.found? then humanReadable e.found else null
@@ -133,6 +168,8 @@ MambaScript =
           headline: headline
           why: 'The fallback parser (--parser peg) stopped here and cannot name the construct that is incomplete. Run without --parser peg for a precise message.'
           source: errorSource
+      # An implementation failure must never masquerade as a learner syntax error.
+      throw e if e instanceof ReferenceError or e instanceof RangeError or e instanceof globalThis.TypeError
       if which is 'peg' and not (e instanceof FastParser.SyntaxError)
         # preprocessor errors and other PEG-side failures: position when known, generic otherwise
         headline = "#{e.message}".split('\n')[0]
@@ -142,13 +179,14 @@ MambaScript =
         err.column = e.column ? 1
         throw Diagnostics.attach err,
           kind: 'SyntaxError'
-          code: 'MS1900'
+          code: e.code ? 'MS1900'
+          fix: e.fix
           file: file ? '<input>'
           line: err.line
           column: err.column
-          endColumn: err.column + 1
+          endColumn: err.column + (e.width ? 1)
           headline: headline
-          why: 'The fallback parser (--parser peg) stopped here and cannot name the construct that is incomplete. Run without --parser peg for a precise message.'
+          why: e.why ? 'The fallback parser (--parser peg) stopped here and cannot name the construct that is incomplete. Run without --parser peg for a precise message.'
           source: errorSource
       if e instanceof FastParser.SyntaxError
         throw Diagnostics.attach e,
@@ -167,6 +205,9 @@ MambaScript =
 
   # compile :: CS-AST * Options -> JS-AST (basic object)
   # options: bare, inScope, stdlibPath
+  # Function · compile
+  # Lower a parsed program to the JavaScript AST used by the printer.
+  # Example    ast = MambaScript.compile tree, {bare: yes}
   compile: (msAst, options) ->
     try
       (Compiler.compile msAst, options).toBasicObject()
@@ -184,30 +225,45 @@ MambaScript =
         fix: e.fix
         source: msAst.sourceText
 
+  # Function · compileTypedToCS
+  # Generate source text from the annotated syntax tree using the caller's printer options.
+  # Example    compileTypedToCS msAst, options
   compileTypedToCS: (msAst, options) ->
+    mscodegen = require '../vendor/mambacodegen/lib/mscodegen'
     mscodegen.generate msAst, options
 
-  jsWithSourceMap: (jsAst, name = 'unknown', options = {}) ->
-    unless {}.hasOwnProperty.call jsAst, 'type'
-      jsAst = jsAst.toBasicObject()
-    targetName = options.sourceMapFile or (options.sourceMap and options.output and (options.output.match /^.*[\\\/]([^\\\/]+)$/)?[1])
-    escodegen.generate jsAst,
-      comment: not options.compact
-      sourceMapWithCode: yes
-      sourceMap: name
-      file: targetName or 'unknown'
-      format: if options.compact then escodegen.FORMAT_MINIFY else options.format ? escodegenFormat
+  # Function · jsWithSourceMap
+  # Print the program with source mappings so debuggers can refer to the original MambaScript lines.
+  # Example    jsWithSourceMap jsAst, name, options
+  jsWithSourceMap: (jsAst, name = 'unknown', options) ->
+    printTree jsAst, name, options
 
+  # Function · jsEsm
+  # Print the compiled tree in native module form so a module loader can resolve its imports.
+  # Example    jsEsm jsAst, options
   jsEsm: (jsAst, options) ->
-    code = (@jsWithSourceMap jsAst, null, options).code
+    code = printTree jsAst, nothing, options
+    ESMRewriter = require '../utils/esm'
     ESMRewriter code
 
-  js: (jsAst, options) -> (@jsWithSourceMap jsAst, null, options).code
+  # Function · js
+  # Print a JavaScript syntax tree with the requested formatting options.
+  # Example    code = MambaScript.js ast
+  js: (jsAst, options) -> printTree jsAst, nothing, options
 
+  # Function · sourceMap
+  # Map generated JavaScript positions back to their MambaScript source positions.
+  # Example    sourceMap jsAst, name, options
   sourceMap: (jsAst, name, options) -> (@jsWithSourceMap jsAst, name, options).map
 
   # cs2js :: String * Options -> String   (whole pipeline, CommonJS output)
   # options.modules: 'cjs' (default) or 'esm' (import/export output; bare)
+  # Function · cs2js
+  # @reference api
+  # This convenience call takes MambaScript text and returns JavaScript text. It parses, translates
+  # and prints in order. Optimization defaults to on. Give each call a fresh options object because
+  # the compiler fills in defaults. The caller decides whether to run the result.
+  # Example    code = MambaScript.cs2js 'total = 2 + 3', {bare: yes}
   cs2js: (input, options = {}) ->
     options.optimise ?= on
     msAst = MambaScript.parse input, options
@@ -215,20 +271,39 @@ MambaScript =
     MambaScript.js jsAst, compact: options.compact
 
   # smoothCompile :: String * Options -> String   (ES module output; the old regex rewriter is gone)
+  # Function · smoothCompile
+  # Compile to an unwrapped ES module so the host bundler can resolve imports and exports.
+  # Example    @smoothCompile mamba, options
   smoothCompile: (input, options = {}) ->
     options.modules = 'esm'
     options.bare = true
     @cs2js input, options
-  # Register the Node loader hooks so `import './x.mamba'` works (node --import mambascript/esm does the same).
+  # Function · registerEsm
+  # Load the Node module hook on demand. Compiling a string does not itself register a loader.
+  # Example    registerEsm()
   registerEsm: -> require '../esm'
 
+  # Function · esCompile
+  # Forward the legacy ES compilation entry point to the same bare-module configuration.
+  # Example    esCompile mamba, options
   esCompile: (mamba, options = {}) ->
     @smoothCompile mamba, options
 
+  # Function · svelteCompile
+  # Produce JavaScript for a component script so the component compiler can process the surrounding markup.
+  # Example    svelteCompile input, options
   svelteCompile: (input, options = {}) ->
     options.optimise ?= on
     options.bare = true
     options.compact ?= true
     @cs2js input, options
 
+# Function · fallbackParser
+# Keep both public PEG aliases available without loading the generated
+# grammar during fast parses. Node caches the same module for both getters.
+# Example    MambaScript.Parser is MambaScript.parsers.peg
+fallbackParser = -> require './parser'
+descriptor = {enumerable: yes, configurable: yes, get: fallbackParser}
+Object.defineProperty MambaScript, 'Parser', descriptor
+Object.defineProperty MambaScript.parsers, 'peg', descriptor
 module.exports = MambaScript

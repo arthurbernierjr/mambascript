@@ -1,16 +1,34 @@
+# MambaScript · types-grammar.spec.mamba
+# Exercise types grammar through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/ydkjs/types-grammar.spec.mamba
+
 # Topics after "You Don't Know JS" by Kyle Simpson (https://github.com/getify/You-Dont-Know-JS), used under its CC BY-NC-ND 4.0 licence as a topic list only; all code and text here are original.
 # Book: Types & Grammar (1st edition). Each chapter below is one describe; every it runs real code.
 
 # the compiler itself, for the few tests that look at generated JavaScript or at compile-time errors
 MambaScript = require '../../lib/module'
+# Function · compile
+# Run MambaScript.parse on the compile input so types grammar can check how the compiler handles it.
+# In the body    MambaScript.js MambaScript.compile ast, {bare: yes}
+# Example    MambaScript.compile ast, {bare: yes}
 compile = (src) ->
   ast = MambaScript.parse src, {typeCheck: 'off', raw: yes, optimise: yes}
   MambaScript.js MambaScript.compile ast, {bare: yes}
 
+# Suite · ydkjs: Types & Grammar
+# Includes ch1 types, typeof names the seven primitive types and object.
+# Example    npm test -- --runInBand tdd/ydkjs/types-grammar.spec.mamba
 describe 'ydkjs: Types & Grammar', ->
 
   # Chapter 1: Types — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/types%20%26%20grammar/ch1.md
+  # Suite · ch1 types
+  # Includes typeof names the seven primitive types and object, typeof nothing is object, the historical
+  # exception.
+  # Example    npm test -- --runInBand tdd/ydkjs/types-grammar.spec.mamba
   describe 'ch1 types', ->
+    # Test · typeof names the seven primitive types and object
+    # Require 'string' as the exact result of typeof 'text'.
+    # Example    expect(typeof 'text').toBe 'string'
     it 'typeof names the seven primitive types and object', ->
       expect(typeof 'text').toBe 'string'
       expect(typeof 42).toBe 'number'
@@ -20,49 +38,94 @@ describe 'ydkjs: Types & Grammar', ->
       expect(typeof Symbol('tag')).toBe 'symbol'
       expect(typeof {}).toBe 'object'
 
+    # Test · typeof nothing is object, the historical exception
+    # Require 'object' as the exact result of typeof nothing.
+    # Example    expect(typeof nothing).toBe 'object'
     it 'typeof nothing is object, the historical exception', ->
       expect(typeof nothing).toBe 'object'
       # the reliable test for nothing combines the type check with falsiness
+      # Function · isNull
+      # In typeof nothing is object, the historical exception, isNull evaluates not v and typeof v is
+      # 'object'.
+      # Example    isNull nothing
       isNull = (v) -> not v and typeof v is 'object'
       expect(isNull nothing).toBe yes
       expect(isNull {}).toBe no
       expect(isNull 0).toBe no
 
+    # Test · functions are callable objects with a length
+    # Setup    twoArgs = (a, b) -> a + b
+    # Example    expect(typeof twoArgs).toBe 'function'
     it 'functions are callable objects with a length', ->
+      # Function · twoArgs
+      # Evaluate the arithmetic expression a + b with the operands supplied by functions are callable
+      # objects with a length.
+      # Example    twoArgs a, b
       twoArgs = (a, b) -> a + b
       expect(typeof twoArgs).toBe 'function'
       expect(twoArgs.length).toBe 2
       twoArgs.note = 'functions carry properties'
       expect(twoArgs.note).toBe 'functions carry properties'
 
+    # Test · arrays are objects; Array.isArray tells them apart
+    # Require 'object' as the exact result of typeof [1, 2].
+    # Example    expect(typeof [1, 2]).toBe 'object'
     it 'arrays are objects; Array.isArray tells them apart', ->
       expect(typeof [1, 2]).toBe 'object'
       expect(Array.isArray [1, 2]).toBe yes
       expect(Array.isArray {length: 2}).toBe no
 
+    # Test · values have types, variables do not: one variable may hold anything over time
+    # Setup    box = 1
+    # Example    expect(kinds).toEqual ['number', 'string', 'function']
     it 'values have types, variables do not: one variable may hold anything over time', ->
       box = 1
       kinds = [typeof box]
       box = 'now a string'
       kinds.push typeof box
+      # Function · box
+      # Supply the fixed value 'now a function' to isolate the behavior of values have types, variables
+      # do not: one variable may hold anything over time from varying input.
+      # Example    box()
       box = -> 'now a function'
       kinds.push typeof box
       expect(kinds).toEqual ['number', 'string', 'function']
 
+    # Test · undefined is a value a declared variable may hold; typeof of an undeclared name is also undefined
+    # Setup    declaredButEmpty = missing
+    # Example    expect(typeof declaredButEmpty).toBe 'undefined'
     it 'undefined is a value a declared variable may hold; typeof of an undeclared name is also undefined', ->
       declaredButEmpty = missing
       expect(typeof declaredButEmpty).toBe 'undefined'
       # the name below is never assigned anywhere in this file, so the compiler leaves it as a free reference
       expect(typeof neverDeclaredAnywhere).toBe 'undefined'
+      # Callback · expect
+      # Invoke the operation inside the error assertion for “undefined is a value a declared variable
+      # may hold; typeof of an undeclared name is also undefined” so a missing exception fails the
+      # test.
+      # Example    neverDeclaredAnywhere
       expect(-> neverDeclaredAnywhere).toThrow ReferenceError
 
+    # Test · the typeof guard lets a program feature-test a global without throwing
+    # Require 'fallback' as the exact result of helper().
+    # Example    expect(helper()).toBe 'fallback'
     it 'the typeof guard lets a program feature-test a global without throwing', ->
+      # Callback · helper
+      # Handle helper inside types-grammar.spec.
+      # Example    helper()
       helper = if typeof someOptionalGlobal isnt 'undefined' then someOptionalGlobal otherwise (-> 'fallback')
       expect(helper()).toBe 'fallback'
     return
 
   # Chapter 2: Values — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/types%20%26%20grammar/ch2.md
+  # Suite · ch2 values
+  # Includes arrays grow on demand and length counts up to the highest index, array-likes become real
+  # arrays with Array.from or a slice.
+  # Example    npm test -- --runInBand tdd/ydkjs/types-grammar.spec.mamba
   describe 'ch2 values', ->
+    # Test · arrays grow on demand and length counts up to the highest index
+    # Setup    list = []
+    # Example    expect(list.length).toBe 3
     it 'arrays grow on demand and length counts up to the highest index', ->
       list = []
       list[0] = 'a'
@@ -71,37 +134,72 @@ describe 'ydkjs: Types & Grammar', ->
       expect(list[1]).toBe missing
       expect(1 of list).toBe no
 
+    # Test · array-likes become real arrays with Array.from or a slice
+    # Setup    collect = -> Array.from arguments
+    # Example    expect(collect 1, 2, 3).toEqual [1, 2, 3]
     it 'array-likes become real arrays with Array.from or a slice', ->
+      # Function · collect
+      # In array-likes become real arrays with Array.from or a slice, collect evaluates Array.from
+      # arguments.
+      # Example    collect 1, 2, 3
       collect = -> Array.from arguments
       expect(collect 1, 2, 3).toEqual [1, 2, 3]
+      # Function · sliced
+      # In array-likes become real arrays with Array.from or a slice, sliced evaluates
+      # Array.prototype.slice.call arguments.
+      # Example    sliced 'x', 'y'
       sliced = -> Array.prototype.slice.call arguments
       expect(sliced 'x', 'y').toEqual ['x', 'y']
       expect(Array.from {length: 2, 0: 'p', 1: 'q'}).toEqual ['p', 'q']
 
+    # Test · strings are immutable and read-only by index; arrays are mutable
+    # Setup    word = 'mamba'
+    # Example    expect(word[0]).toBe 'm'
     it 'strings are immutable and read-only by index; arrays are mutable', ->
       word = 'mamba'
       expect(word[0]).toBe 'm'
       expect(word.length).toBe 5
+      # Callback · expect
+      # Invoke the operation inside the error assertion for “strings are immutable and read-only by
+      # index; arrays are mutable” so a missing exception fails the test.
+      # Example    `'use strict'; word[0] = 'M'`
       expect(-> `'use strict'; word[0] = 'M'`).toThrow TypeError
       letters = word.split ''
       letters[0] = 'M'
       expect(letters.join '').toBe 'Mamba'
       expect(word).toBe 'mamba'
 
+    # Test · array methods can be borrowed for strings when they do not mutate
+    # Setup    shout = Array.prototype.map.call 'abc', (ch) -> ch.toUpperCase()
+    # Example    expect(shout).toEqual ['A', 'B', 'C']
     it 'array methods can be borrowed for strings when they do not mutate', ->
+      # Callback · Array.prototype.map.call
+      # In array methods can be borrowed for strings when they do not mutate, the callback evaluates
+      # ch.toUpperCase().
+      # Example    ch.toUpperCase()
       shout = Array.prototype.map.call 'abc', (ch) -> ch.toUpperCase()
       expect(shout).toEqual ['A', 'B', 'C']
       reversed = Array.from('stop').reverse().join ''
       expect(reversed).toBe 'pots'
 
+    # Test · numbers are IEEE 754 doubles: 0.1 + 0.2 misses 0.3 by less than Number.EPSILON
+    # Require no as the exact result of 0.1 + 0.2 is 0.3.
+    # Example    expect(0.1 + 0.2 is 0.3).toBe no
     it 'numbers are IEEE 754 doubles: 0.1 + 0.2 misses 0.3 by less than Number.EPSILON', ->
       expect(0.1 + 0.2 is 0.3).toBe no
+      # Function · closeEnough
+      # Close enough.
+      # In the body    Math.abs(a - b) < Number.EPSILON
+      # Example    closeEnough 0.1 + 0.2, 0.3
       closeEnough = (a, b) -> Math.abs(a - b) < Number.EPSILON
       expect(closeEnough 0.1 + 0.2, 0.3).toBe yes
       expect(Number.MAX_SAFE_INTEGER).toBe 2 ** 53 - 1
       expect(Number.isSafeInteger 2 ** 53).toBe no
       expect(Number.isInteger 4.0).toBe yes
 
+    # Test · number formatting: toFixed, toPrecision, exponent and radix literals, separators
+    # Require '42.6' as the exact result of (42.567).toFixed 1.
+    # Example    expect((42.567).toFixed 1).toBe '42.6'
     it 'number formatting: toFixed, toPrecision, exponent and radix literals, separators', ->
       expect((42.567).toFixed 1).toBe '42.6'
       expect((42.567).toPrecision 3).toBe '42.6'
@@ -113,6 +211,9 @@ describe 'ydkjs: Types & Grammar', ->
       # differs from JavaScript: `.5` is a syntax error in MambaScript; the leading zero is required
       expect(0.5 * 2).toBe 1
 
+    # Test · NaN is the only value not equal to itself; Number.isNaN avoids the global isNaN trap
+    # Setup    notANumber = 2 / 'two'
+    # Example    expect(typeof notANumber).toBe 'number'
     it 'NaN is the only value not equal to itself; Number.isNaN avoids the global isNaN trap', ->
       notANumber = 2 / 'two'
       expect(typeof notANumber).toBe 'number'
@@ -122,6 +223,9 @@ describe 'ydkjs: Types & Grammar', ->
       expect(isNaN 'text').toBe yes
       expect(Object.is notANumber, NaN).toBe yes
 
+    # Test · negative zero exists, prints as 0, and only Object.is or division tells it apart
+    # Setup    negZero = -0
+    # Example    expect(String(negZero)).toBe '0'
     it 'negative zero exists, prints as 0, and only Object.is or division tells it apart', ->
       negZero = -0
       expect(String(negZero)).toBe '0'
@@ -129,10 +233,17 @@ describe 'ydkjs: Types & Grammar', ->
       expect(Object.is negZero, 0).toBe no
       expect(1 / negZero).toBe -Infinity
       expect(Math.round -0.4).toBe -0
+      # Function · isNegZero
+      # Evaluate n is 0 and 1 / n < 0 as the selection condition used by negative zero exists, prints
+      # as 0, and only Object.is or division tells it apart.
+      # Example    isNegZero -0
       isNegZero = (n) -> n is 0 and 1 / n < 0
       expect(isNegZero -0).toBe yes
       expect(isNegZero 0).toBe no
 
+    # Test · Infinity comes from overflow and division, and never comes back
+    # Require Infinity as the exact result of 1 / 0.
+    # Example    expect(1 / 0).toBe Infinity
     it 'Infinity comes from overflow and division, and never comes back', ->
       expect(1 / 0).toBe Infinity
       expect(-1 / 0).toBe -Infinity
@@ -141,12 +252,18 @@ describe 'ydkjs: Types & Grammar', ->
       expect(Number.isFinite Infinity).toBe no
       expect(Number.isFinite 1e308).toBe yes
 
+    # Test · Object.is is the strict identity test that handles NaN and -0
+    # Require yes as the exact result of Object.is NaN, NaN.
+    # Example    expect(Object.is NaN, NaN).toBe yes
     it 'Object.is is the strict identity test that handles NaN and -0', ->
       expect(Object.is NaN, NaN).toBe yes
       expect(Object.is 0, -0).toBe no
       expect(Object.is 'a', 'a').toBe yes
       expect(Object.is {}, {}).toBe no
 
+    # Test · primitives copy by value and objects copy by reference
+    # Setup    a = 2
+    # Example    expect(a).toBe 2
     it 'primitives copy by value and objects copy by reference', ->
       a = 2
       b = a
@@ -160,8 +277,18 @@ describe 'ydkjs: Types & Grammar', ->
       second = [9]
       expect(first).toEqual [1, 2, 3]
 
+    # Test · a function receives a copy of the reference, so emptying the array needs length = 0, not reassignment
+    # Setup    tryReplace = (arr) -> arr = [0]
+    # Example    expect(items).toEqual [1, 2, 3]
     it 'a function receives a copy of the reference, so emptying the array needs length = 0, not reassignment', ->
+      # Function · tryReplace
+      # Rebind the local array parameter to show that the caller still holds the original array.
+      # Example    tryReplace items
       tryReplace = (arr) -> arr = [0]
+      # Function · tryEmpty
+      # In a function receives a copy of the reference, so emptying the array needs length = 0, not
+      # reassignment, tryEmpty evaluates arr.length = 0.
+      # Example    tryEmpty items
       tryEmpty = (arr) -> arr.length = 0
       items = [1, 2, 3]
       tryReplace items
@@ -171,7 +298,14 @@ describe 'ydkjs: Types & Grammar', ->
     return
 
   # Chapter 3: Natives — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/types%20%26%20grammar/ch3.md
+  # Suite · ch3 natives
+  # Includes Object.prototype.toString reveals the internal class tag, unboxing: valueOf and arithmetic
+  # pull the primitive back out.
+  # Example    npm test -- --runInBand tdd/ydkjs/types-grammar.spec.mamba
   describe 'ch3 natives', ->
+    # Test · make String / Number / Boolean build object wrappers, not primitives
+    # Setup    wrapped = make String 'abc'
+    # Example    expect(typeof wrapped).toBe 'object'
     it 'make String / Number / Boolean build object wrappers, not primitives', ->
       wrapped = make String 'abc'
       expect(typeof wrapped).toBe 'object'
@@ -181,13 +315,23 @@ describe 'ydkjs: Types & Grammar', ->
       expect(wrapped is 'abc').toBe no
       expect(typeof make Number 7).toBe 'object'
 
+    # Test · a Boolean object wrapping false is still truthy, which is why the wrappers are avoided
+    # Setup    falseObject = make Boolean no
+    # Example    expect(branch).toBe 'truthy'
     it 'a Boolean object wrapping false is still truthy, which is why the wrappers are avoided', ->
       falseObject = make Boolean no
       branch = if falseObject then 'truthy' otherwise 'falsy'
       expect(branch).toBe 'truthy'
       expect(falseObject.valueOf()).toBe no
 
+    # Test · Object.prototype.toString reveals the internal class tag
+    # Setup    tag = (v) -> Object.prototype.toString.call(v)[8...-1]
+    # Example    expect(tag []).toBe 'Array'
     it 'Object.prototype.toString reveals the internal class tag', ->
+      # Function · tag
+      # In Object.prototype.toString reveals the internal class tag, tag evaluates
+      # Object.prototype.toString.call(v)[8...-1].
+      # Example    tag []
       tag = (v) -> Object.prototype.toString.call(v)[8...-1]
       expect(tag []).toBe 'Array'
       expect(tag /x/).toBe 'RegExp'
@@ -195,14 +339,24 @@ describe 'ydkjs: Types & Grammar', ->
       expect(tag missing).toBe 'Undefined'
       expect(tag 'text').toBe 'String'
       expect(tag make Date 0).toBe 'Date'
+      # Callback · tag
+      # Supply the fixed value 1 to isolate the behavior of Object.prototype.toString reveals the
+      # internal class tag from varying input.
+      # Example    1
       expect(tag -> 1).toBe 'Function'
 
+    # Test · boxing: primitives borrow methods from their prototype without becoming objects
+    # Require 'ABC' as the exact result of 'abc'.toUpperCase().
+    # Example    expect('abc'.toUpperCase()).toBe 'ABC'
     it 'boxing: primitives borrow methods from their prototype without becoming objects', ->
       expect('abc'.toUpperCase()).toBe 'ABC'
       expect((255).toString 16).toBe 'ff'
       expect(yes.toString()).toBe 'true'
       expect(typeof 'abc'.length).toBe 'number'
 
+    # Test · unboxing: valueOf and arithmetic pull the primitive back out
+    # Setup    n = make Number 10
+    # Example    expect(n + 5).toBe 15
     it 'unboxing: valueOf and arithmetic pull the primitive back out', ->
       n = make Number 10
       expect(n + 5).toBe 15
@@ -211,14 +365,25 @@ describe 'ydkjs: Types & Grammar', ->
       expect(s + 'y').toBe 'xy'
       expect(typeof (s + 'y')).toBe 'string'
 
+    # Test · Array(n) creates an empty array of that length; Array.of and Array.from fill one
+    # Setup    empty = Array 3
+    # Example    expect(empty.length).toBe 3
     it 'Array(n) creates an empty array of that length; Array.of and Array.from fill one', ->
       empty = Array 3
       expect(empty.length).toBe 3
       expect(0 of empty).toBe no
       expect(Array.of 3).toEqual [3]
+      # Callback · Array.from
+      # Evaluate the arithmetic expression i * 2 with the operands supplied by Array(n) creates an
+      # empty array of that length; Array.of and Array.from fill one.
+      # Example    i * 2
       expect(Array.from {length: 3}, (_, i) -> i * 2).toEqual [0, 2, 4]
       expect(make Array 'a', 'b').toEqual ['a', 'b']
 
+    # Test · Object() and Array() work as factories, but literals are the idiom
+    # Check the full result for “Object() and Array() work as factories, but literals are the idiom”,
+    # including the contents of any nested values.
+    # Example    expect(Object 1).toEqual make Number 1
     it 'Object() and Array() work as factories, but literals are the idiom', ->
       expect(Object 1).toEqual make Number 1
       fromLiteral = {k: 1}
@@ -226,6 +391,9 @@ describe 'ydkjs: Types & Grammar', ->
       fromCtor.k = 1
       expect(fromCtor).toEqual fromLiteral
 
+    # Test · RegExp objects: literals for fixed patterns, make RegExp for built patterns
+    # Setup    literal = /^ma+mba$/i
+    # Example    expect(literal.test 'MAAAMBA').toBe yes
     it 'RegExp objects: literals for fixed patterns, make RegExp for built patterns', ->
       literal = /^ma+mba$/i
       expect(literal.test 'MAAAMBA').toBe yes
@@ -240,6 +408,9 @@ describe 'ydkjs: Types & Grammar', ->
       ///
       expect(spaced.test '555-1234').toBe yes
 
+    # Test · Date objects: make Date for a point in time, Date.now for the timestamp
+    # Setup    epoch = make Date 0
+    # Example    expect(epoch.getTime()).toBe 0
     it 'Date objects: make Date for a point in time, Date.now for the timestamp', ->
       epoch = make Date 0
       expect(epoch.getTime()).toBe 0
@@ -247,6 +418,9 @@ describe 'ydkjs: Types & Grammar', ->
       expect(typeof Date.now()).toBe 'number'
       expect(make Date(2024, 0, 31).getMonth()).toBe 0
 
+    # Test · Error objects capture a message and a stack; panic with a string builds one
+    # Setup    caught = attempt
+    # Example    expect(caught areYouA Error).toBe yes
     it 'Error objects capture a message and a stack; panic with a string builds one', ->
       caught = attempt
         panic 'went wrong'
@@ -263,6 +437,9 @@ describe 'ydkjs: Types & Grammar', ->
         e
       expect(typed areYouA RangeError).toBe yes
 
+    # Test · Symbols are unique keys with an optional description; Symbol.for shares them by name
+    # Setup    a = Symbol 'id'
+    # Example    expect(a is b).toBe no
     it 'Symbols are unique keys with an optional description; Symbol.for shares them by name', ->
       a = Symbol 'id'
       b = Symbol 'id'
@@ -275,16 +452,29 @@ describe 'ydkjs: Types & Grammar', ->
       expect(Object.getOwnPropertySymbols(bag).length).toBe 1
       expect(bag[a]).toBe 'hidden'
 
+    # Test · native prototypes give every value its default behaviour, and can be used as empty defaults
+    # Require 0 as the exact result of Array.prototype.length.
+    # Example    expect(Array.prototype.length).toBe 0
     it 'native prototypes give every value its default behaviour, and can be used as empty defaults', ->
       expect(Array.prototype.length).toBe 0
       expect(Function.prototype()).toBe missing
       expect(String.prototype.length).toBe 0
+      # Function · withDefaults
+      # In native prototypes give every value its default behaviour, and can be used as empty defaults,
+      # withDefaults evaluates [list.length, pattern.source].
+      # Example    withDefaults()
       withDefaults = (list = Array.prototype, pattern = RegExp.prototype) -> [list.length, pattern.source]
       expect(withDefaults()).toEqual [0, '(?:)']
     return
 
   # Chapter 4: Coercion — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/types%20%26%20grammar/ch4.md
+  # Suite · ch4 coercion
+  # Includes and / or return one of their operands, not a boolean.
+  # Example    npm test -- --runInBand tdd/ydkjs/types-grammar.spec.mamba
   describe 'ch4 coercion', ->
+    # Test · to string: String(), toString, and the rules for arrays, objects and null
+    # Require '42' as the exact result of String 42.
+    # Example    expect(String 42).toBe '42'
     it 'to string: String(), toString, and the rules for arrays, objects and null', ->
       expect(String 42).toBe '42'
       expect(String nothing).toBe 'null'
@@ -295,19 +485,42 @@ describe 'ydkjs: Types & Grammar', ->
       expect((1e21).toString()).toBe '1e+21'
       expect(String -0).toBe '0'
 
+    # Test · JSON.stringify is a coercion with its own rules: undefined, functions and symbols vanish
+    # Require '{"a":1}' as the exact result of JSON.stringify {a: 1, b: missing, c: (-> 1), d: Symbol('s')}.
+    # Example    expect(JSON.stringify {a: 1, b: missing, c: (-> 1), d: Symbol('s')}).toBe '{"a":1}'
     it 'JSON.stringify is a coercion with its own rules: undefined, functions and symbols vanish', ->
+      # Function · c
+      # Work with local state in types-grammar.spec.
+      # Example    c()
       expect(JSON.stringify {a: 1, b: missing, c: (-> 1), d: Symbol('s')}).toBe '{"a":1}'
+      # Callback · expect
+      # Handle expect inside types-grammar.spec.
+      # Example    expect(JSON.stringify [missing, (-> 1)]).toBe '[null,null]'
       expect(JSON.stringify [missing, (-> 1)]).toBe '[null,null]'
       expect(JSON.stringify missing).toBe missing
       expect(JSON.stringify 'quote"me').toBe '"quote\\"me"'
 
+    # Test · toJSON customises what JSON.stringify sees; a replacer filters keys
+    # Require '{"name":"art"}' as the exact result of JSON.stringify account.
+    # Example    expect(JSON.stringify account).toBe '{"name":"art"}'
     it 'toJSON customises what JSON.stringify sees; a replacer filters keys', ->
+      # Function · toJSON
+      # In toJSON customises what JSON.stringify sees; a replacer filters keys, toJSON evaluates {name:
+      # @name}.
+      # Example    toJSON()
       account = {name: 'art', secret: 'hush', toJSON: -> {name: @name}}
       expect(JSON.stringify account).toBe '{"name":"art"}'
       expect(JSON.stringify {a: 1, b: 2, c: 3}, ['a', 'c']).toBe '{"a":1,"c":3}'
+      # Callback · JSON.stringify
+      # Check k is 'b' then missing otherwise v before continuing in types-grammar.spec.
+      # Condition    if k is 'b' then missing otherwise v
+      # Example    JSON.stringify()
       expect(JSON.stringify {a: 1, b: 2}, (k, v) -> if k is 'b' then missing otherwise v).toBe '{"a":1}'
       expect(JSON.stringify {a: [1]}, nothing, 2).toBe '{\n  "a": [\n    1\n  ]\n}'
 
+    # Test · to number: Number() on strings, booleans, null, undefined and empty or blank strings
+    # Require 42 as the exact result of Number '42'.
+    # Example    expect(Number '42').toBe 42
     it 'to number: Number() on strings, booleans, null, undefined and empty or blank strings', ->
       expect(Number '42').toBe 42
       expect(Number '  42  ').toBe 42
@@ -322,6 +535,9 @@ describe 'ydkjs: Types & Grammar', ->
       expect(Number [5]).toBe 5
       expect(Number [1, 2]).toBeNaN()
 
+    # Test · parseInt tolerates trailing garbage, stops at the first bad character, and takes a radix
+    # Require 42 as the exact result of parseInt '42px'.
+    # Example    expect(parseInt '42px').toBe 42
     it 'parseInt tolerates trailing garbage, stops at the first bad character, and takes a radix', ->
       expect(parseInt '42px').toBe 42
       expect(Number '42px').toBeNaN()
@@ -332,6 +548,9 @@ describe 'ydkjs: Types & Grammar', ->
       # parseInt turns its argument into a string first, so a tiny float becomes its exponent form
       expect(parseInt 0.0000005).toBe 5
 
+    # Test · a Date coerces to its timestamp through unary + or Number(), and to text through String()
+    # Setup    moment = make Date 86400000
+    # Example    expect(+moment).toBe 86400000
     it 'a Date coerces to its timestamp through unary + or Number(), and to text through String()', ->
       moment = make Date 86400000
       expect(+moment).toBe 86400000
@@ -340,6 +559,9 @@ describe 'ydkjs: Types & Grammar', ->
       expect(typeof String moment).toBe 'string'
       expect(String(moment).length > 20).toBe yes
 
+    # Test · unary + and - coerce to a number; subtraction coerces while + concatenates
+    # Require 3 as the exact result of +'3'.
+    # Example    expect(+'3').toBe 3
     it 'unary + and - coerce to a number; subtraction coerces while + concatenates', ->
       expect(+'3').toBe 3
       expect(-'3').toBe -3
@@ -353,26 +575,46 @@ describe 'ydkjs: Types & Grammar', ->
       expect(1 + 2 + '3').toBe '33'
       expect('1' + 2 + 3).toBe '123'
 
+    # Test · + with an array or object stringifies through valueOf then toString
+    # Require '1,23' as the exact result of [1, 2] + [3].
+    # Example    expect([1, 2] + [3]).toBe '1,23'
     it '+ with an array or object stringifies through valueOf then toString', ->
       expect([1, 2] + [3]).toBe '1,23'
       expect({} + '').toBe '[object Object]'
+      # Function · valueOf
+      # Supply the fixed value 40 to isolate the behavior of + with an array or object stringifies
+      # through valueOf then toString from varying input.
+      # Example    wrapped.valueOf()
       priced = {valueOf: -> 40, toString: -> 'forty'}
       expect(priced + 2).toBe 42
       expect(String priced).toBe 'forty'
       # differs from JavaScript: a template literal calls toString, but "#{x}" compiles to '' + x, which asks valueOf first
       expect("#{priced}").toBe '40'
       # a tagged template is a real template literal, so its substitutions go through toString
+      # Function · raw
+      # In + with an array or object stringifies through valueOf then toString, raw evaluates
+      # String.raw strings, values.
+      # Example    String.raw strings, values...
       raw = (strings, values...) -> String.raw strings, values...
       expect(raw"#{priced}").toBe 'forty'
 
+    # Test · to boolean: exactly these values are falsy, everything else is truthy
+    # Setup    falsy = [missing, nothing, no, 0, -0, NaN, '']
+    # Example    expect((Boolean v for v in falsy)).toEqual [no, no, no, no, no, no, no]
     it 'to boolean: exactly these values are falsy, everything else is truthy', ->
       falsy = [missing, nothing, no, 0, -0, NaN, '']
       expect((Boolean v for v in falsy)).toEqual [no, no, no, no, no, no, no]
+      # Callback · truthy
+      # Handle truthy inside types-grammar.spec.
+      # Example    truthy = ['0', 'false', ' ', [], {}, (-> 0), make Boolean(no), Infinity, -1]
       truthy = ['0', 'false', ' ', [], {}, (-> 0), make Boolean(no), Infinity, -1]
       expect((Boolean v for v in truthy)).toEqual [yes, yes, yes, yes, yes, yes, yes, yes, yes]
       expect(not not 'text').toBe yes
       expect(!!0).toBe no
 
+    # Test · and / or return one of their operands, not a boolean
+    # Require 'right' as the exact result of 'left' and 'right'.
+    # Example    expect('left' and 'right').toBe 'right'
     it 'and / or return one of their operands, not a boolean', ->
       expect('left' and 'right').toBe 'right'
       expect(0 and 'right').toBe 0
@@ -383,6 +625,9 @@ describe 'ydkjs: Types & Grammar', ->
       expect(0 ? 'default').toBe 0
       expect(nothing ? 'default').toBe 'default'
 
+    # Test · MambaScript compares strictly: is / isnt are ===; loose == only exists inside embedded JavaScript
+    # Require no as the exact result of '1' is 1.
+    # Example    expect('1' is 1).toBe no
     it 'MambaScript compares strictly: is / isnt are ===; loose == only exists inside embedded JavaScript', ->
       # differs from JavaScript: there is no `==` in MambaScript; `is` is always strict, so '1' is 1 is false
       expect('1' is 1).toBe no
@@ -394,6 +639,9 @@ describe 'ydkjs: Types & Grammar', ->
       expect(`null == undefined`).toBe yes
       expect(`0 == ''`).toBe yes
 
+    # Test · relational comparison: two strings compare alphabetically, anything else compares as numbers
+    # Require yes as the exact result of '10' < '9'.
+    # Example    expect('10' < '9').toBe yes
     it 'relational comparison: two strings compare alphabetically, anything else compares as numbers', ->
       expect('10' < '9').toBe yes
       expect(10 < '9').toBe no
@@ -401,35 +649,66 @@ describe 'ydkjs: Types & Grammar', ->
       expect('42' < 50).toBe yes
       expect(['a', 'B', 'c'].sort()).toEqual ['B', 'a', 'c']
       expect([10, 9, 1].sort()).toEqual [1, 10, 9]
+      # Callback · [10, 9, 1].sort
+      # Evaluate the arithmetic expression a - b with the operands supplied by relational comparison:
+      # two strings compare alphabetically, anything else compares as numbers.
+      # Example    a - b
       expect([10, 9, 1].sort (a, b) -> a - b).toEqual [1, 9, 10]
       # a comparison against NaN is always false, in both directions
       expect('x' < 1).toBe no
       expect('x' > 1).toBe no
       expect('x' >= 1).toBe no
 
+    # Test · string interpolation is explicit String coercion, and a Symbol refuses to coerce implicitly
+    # Setup    count = 3
+    # Example    expect("#{count} items").toBe '3 items'
     it 'string interpolation is explicit String coercion, and a Symbol refuses to coerce implicitly', ->
       count = 3
       expect("#{count} items").toBe '3 items'
       expect("#{[1, 2]}").toBe '1,2'
       expect("#{nothing}").toBe 'null'
       sym = Symbol 'tag'
+      # Callback · expect
+      # Invoke the operation inside the error assertion for “string interpolation is explicit String
+      # coercion, and a Symbol refuses to coerce implicitly” so a missing exception fails the test.
+      # Example    sym + ''
       expect(-> sym + '').toThrow TypeError
       expect(String sym).toBe 'Symbol(tag)'
     return
 
   # Chapter 5: Grammar — https://github.com/getify/You-Dont-Know-JS/blob/1st-ed/types%20%26%20grammar/ch5.md
+  # Suite · ch5 grammar
+  # Includes and / or short-circuit, so the right side runs only when needed, the compiler reports syntax
+  # errors before any code runs.
+  # Example    npm test -- --runInBand tdd/ydkjs/types-grammar.spec.mamba
   describe 'ch5 grammar', ->
+    # Test · every statement is an expression: if, consider and attempt produce values
+    # Setup    if score >= 90 then 'A' else if score >= 80 then 'B' otherwise 'C'
+    # Example    expect([grade(95), grade(85), grade(10)]).toEqual ['A', 'B', 'C']
     it 'every statement is an expression: if, consider and attempt produce values', ->
       # differs from JavaScript: a statement's completion value is not reachable in JavaScript; MambaScript lets if / consider / attempt be the right side of =
+      # Function · grade
+      # Check score >= 90 then 'A' else if score >= 80 then 'B' otherwise 'C' before continuing in
+      # types-grammar.spec.
+      # Condition    if score >= 90 then 'A' else if score >= 80 then 'B' otherwise 'C'
+      # Example    grade(95)
       grade = (score) ->
         if score >= 90 then 'A' else if score >= 80 then 'B' otherwise 'C'
       expect([grade(95), grade(85), grade(10)]).toEqual ['A', 'B', 'C']
+      # Function · sizeOf
+      # Choose the size label corresponding to the supplied count.
+      # In the body    otherwise 'many'
+      # Example    sizeOf(0)
       sizeOf = (n) ->
         consider n
           when 0 then 'none'
           when 1, 2 then 'few'
           otherwise 'many'
       expect([sizeOf(0), sizeOf(2), sizeOf(7)]).toEqual ['none', 'few', 'many']
+      # Function · safeParse
+      # Catch a parse failure at the boundary so malformed data can follow the fallback path.
+      # In the body    'invalid'
+      # Example    safeParse '{"ok":1}'
       safeParse = (text) ->
         attempt
           JSON.parse text
@@ -438,19 +717,32 @@ describe 'ydkjs: Types & Grammar', ->
       expect(safeParse '{"ok":1}').toEqual {ok: 1}
       expect(safeParse '{nope').toBe 'invalid'
 
+    # Test · an if that is not taken is worth undefined; a loop used as a value collects its body
+    # Setup    maybe = (flag) -> if flag then 'taken'
+    # Example    expect(maybe yes).toBe 'taken'
     it 'an if that is not taken is worth undefined; a loop used as a value collects its body', ->
+      # Function · maybe
+      # Check flag then 'taken' before continuing in types-grammar.spec.
+      # Condition    if flag then 'taken'
+      # Example    maybe yes
       maybe = (flag) -> if flag then 'taken'
       expect(maybe yes).toBe 'taken'
       expect(maybe no).toBe missing
       doubled = (n * 2 for n in [1, 2, 3])
       expect(doubled).toEqual [2, 4, 6]
       # a function that ends in a loop returns the collected list unless it returns explicitly
+      # Function · quiet
+      # End the loop with a bare return to prevent the collected values from escaping.
+      # Example    quiet()
       quiet = ->
         forEvery n in [1, 2]
           n
         return
       expect(quiet()).toBe missing
 
+    # Test · assignment is an expression whose value is the assigned value, and side effects are visible in order
+    # Setup    b = 0
+    # Example    expect([a, b]).toEqual [5, 4]
     it 'assignment is an expression whose value is the assigned value, and side effects are visible in order', ->
       b = 0
       a = (b = 4) + 1
@@ -460,11 +752,19 @@ describe 'ydkjs: Types & Grammar', ->
       expect(++i).toBe 3
       expect(i += 2).toBe 5
       trail = []
+      # Function · log
+      # Append the next entry to trail in encounter order so assignment is an expression whose value is
+      # the assigned value, and side effects are visible in order can inspect what happened during the
+      # callback.
+      # Example    log(1)
       log = (v) -> trail.push v; v
       total = log(1) + log(2) * log(3)
       expect(total).toBe 7
       expect(trail).toEqual [1, 2, 3]
 
+    # Test · operator precedence: * before +, comparisons before and, and before or, not binds tightest
+    # Require 7 as the exact result of 1 + 2 * 3.
+    # Example    expect(1 + 2 * 3).toBe 7
     it 'operator precedence: * before +, comparisons before and, and before or, not binds tightest', ->
       expect(1 + 2 * 3).toBe 7
       expect((1 + 2) * 3).toBe 9
@@ -476,6 +776,9 @@ describe 'ydkjs: Types & Grammar', ->
       expect(typeof 1 + 1).toBe 'number1'
       expect(typeof (1 + 1)).toBe 'number'
 
+    # Test · exponent, existential default and chained comparison have their own precedence
+    # Require 512 as the exact result of 2 ** 3 ** 2.
+    # Example    expect(2 ** 3 ** 2).toBe 512
     it 'exponent, existential default and chained comparison have their own precedence', ->
       expect(2 ** 3 ** 2).toBe 512
       expect((2 ** 3) ** 2).toBe 64
@@ -488,8 +791,15 @@ describe 'ydkjs: Types & Grammar', ->
       expect(1 < 3 < 2).toBe no
       expect(5 > 3 >= 3 > 1).toBe yes
 
+    # Test · and / or short-circuit, so the right side runs only when needed
+    # Setup    calls = 0
+    # Example    expect(calls).toBe 0
     it 'and / or short-circuit, so the right side runs only when needed', ->
       calls = 0
+      # Function · bump
+      # In and / or short-circuit, so the right side runs only when needed, bump evaluates calls += 1;
+      # yes.
+      # Example    bump()
       bump = -> calls += 1; yes
       no and bump()
       expect(calls).toBe 0
@@ -499,7 +809,14 @@ describe 'ydkjs: Types & Grammar', ->
       no or bump()
       expect(calls).toBe 2
 
+    # Test · the ternary is if / then / otherwise, and the postfix forms read like sentences
+    # Setup    label = (n) -> if n is 1 then 'one' otherwise 'many'
+    # Example    expect(label 1).toBe 'one'
     it 'the ternary is if / then / otherwise, and the postfix forms read like sentences', ->
+      # Function · label
+      # Check n is 1 then 'one' otherwise 'many' before continuing in types-grammar.spec.
+      # Condition    if n is 1 then 'one' otherwise 'many'
+      # Example    label 1
       label = (n) -> if n is 1 then 'one' otherwise 'many'
       expect(label 1).toBe 'one'
       expect(label 3).toBe 'many'
@@ -509,6 +826,9 @@ describe 'ydkjs: Types & Grammar', ->
       seen.push 'c' if 1 < 2
       expect(seen).toEqual ['a', 'c']
 
+    # Test · a newline ends a statement, so the classic ASI hazards are not hazards here
+    # Setup    a = 1
+    # Example    expect([a, b]).toEqual [1, 2]
     it 'a newline ends a statement, so the classic ASI hazards are not hazards here', ->
       # differs from JavaScript: JavaScript would read `a = 1 [b] = [2]` as one statement with ASI; MambaScript ends the statement at the newline
       a = 1
@@ -516,25 +836,50 @@ describe 'ydkjs: Types & Grammar', ->
       expect([a, b]).toEqual [1, 2]
       seen = []
       c = seen
+      # Callback · [1, 2].forEach
+      # Append the next entry to seen in encounter order so a newline ends a statement, so the classic
+      # ASI hazards are not hazards here can inspect what happened during the callback.
+      # Example    seen.push n
       [1, 2].forEach (n) -> seen.push n
       expect(c).toEqual [1, 2]
       # compiler: a statement that starts with a parenthesis, such as `(f)()` or `(d) = 4`, compiles with the fast
       # parser but the PEG parser fails with "v is not defined"; the suites avoid that form
       # a return followed by a newline returns nothing in both languages; MambaScript needs no semicolon
+      # Function · early
+      # Leave the function before the following expression can supply an implicit value.
+      # Example    early()
       early = ->
         return
         'unreachable'
       expect(early()).toBe missing
 
+    # Test · semicolons may join statements on one line; a leading dot continues a chain
+    # Setup    x = 1; y = 2; z = x + y
+    # Example    expect(z).toBe 3
     it 'semicolons may join statements on one line; a leading dot continues a chain', ->
       x = 1; y = 2; z = x + y
       expect(z).toBe 3
       total = [1, 2, 3, 4]
+        # Callback · [1, 2, 3, 4].filter
+        # In semicolons may join statements on one line; a leading dot continues a chain, the callback
+        # evaluates n % 2 is 0.
+        # Example    n % 2 is 0
         .filter((n) -> n % 2 is 0)
+        # Callback · [1, 2, 3, 4].filter((n) -> n % 2 is 0) .map
+        # Evaluate the arithmetic expression n * 10 with the operands supplied by semicolons may join
+        # statements on one line; a leading dot continues a chain.
+        # Example    n * 10
         .map((n) -> n * 10)
+        # Callback · .reduce
+        # Evaluate the arithmetic expression sum + n with the operands supplied by semicolons may join
+        # statements on one line; a leading dot continues a chain.
+        # Example    sum + n
         .reduce((sum, n) -> sum + n)
       expect(total).toBe 60
 
+    # Test · the compiler reports syntax errors before any code runs
+    # Setup    broken = attempt
+    # Example    expect(broken.name).toBe 'SyntaxError'
     it 'the compiler reports syntax errors before any code runs', ->
       broken = attempt
         compile "x = (1 + "
@@ -543,8 +888,14 @@ describe 'ydkjs: Types & Grammar', ->
       expect(broken.name).toBe 'SyntaxError'
       expect(typeof broken.line).toBe 'number'
       # an early error stops the whole file: no part of a broken program runs
+      # Callback · expect
+      # Reject a labeled break whose destination is outside the function.
+      # Example    compile "f = ->\n  bail outer"
       expect(-> compile "f = ->\n  bail outer").toThrow()
 
+    # Test · a regardless block runs last, after the try or the catch, and a return inside it wins
+    # Setup    order = []
+    # Example    expect(result).toBe 'from try'
     it 'a regardless block runs last, after the try or the catch, and a return inside it wins', ->
       # attempt as a value yields the body's (or onFail's) value; regardless only runs. The assignments
       # inside the blocks make the order visible.
@@ -560,6 +911,10 @@ describe 'ydkjs: Types & Grammar', ->
         order.push 'finally'
       expect(result).toBe 'from try'
       expect(order).toEqual ['try', 'finally']
+      # Function · bailed
+      # Record cleanup in regardless even when the attempted operation returns early.
+      # First step    attempt
+      # Example    bailed()
       bailed = ->
         attempt
           return 'returned'
@@ -569,8 +924,15 @@ describe 'ydkjs: Types & Grammar', ->
       expect(bailed()).toBe 'returned'
       expect(order[2]).toBe 'cleanup'
 
+    # Test · consider has no fallthrough: when lists its matches, otherwise is the default
+    # Setup    consider ch
+    # Example    expect((classify ch for ch in 'hi u')).toEqual ['consonant', 'vowel', 'space', 'vowel']
     it 'consider has no fallthrough: when lists its matches, otherwise is the default', ->
       # differs from JavaScript: a `when` branch never falls through into the next one, so there is no break to forget
+      # Function · classify
+      # Group several vowel spellings under a single character classification.
+      # In the body    otherwise 'consonant'
+      # Example    classify ch
       classify = (ch) ->
         consider ch
           when 'a', 'e', 'i', 'o', 'u' then 'vowel'
@@ -578,6 +940,10 @@ describe 'ydkjs: Types & Grammar', ->
           otherwise 'consonant'
       expect((classify ch for ch in 'hi u')).toEqual ['consonant', 'vowel', 'space', 'vowel']
       # without a subject, each when is a boolean test
+      # Function · bucket
+      # Use ordered conditions to classify a number by its sign.
+      # In the body    otherwise 'positive'
+      # Example    bucket(-1)
       bucket = (n) ->
         consider
           when n < 0 then 'negative'
@@ -585,6 +951,9 @@ describe 'ydkjs: Types & Grammar', ->
           otherwise 'positive'
       expect([bucket(-1), bucket(0), bucket(9)]).toEqual ['negative', 'zero', 'positive']
 
+    # Test · reserved words work as property names after a dot or inside braces
+    # Setup    config = {when: 'now', if: 'maybe', class: 'top', new: yes}
+    # Example    expect(config.when).toBe 'now'
     it 'reserved words work as property names after a dot or inside braces', ->
       config = {when: 'now', if: 'maybe', class: 'top', new: yes}
       expect(config.when).toBe 'now'
@@ -592,10 +961,18 @@ describe 'ydkjs: Types & Grammar', ->
       expect(config.class).toBe 'top'
       expect(config.new).toBe yes
 
+    # Test · strict mode is not switched on by the compiler: sloppy-mode rules apply unless embedded JavaScript opts in
+    # Compare the default receiver rules with an explicit strict directive in embedded JavaScript.
+    # Example    expect(compile "x = 1").not.toMatch /use strict/
     it 'strict mode is not switched on by the compiler: sloppy-mode rules apply unless embedded JavaScript opts in', ->
       # differs from JavaScript modules and classes, which are always strict: MambaScript output has no 'use strict',
       # so a plain function called bare sees the global object as this
       expect(compile "x = 1").not.toMatch /use strict/
+      # Function · bare
+      # Expose the actual receiver so “strict mode is not switched on by the compiler: sloppy-mode
+      # rules apply unless embedded JavaScript opts in” can distinguish bound calls from ordinary
+      # calls.
+      # Example    bare()
       bare = -> this
       expect(bare()).toBe globalThis
       strictBare = `(function () { 'use strict'; return this })`

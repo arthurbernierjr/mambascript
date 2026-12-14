@@ -6,7 +6,7 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const SRC = path.join(ROOT, 'src');
-const PEGJS = path.join(ROOT, 'tools', 'pegjs', 'bin', 'pegjs');
+const PEGJS = path.join(ROOT, 'scripts', 'peg-parser.mamba');
 const GRAMMAR = path.join(SRC, 'grammar.pegjs');
 
 function log(msg) { process.stdout.write(`[mamba-build] ${msg}\n`); }
@@ -30,7 +30,7 @@ function sourceFiles() {
 // Generate <outDir>/parser.js from src/grammar.pegjs with the vendored pegjs.
 function genParser(outDir) {
   fs.mkdirSync(outDir, { recursive: true });
-  const r = spawnSync(process.execPath, [PEGJS, '--cache', '--export-var', 'module.exports'], {
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'mamba'), PEGJS], {
     input: fs.readFileSync(GRAMMAR),
     maxBuffer: 64 * 1024 * 1024,
     encoding: 'utf8'
@@ -90,9 +90,9 @@ function diffDirs(a, b, { ignoreTrailingWs = false } = {}) {
 
 function writeEntryFiles() {
   const entries = {
-    'decision.js': "module.exports = require('./lib/decision');\n",
-    'stdlib.js': "module.exports = require('./lib/underscore');\n",
-    'mambaview.js': "module.exports = require('./lib/black');\n"
+    'decision.js': "// Expose the Decision element builder. Example    require('mambascript/decision')\nmodule.exports = require('./lib/decision');\n",
+    'stdlib.js': "// Expose the collection and utility functions. Example    require('mambascript/stdlib')\nmodule.exports = require('./lib/underscore');\n",
+    'mambaview.js': "// Expose the HTML template engine. Example    require('mambascript/mambaview')\nmodule.exports = require('./lib/black');\n"
   };
   for (const [name, body] of Object.entries(entries)) writeAtomic(path.join(ROOT, name), body);
 }

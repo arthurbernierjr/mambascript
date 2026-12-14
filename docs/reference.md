@@ -46,10 +46,12 @@ count. The first line of the file sets the base indentation. A statement ends
 at the end of its line unless the line ends with an operator (the right side
 continues on the next line at the same indentation), or the next line starts
 with `.` (the chain continues), or a bracket is still open. A line that
-starts with `.` continues the innermost expression: after a trailing callback
-written without parentheses, wrap the callback to chain past it
-(`.map((x) -> x * 2)` then `.filter(...)`; these native array methods demonstrate
-continuation syntax, while collection transformations ordinarily use `_.map` and `_.filter`). Several statements may share a
+starts with `.` continues the chain. In the 2.0.2 candidate, an indented
+`.map (x) -> x * 2` followed by `.filter (x) -> x > 2` filters the mapped array.
+For 2.0.0 and 2.0.1, wrap the callback as `.map((x) -> x * 2)`.
+Use `_.map` and `_.filter` for ordinary collection transformations.
+
+Several statements may share a
 line separated by `;`. Arguments may continue on indented lines inside
 parentheses, and an implicit object may continue below its call:
 
@@ -419,7 +421,7 @@ default:
 | `'k' of obj` | `'k' in obj` |
 | `obj has 'k'` | `'k' in obj` |
 | `x in [1, 2, 3]` | `x === 1 \|\| x === 2 \|\| x === 3` (array membership) |
-| `a ** b` | `Math.pow(a, b)` |
+| `a ** b` | native `a ** b` in the 2.0.2 candidate |
 | `a < b < c` | `a < b && b < c` (chained comparison) |
 
 ```mamba
@@ -476,9 +478,9 @@ before the point, so `0.5` not `.5`), hex `0xFF`, binary `0b1010`, octal
 is dropped. A whole number followed by `n` is a BigInt (`10n`, `0xFFn`,
 `9_007_199_254_740_993n`), printed verbatim so no digit is rounded; its type
 is `BigInt`, and mixing it with an `Int` in arithmetic is a type error
-(MS2007), because JavaScript throws at run time. `**` compiles to `Math.pow`,
-which does not accept BigInt; multiply, or call `BigInt` arithmetic in a backtick
-literal.
+(MS2007), because JavaScript throws at run time. In the 2.0.2 candidate, `2n ** 3n` produces
+`8n`. A BigInt exponent must be a nonnegative BigInt. In 2.0.0 and 2.0.1,
+use repeated multiplication because `Math.pow` rejects BigInts.
 
 ### Strings, ranges and regular expressions
 
@@ -930,6 +932,14 @@ and the fix):
 | MS2008 | a blueprint does not define a member of the struct it implements |
 | MS2009 | a member the type does not have |
 | MS2010 | an unknown type name |
+| MS2011 | a trailing condition controls the last field while the call still runs |
+| MS2012 | a referenced module is no longer available in the current scope |
+| MS2013 | a loop reads a name before the inner loop binds it |
+
+In the 2.0.2 candidate, MS2011 and MS2013 warn by default and stop a strict build.
+Use an indented guard to skip the call or parentheses around a conditional field
+to keep the call. In a chain of postfix loops the rightmost loop runs first.
+For a grid of rows, write `(cell forEvery cell in row forEvery row in grid)`.
 
 **Modules**
 

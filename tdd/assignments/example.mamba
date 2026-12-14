@@ -1,3 +1,6 @@
+# MambaScript · example.mamba
+# Support assignments with the example module.
+
 nonce = {}
 
 a  = 0

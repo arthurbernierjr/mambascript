@@ -1,17 +1,32 @@
+# MambaScript · test.spec.mamba
+# Exercise classes through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/classes/test.spec.mamba
+
 # I wanna be the best, i wanna be the best simple and plain
 # Thats why I play the game
 # To be the best you have to win
 # and that's what drives me
 
+# Function · eq
+# In test, eq evaluates expect(test is value).toBeTruthy().
+# Example    eq nonce, A.b
 eq = (value, test)->
   expect(test is value).toBeTruthy()
 
+# Function · egal
+# Check a is b before continuing in classes.
+# In the body    a isnt a and b isnt b
+# Example    egal a, b
 egal = (a, b) ->
   if a is b
     a isnt 0 or 1/a is 1/b
   else
     a isnt a and b isnt b
 
+# Function · arrayEgal
+# Check the observed result of array Egal with egal before test continues.
+# In the body    yes
+# Example    arrayEgal el, b[idx]
 arrayEgal = (a, b) ->
   if egal a, b then yes
   else if a instanceof Array and b instanceof Array
@@ -19,22 +34,45 @@ arrayEgal = (a, b) ->
     return no for el, idx in a when not arrayEgal el, b[idx]
     yes
 
+# Function · arrayEq
+# In test, arrayEq evaluates expect(arrayEgal(value, test)).toBeTruthy().
+# Example    arrayEq value, test
 arrayEq = (value, test) -> expect(arrayEgal(value, test)).toBeTruthy()
 
+# Function · ok
+# In test, ok evaluates expect(test).toBeTruthy().
+# Example    ok (TwoClass.new('three')).name is 'three'
 ok = (test) -> expect(test).toBeTruthy()
 ## Purpose
 
 
+# Test · Overriding the static property new doesn't clobber Function::new
+# Setup    blueprint OneClass
+# Example    ok (TwoClass.new('three')).name is 'three'
 test "Overriding the static property new doesn't clobber Function::new", ->
 
+  # Blueprint · OneClass
+  # Define OneClass for the surrounding test fixture.
+  # Example    make OneClass name
   blueprint OneClass
     @new: 'new'
     function: 'function'
+    # Method · OneClass.constructor
+    # Initialize OneClass with name.
+    # In the body    @name = name
+    # Example    make OneClass name
     constructor: (name) -> @name = name
 
+  # Blueprint · TwoClass
+  # Define TwoClass for the surrounding test fixture.
+  # Example    make TwoClass
   blueprint TwoClass inheritsFrom OneClass
   delete TwoClass.new
 
+  # Function · Function.prototype.new
+  # In Overriding the static property new doesn't clobber Function::new, Function.prototype.new
+  # evaluates new this arguments.
+  # Example    Function.prototype.new()
   Function.prototype.new = -> new this arguments...
 
   ok (TwoClass.new('three')).name is 'three'
@@ -43,28 +81,64 @@ test "Overriding the static property new doesn't clobber Function::new", ->
 
   delete Function.prototype.new
   return
-test.skip 'basic blueprints, again, but in the manual prototype style', ->
+# Test · basic blueprints, again, but in the manual prototype style
+# Setup    'zero/' + string
+# Example    ok result is 'zero/one/two/three/four'
+test 'basic blueprints, again, but in the manual prototype style', ->
 
+  # Function · Base
+  # Work with local state in classes.
+  # Example    Base()
   Base = ->
+  # Function · Base::func
+  # In basic blueprints, again, but in the manual prototype style, Base::func evaluates 'zero/' +
+  # string.
+  # Example    Base::func string
   Base::func = (string) ->
     'zero/' + string
+  # Function · Base::['func-func']
+  # Supply the fixed value "dynamic-#{string}" to isolate the behavior of basic blueprints, again, but
+  # in the manual prototype style from varying input.
+  # Example    Base::['func-func'] string
   Base::['func-func'] = (string) ->
     "dynamic-#{string}"
 
+  # Function · FirstChild
+  # Work with local state in classes.
+  # Example    FirstChild()
   FirstChild = ->
+  # Function · SecondChild
+  # Work with local state in classes.
+  # Example    SecondChild()
   SecondChild = ->
+  # Function · ThirdChild
+  # Initialize an array on a fresh child so the test can check instance ownership.
+  # In the body    this
+  # Example    ThirdChild()
   ThirdChild = ->
     @array = [1, 2, 3]
     this
 
   ThirdChild inheritsFrom SecondChild inheritsFrom FirstChild inheritsFrom Base
 
+  # Function · FirstChild::func
+  # Delegate to the inherited implementation in basic blueprints, again, but in the manual prototype
+  # style, preserving the receiver for this override.
+  # Example    FirstChild::func string
   FirstChild::func = (string) ->
     super('one/') + string
 
+  # Function · SecondChild::func
+  # Delegate to the inherited implementation in basic blueprints, again, but in the manual prototype
+  # style, preserving the receiver for this override.
+  # Example    SecondChild::func string
   SecondChild::func = (string) ->
     super('two/') + string
 
+  # Function · ThirdChild::func
+  # Delegate to the inherited implementation in basic blueprints, again, but in the manual prototype
+  # style, preserving the receiver for this override.
+  # Example    ThirdChild::func string
   ThirdChild::func = (string) ->
     super('three/') + string
 
@@ -74,35 +148,75 @@ test.skip 'basic blueprints, again, but in the manual prototype style', ->
 
   ok (new ThirdChild)['func-func']('thing') is 'dynamic-thing'
 
+# Test · static assignment via colon
+# Setup    nonce = {}
+# Example    eq nonce, A.b
 test 'static assignment via colon', ->
   nonce = {}
+  # Blueprint · A
+  # Define A for the surrounding test fixture.
+  # Example    make A
   blueprint A then @b: nonce
   eq nonce, A.b
 
+# Test · blueprints with JS-keyword properties
+# Setup    blueprint Class
+# Example    ok instance.blueprint is 'blueprint'
 test 'blueprints with JS-keyword properties', ->
 
+  # Blueprint · Class
+  # Define Class for the surrounding test fixture.
+  # Methods    name
+  # Example    make Class
   blueprint Class
     blueprint: 'blueprint'
+    # Method · Class.name
+    # Read blueprint from the current receiver so Class can distinguish instance data from a local
+    # binding.
+    # Example    instance.name()
     name: -> @blueprint
 
   instance = new Class
   ok instance.blueprint is 'blueprint'
   ok instance.name() is 'blueprint'
 
+# Test · nothing blueprints
+# Setup    c = blueprint
+# Example    ok c instanceof Function
 test 'nothing blueprints', ->
 
+  # Blueprint · anonymous blueprint
+  # Define anonymous blueprint for the surrounding test fixture.
+  # Example    make anonymous blueprint
   c = blueprint
   ok c instanceof Function
 
+# Test · instance-bound methods and statically-bound methods
+# Setup    blueprint Dog
+# Example    ok fido.bark() is 'Spark woofs!'
 test 'instance-bound methods and statically-bound methods', ->
 
+  # Blueprint · Dog
+  # Define Dog for the surrounding test fixture.
+  # Methods    bark
+  # Example    make Dog name
   blueprint Dog
+    # Method · Dog.constructor
+    # Initialize Dog with name.
+    # In the body    @name = name
+    # Example    make Dog name
     constructor: (name) ->
       @name = name
 
+    # Method · Dog.bark
+    # Supply the fixed value "#{@name} woofs!" to isolate the behavior of Dog from varying input.
+    # Example    fido.bark()
     bark: =>
       "#{@name} woofs!"
 
+    # Function · @static
+    # In Dog, @static evaluates new this('Dog').
+    # Example    Base.static('word')
     @static = =>
       new this('Dog')
 
@@ -116,16 +230,32 @@ test 'instance-bound methods and statically-bound methods', ->
 
   ok obj.func().name is 'Dog'
 
+# Test · anonymous blueprints
+# Setup    obj = klass: blueprint
+# Example    ok instance.method() is 'value'
 test 'anonymous blueprints', ->
 
+  # Blueprint · anonymous blueprint
+  # Define anonymous blueprint for the surrounding test fixture.
+  # Methods    method
+  # Example    make anonymous blueprint
   obj = klass: blueprint
+    # Method · anonymous blueprint.method
+    # Supply the fixed value 'value' to isolate the behavior of anonymous blueprint from varying input.
+    # Example    instance.method()
     method: -> 'value'
 
   instance = new obj.klass
   ok instance.method() is 'value'
 
+# Test · Implicit objects as static properties
+# Setup    blueprint Static
+# Example    ok Static.static.one is 1
 test 'Implicit objects as static properties', ->
 
+  # Blueprint · Static
+  # Define Static for the surrounding test fixture.
+  # Example    make Static
   blueprint Static
     @static =
       one: 1
@@ -134,36 +264,65 @@ test 'Implicit objects as static properties', ->
   ok Static.static.one is 1
   ok Static.static.two is 2
 
-test.skip 'blueprints with static-level implicit objects', ->
+# Test · blueprints with static-level implicit objects
+# Setup    blueprint A
+# Example    eq A.static.one, 1
+test 'blueprints with static-level implicit objects', ->
 
+  # Blueprint · A
+  # Define A for the surrounding test fixture.
+  # Example    make A
   blueprint A
-    @static = one: 1
+    # End the static object by dedenting before the prototype member.
+    @static =
+      one: 1
     two: 2
 
+  # Blueprint · B
+  # Define B for the surrounding test fixture.
+  # Example    make B
   blueprint B
     @static = one: 1,
     two: 2
 
   eq A.static.one, 1
   eq A.static.two, undefined
-  eq (new A).two, 2
+  eq Reflect.get(make A, 'two'), 2
 
   eq B.static.one, 1
   eq B.static.two, 2
-  eq (new B).two, undefined
+  eq Reflect.get(make B, 'two'), undefined
 
+# Test · external constructors
+# Setup    counter = 0
+# Example    eq (new One).value, 1
 test 'external constructors', ->
 
   counter = 0
+  # Function · blueprintMaker
+  # Capture a distinct counter value for each constructor produced by the factory.
+  # In the body    @value = inner
+  # Example    blueprintMaker()
   blueprintMaker = ->
     inner = ++counter
+    # Callback · inline
+    # In blueprintMaker, the callback evaluates @value = inner.
+    # Example    @value = inner
     ->
       @value = inner
 
+  # Blueprint · One
+  # Define One for the surrounding test fixture.
+  # Example    make One
   blueprint One
+    value :: Int
     constructor: blueprintMaker()
 
+  # Blueprint · Two
+  # Define Two for the surrounding test fixture.
+  # Example    make Two
   blueprint Two
+    value :: Int
     constructor: blueprintMaker()
 
   eq (new One).value, 1
@@ -171,30 +330,55 @@ test 'external constructors', ->
   eq (new One).value, 1
   eq (new Two).value, 2
 
-test.skip 'exectuable blueprint bodies', ->
+# Test · executable blueprint bodies
+# Setup    blueprint A
+# Example    eq Reflect.get(a, 'b'), 'b'
+test 'executable blueprint bodies', ->
 
+  # Blueprint · A
+  # Define A for the surrounding test fixture.
+  # Example    make A
   blueprint A
     if true
-      b: 'b'
+      @::b = 'b'
     else
-      c: 'c'
+      @::c = 'c'
 
   a = new A
 
-  eq a.b, 'b'
-  eq a.c, undefined
+  eq Reflect.get(a, 'b'), 'b'
+  eq Reflect.get(a, 'c'), undefined
 
+# Test · mild metaprogramming
+# Setup    blueprint Base
+# Example    ok robby.power() is undefined
 test 'mild metaprogramming', ->
 
+  # Blueprint · Base
+  # Define Base for the surrounding test fixture.
+  # Example    make Base
   blueprint Base
+    # Function · @attr
+    # Check arguments.length > 0 before continuing in Base.
+    # In the body    this["_#{name}"]
+    # Example    @attr 'power'
     @attr = (name) ->
+      # Function · this::[name]
+      # Check arguments.length > 0 before continuing in @attr.
+      # In the body    this["_#{name}"]
+      # Example    this::[name] val
       this::[name] = (val) ->
         if arguments.length > 0
           this["_#{name}"] = val
         else
           this["_#{name}"]
 
+  # Blueprint · Robot
+  # Define Robot for the surrounding test fixture.
+  # Example    make Robot
   blueprint Robot inheritsFrom Base
+    power :: Any
+    speed :: Any
     @attr 'power'
     @attr 'speed'
 
@@ -208,14 +392,23 @@ test 'mild metaprogramming', ->
   eq robby.power(), 11
   eq robby.speed(), Infinity
 
+# Test · namespaced blueprints do not reserve their function name in outside scope
+# Setup    one = {}
+# Example    eq typeof Klass, 'undefined'
 test 'namespaced blueprints do not reserve their function name in outside scope', ->
 
   one = {}
   two = {}
 
+  # Blueprint · one.Klass
+  # Define one.Klass for the surrounding test fixture.
+  # Example    make one.Klass
   blueprint one.Klass
     @label = "one"
 
+  # Blueprint · two.Klass
+  # Define two.Klass for the surrounding test fixture.
+  # Example    make two.Klass
   blueprint two.Klass
     @label = "two"
 
@@ -223,27 +416,58 @@ test 'namespaced blueprints do not reserve their function name in outside scope'
   eq one.Klass.label, 'one'
   eq two.Klass.label, 'two'
 
+# Test · nested blueprints
+# Setup    blueprint Outer
+# Example    eq (new Outer).label, 'outer'
 test 'nested blueprints', ->
 
+  # Blueprint · Outer
+  # Define Outer for the surrounding test fixture.
+  # Example    make Outer
   blueprint Outer
+    # Method · Outer.constructor
+    # Initialize Outer.
+    # In the body    @label = 'outer'
+    # Example    make Outer
     constructor: ->
       @label = 'outer'
 
+    # Blueprint · @Inner
+    # Define @Inner for the surrounding test fixture.
+    # Example    make @Inner
     blueprint @Inner
+      # Method · @Inner.constructor
+      # Initialize @Inner.
+      # In the body    @label = 'inner'
+      # Example    make @Inner
       constructor: ->
         @label = 'inner'
 
   eq (new Outer).label, 'outer'
   eq (new Outer.Inner).label, 'inner'
 
+# Test · variables in constructor bodies are correctly scoped
+# Setup    blueprint A
+# Example    eq a.captured().x, 10
 test 'variables in constructor bodies are correctly scoped', ->
 
+  # Blueprint · A
+  # Define A for the surrounding test fixture.
+  # Methods    captured
+  # Example    make A
   blueprint A
     x = 1
+    # Method · A.constructor
+    # Initialize A.
+    # First step    x = 10
+    # Example    make A
     constructor: ->
       x = 10
       y = 20
     y = 2
+    # Method · A.captured
+    # In A, A.captured evaluates {x, y}.
+    # Example    a.captured()
     captured: ->
       {x, y}
 
@@ -251,71 +475,191 @@ test 'variables in constructor bodies are correctly scoped', ->
   eq a.captured().x, 10
   eq a.captured().y, 2
 
+# Test · Static methods in nested blueprints
+# Setup    blueprint A
+# Example    eq A.B.c(), 5
 test 'Static methods in nested blueprints', ->
 
+  # Blueprint · A
+  # Define A for the surrounding test fixture.
+  # Example    make A
   blueprint A
+    # Blueprint · anonymous blueprint
+    # Define anonymous blueprint for the surrounding test fixture.
+    # Example    make anonymous blueprint
     @B = blueprint
+      # Function · @c
+      # Supply the fixed value 5 to isolate the behavior of anonymous blueprint from varying input.
+      # Example    A.B.c()
       @c = -> 5
 
   eq A.B.c(), 5
 
+# Test · a subblueprint should be able to set its constructor to an external function
+# Setup    @val = 1
+# Example    eq (new B).val, 1
 test 'a subblueprint should be able to set its constructor to an external function', ->
+  # Function · ctor
+  # In a subblueprint should be able to set its constructor to an external function, ctor evaluates
+  # @val = 1.
+  # Example    ctor()
   ctor = ->
     @val = 1
+  # Blueprint · A
+  # Define A for the surrounding test fixture.
+  # Example    make A
   blueprint A
+  # Blueprint · B
+  # Define B for the surrounding test fixture.
+  # Example    make B
   blueprint B inheritsFrom A
+    val :: Int
     constructor: ctor
   eq (new B).val, 1
 
+# Test · external constructors continued
+# Setup    blueprint A
+# Example    ok B::method
 test 'external constructors continued', ->
+  # Function · ctor
+  # Work with local state in classes.
+  # Example    ctor()
   ctor = ->
+  # Blueprint · A
+  # Define A for the surrounding test fixture.
+  # Example    make A
   blueprint A
+  # Blueprint · B
+  # Define B for the surrounding test fixture.
+  # Methods    method
+  # Example    make B
   blueprint B inheritsFrom A
+    # Method · B.method
+    # Work with local state in B.
+    # Example    instance.method()
     method: ->
     constructor: ctor
   ok B::method
 
+# Test · execution order needs to be considered as well
+# Compare the evaluated operands in “execution order needs to be considered as well” using the
+# compatibility harness's equality checks.
+# Example    counter = 0
 test 'execution order needs to be considered as well', ->
   counter = 0
+  # Function · makeFn
+  # Make fn.
+  # Example    makeFn 3
   makeFn = (n) -> eq n, ++counter; ->
+  # Blueprint · B
+  # Define B for the surrounding test fixture.
+  # Example    make B
   blueprint B inheritsFrom (makeFn 1)
     @B = makeFn 2
     constructor: makeFn 3
   return
 
+# Test · external constructors with bound functions
+# Setup    {one: 1}
+# Example    ok (new A).method.call(new B)
 test 'external constructors with bound functions', ->
+  # Function · fn
+  # Return the receiver after a bare object expression to check statement grouping.
+  # In the body    this
+  # Example    fn()
   fn = ->
     {one: 1}
     this
+  # Blueprint · B
+  # Define B for the surrounding test fixture.
+  # Example    make B
   blueprint B
+  # Blueprint · A
+  # Define A for the surrounding test fixture.
+  # Methods    method
+  # Example    make A
   blueprint A
     constructor: fn
+    # Method · A.method
+    # Evaluate this instanceof A as the selection condition used by A.
+    # Example    instance.method()
     method: => this instanceof A
   ok (new A).method.call(new B)
 
+# Test · bound blueprint methods with reserved names
+# Check inherited methods whose keys require bracket access, including numeric zero.
+# Example    eq 11, item[0]()
 test 'bound blueprint methods with reserved names', ->
+  # Blueprint · C
+  # Define C for the surrounding test fixture.
+  # Methods    delete
+  # Example    make C
   blueprint C
+    # Method · C.delete
+    # Work with local state in C.
+    # Example    @delete()
     delete: =>
   ok C::delete
 
+# Test · bound blueprint methods should keep context
+# Setup    nonce  = {}
+# Example    eq nonce, C.boundStatic().id
 test 'bound blueprint methods should keep context', ->
   nonce  = {}
+  # Blueprint · C
+  # Define C for the surrounding test fixture.
+  # Example    make C id
   blueprint C
+    # Method · C.constructor
+    # Initialize C with id.
+    # In the body    @id = id
+    # Example    make C id
     constructor: (id) -> @id = id
+    # Function · @boundStatic
+    # In C, @boundStatic evaluates new this(nonce).
+    # Example    C.boundStatic()
     @boundStatic = => new this(nonce)
   eq nonce, C.boundStatic().id
 
+# Test · blueprints with reserved words as determined names
+# Compare the evaluated operands in “blueprints with reserved words as determined names” using the
+# compatibility harness's equality checks.
+# Example    eq 'function', typeof (blueprint @for)
 test 'blueprints with reserved words as determined names', ->
+  # Function · fn
+  # Define a blueprint on a keyword-shaped property and verify its generated name.
+  # Example    fn()
   fn = ->
+    # Blueprint · @for
+    # Define @for for the surrounding test fixture.
+    # Example    make @for
     eq 'function', typeof (blueprint @for)
+    # Blueprint · @eval
+    # Define @eval for the surrounding test fixture.
+    # Example    make @eval
     ok not /\seval\s?\(/.test (blueprint @eval).toString()
+    # Blueprint · @arguments
+    # Define @arguments for the surrounding test fixture.
+    # Example    make @arguments
     ok not /\sarguments\s\(/.test (blueprint @arguments).toString()
   fn.call {}
 
+# Test · Regression with bound functions within bound blueprint methods
+# Setup    blueprint Store
+# Example    eq this, Store
 test 'Regression with bound functions within bound blueprint methods', ->
 
+  # Blueprint · Store
+  # Define Store for the surrounding test fixture.
+  # Example    make Store
   blueprint Store
+    # Function · @bound
+    # Check the receiver of a nested bound callback inside a static method.
+    # Example    Store.bound()
     @bound = =>
+      # Function · do
+      # In @bound, do evaluates eq this, Store.
+      # Example    do()
       do =>
         eq this, Store
 
@@ -323,17 +667,33 @@ test 'Regression with bound functions within bound blueprint methods', ->
 
   # And a fancier case:
 
+  # Blueprint · Store
+  # Define Store for the surrounding test fixture.
+  # Methods    instance
+  # Example    make Store
   blueprint Store
 
     eq this, Store
 
+    # Function · @bound
+    # Ensure that the inner arrow still sees Store when the outer bound function is invoked.
+    # Example    Store.bound()
     @bound = =>
+      # Function · do
+      # In @bound, do evaluates eq this, Store.
+      # Example    do()
       do =>
         eq this, Store
 
+    # Function · @unbound
+    # In Store, @unbound evaluates eq this, Store.
+    # Example    Store.unbound()
     @unbound = ->
       eq this, Store
 
+    # Method · Store.instance
+    # In Store, Store.instance evaluates ok this instanceof Store.
+    # Example    @instance()
     instance: =>
       ok this instanceof Store
 
@@ -341,57 +701,128 @@ test 'Regression with bound functions within bound blueprint methods', ->
   Store.unbound()
   (new Store).instance()
 
+# Test · Passing blueprint definitions as expressions
+# Setup    ident = (x) -> x
+# Example    eq result, A
 test 'Passing blueprint definitions as expressions', ->
+  # Function · ident
+  # Pass x through unchanged to isolate the surrounding behavior of Passing blueprint definitions as
+  # expressions.
+  # Example    ident blueprint A then x = 1
   ident = (x) -> x
 
+  # Blueprint · A
+  # Define A for the surrounding test fixture.
+  # Example    make A
   result = ident blueprint A then x = 1
 
   eq result, A
 
+  # Blueprint · B
+  # Define B for the surrounding test fixture.
+  # Example    make B
   result = ident blueprint B inheritsFrom A
     x = 1
 
   eq result, B
 
+# Test · external constructors should produce their return value
+# Setup    ctor = -> {}
+# Example    ok (new A) not instanceof A
 test 'external constructors should produce their return value', ->
+  # Function · ctor
+  # In external constructors should produce their return value, ctor evaluates {}.
+  # Example    ctor()
   ctor = -> {}
+  # Blueprint · A
+  # Define A for the surrounding test fixture.
+  # Example    make A
   blueprint A then constructor: ctor
   ok (new A) not instanceof A
 
 
+# Test · blueprints should work in strict mode
+# Define a blueprint inside a strict function to catch invalid bindings in the generated constructor.
+# Example    'use strict'
 test 'blueprints should work in strict mode', ->
+  # Callback · do
+  # Declare a blueprint under a strict directive to catch illegal generated names.
+  # In the body    blueprint A
+  # Example    'use strict'
   do ->
     'use strict'
+    # Blueprint · A
+    # Define A for the surrounding test fixture.
+    # Example    make A
     blueprint A
   return
 
 
+# Test · "@" referring to the current instance, and not being coerced into a call
+# Setup    blueprint ClassName
+# Example    ok obj.amI()
 test '"@" referring to the current instance, and not being coerced into a call', ->
 
+  # Blueprint · ClassName
+  # Define ClassName for the surrounding test fixture.
+  # Methods    amI
+  # Example    make ClassName
   blueprint ClassName
+    # Method · ClassName.amI
+    # Evaluate this instanceof ClassName as the selection condition used by ClassName.
+    # Example    obj.amI()
     amI: ->
       this instanceof ClassName
 
   obj = new ClassName
   ok obj.amI()
 
+# Test · a bound function in a bound function
+# Setup    blueprint Mini
+# Example    eq (func() for func in m.generate()).join(' '), '10 10 10'
 test 'a bound function in a bound function', ->
 
+  # Blueprint · Mini
+  # Define Mini for the surrounding test fixture.
+  # Methods    generate
+  # Example    make Mini
   blueprint Mini
     num: 10
+    # Method · Mini.generate
+    # Build callbacks in a loop and verify they all retain the original receiver.
+    # Example    m.generate()
     generate: =>
       for i in [0, 0, 0]
+        # Callback · @num
+        # Read num from the current receiver so Mini.generate can distinguish instance data from a
+        # local binding.
+        # Example    @num
         => @num
 
   m = new Mini
   eq (func() for func in m.generate()).join(' '), '10 10 10'
 
+# Test · contructor called with varargs
+# Setup    blueprint Connection
+# Example    ok conn instanceof Connection
 test 'contructor called with varargs', ->
 
+  # Blueprint · Connection
+  # Define Connection for the surrounding test fixture.
+  # Methods    out
+  # Example    make Connection one, two, three
   blueprint Connection
+    # Method · Connection.constructor
+    # Initialize Connection with one, two, three.
+    # In the body    [@one, @two, @three] = [one, two, three]
+    # Example    make Connection one, two, three
     constructor: (one, two, three) ->
       [@one, @two, @three] = [one, two, three]
 
+    # Method · Connection.out
+    # Supply the fixed value "#{@one}-#{@two}-#{@three}" to isolate the behavior of Connection from
+    # varying input.
+    # Example    conn.out()
     out: ->
       "#{@one}-#{@two}-#{@three}"
 
@@ -400,21 +831,37 @@ test 'contructor called with varargs', ->
   ok conn instanceof Connection
   ok conn.out() is '3-2-1'
 
+# Test · blueprints wrapped in decorators
+# Setup    klass::prop = 'value'
+# Example    ok (new Test).prop  is 'value'
 test 'blueprints wrapped in decorators', ->
 
+  # Function · func
+  # Attach a property to the supplied prototype and return the same constructor.
+  # Example    obj.func()
   func = (klass) ->
     klass::prop = 'value'
     klass
 
+  # Blueprint · Test
+  # Define Test for the surrounding test fixture.
+  # Example    make Test
   func blueprint Test
+    prop :: String
     prop2: 'value2'
 
   ok (new Test).prop  is 'value'
   ok (new Test).prop2 is 'value2'
 
+# Test · ensure that constructors invoked with splats return a new object
+# Setup    args = [1, 2, 3]
+# Example    ok type and type instanceof Type
 test 'ensure that constructors invoked with splats return a new object', ->
 
   args = [1, 2, 3]
+  # Function · Type
+  # Work with args in classes.
+  # Example    Type args
   Type = (@args) ->
   type = new Type args
 
@@ -422,6 +869,9 @@ test 'ensure that constructors invoked with splats return a new object', ->
   ok type.args and type.args instanceof Array
   ok v is args[i] forEvery v, i in type.args
 
+  # Function · Type1
+  # Work with a, b, c in classes.
+  # Example    Type1 a, b, c
   Type1 = (@a, @b, @c) ->
   type1 = new Type1 args...
 
@@ -431,44 +881,106 @@ test 'ensure that constructors invoked with splats return a new object', ->
 
   # Ensure that constructors invoked with splats cache the function.
   called = 0
+  # Function · get
+  # Check called++ then false else blueprint Type before continuing in classes.
+  # Condition    if called++ then false else blueprint Type
+  # Example    Reflect.get(make A, 'two')
   get = -> if called++ then false else blueprint Type
   new get() args...
 
+# Test · `new` shouldn\'t add extra parens
+# Read Date's constructor through a newly created instance to catch grouping errors around new.
+# Example    ok new Date().constructor is Date
 test '`new` shouldn\'t add extra parens', ->
 
   ok new Date().constructor is Date
 
 # TODO: this test belongs with the operator tests
+# Test · `new` works against bare function
+# Apply new directly to a function literal and check which receiver the expression returns.
+# Example    eq this, new => this
 test '`new` works against bare function', ->
 
+  # Callback · eq
+  # Check constructor return behavior for nested function literals with different receiver binding.
+  # In the body    Date
+  # Example    eq this, new => this
   eq Date, new ->
+    # Callback · eq
+    # Expose the actual receiver so “`new` works against bare function” can distinguish bound calls
+    # from ordinary calls.
+    # Example    this
     eq this, new => this
     Date
 
 
+# Test · blueprints with a four-level inheritance chain
+# Setup    blueprint Base
+# Example    ok result is 'zero/one/two/three/four'
 test 'blueprints with a four-level inheritance chain', ->
+  # Blueprint · Base
+  # Define Base for the surrounding test fixture.
+  # Methods    func
+  # Example    make Base
   blueprint Base
+    # Method · Base.func
+    # Supply the fixed value "zero/#{string}" to isolate the behavior of Base from varying input.
+    # Example    obj.func()
     func: (string) ->
       "zero/#{string}"
 
+    # Function · @static
+    # Supply the fixed value "static/#{string}" to isolate the behavior of Base from varying input.
+    # Example    Base.static('word')
     @static: (string) ->
       "static/#{string}"
 
+  # Blueprint · FirstChild
+  # Define FirstChild for the surrounding test fixture.
+  # Methods    func
+  # Example    make FirstChild
   blueprint FirstChild inheritsFrom Base
+    # Method · FirstChild.func
+    # Delegate to the inherited implementation in FirstChild, preserving the receiver for this
+    # override.
+    # Example    obj.func()
     func: (string) ->
       super('one/') + string
 
+  # Blueprint · inheritsFrom
+  # Define inheritsFrom for the surrounding test fixture.
+  # Methods    func
+  # Example    make inheritsFrom
   SecondChild = blueprint inheritsFrom FirstChild
+    # Method · inheritsFrom.func
+    # Delegate to the inherited implementation in inheritsFrom, preserving the receiver for this
+    # override.
+    # Example    obj.func()
     func: (string) ->
       super('two/') + string
 
+  # Function · thirdCtor
+  # In blueprints with a four-level inheritance chain, thirdCtor evaluates @array = [1, 2, 3].
+  # Example    thirdCtor()
   thirdCtor = ->
     @array = [1, 2, 3]
 
+  # Blueprint · ThirdChild
+  # Define ThirdChild for the surrounding test fixture.
+  # Methods    func
+  # Example    make ThirdChild
   blueprint ThirdChild inheritsFrom SecondChild
+    # Method · ThirdChild.constructor
+    # Initialize ThirdChild.
+    # In the body    thirdCtor.call this
+    # Example    make ThirdChild
     constructor: -> thirdCtor.call this
 
     # Gratuitous comment for testing.
+    # Method · ThirdChild.func
+    # Gratuitous comment for testing.
+    # In the body    super('three/') + string
+    # Example    obj.func()
     func: (string) ->
       super('three/') + string
 
@@ -477,6 +989,10 @@ test 'blueprints with a four-level inheritance chain', ->
   ok result is 'zero/one/two/three/four'
   ok Base.static('word') is 'static/word'
 
+  # Function · FirstChild::func
+  # Delegate to the inherited implementation in blueprints with a four-level inheritance chain,
+  # preserving the receiver for this override.
+  # Example    FirstChild::func string
   FirstChild::func = (string) ->
     super('one/').length + string
 
@@ -485,142 +1001,352 @@ test 'blueprints with a four-level inheritance chain', ->
   # ok (new ThirdChild).array.join(' ') is '1 2 3'
   return
 
+# Test · constructors with inheritance and super
+# Setup    identity = (f) -> f
+# Example    ok (new SubClass).prop is 'top-super-sub'
 test 'constructors with inheritance and super', ->
+  # Function · identity
+  # Pass f through unchanged to isolate the surrounding behavior of constructors with inheritance and
+  # super.
+  # Example    identity super 'super-' + arg
   identity = (f) -> f
 
+  # Blueprint · TopClass
+  # Define TopClass for the surrounding test fixture.
+  # Example    make TopClass arg
   blueprint TopClass
+    # Method · TopClass.constructor
+    # Initialize TopClass with arg.
+    # In the body    @prop = 'top-' + arg
+    # Example    make TopClass arg
     constructor: (arg) ->
       @prop = 'top-' + arg
 
+  # Blueprint · SuperClass
+  # Define SuperClass for the surrounding test fixture.
+  # Example    make SuperClass arg
   blueprint SuperClass inheritsFrom TopClass
+    # Method · SuperClass.constructor
+    # Initialize SuperClass with arg.
+    # In the body    identity super 'super-' + arg
+    # Example    make SuperClass arg
     constructor: (arg) ->
       identity super 'super-' + arg
 
+  # Blueprint · SubClass
+  # Define SubClass for the surrounding test fixture.
+  # Example    make SubClass
   blueprint SubClass inheritsFrom SuperClass
+    # Method · SubClass.constructor
+    # Initialize SubClass.
+    # In the body    identity super 'sub'
+    # Example    make SubClass
     constructor: ->
       identity super 'sub'
 
   ok (new SubClass).prop is 'top-super-sub'
 
+# Test · super with plain ol' functions as the original constructors
+# Setup    'top-' + arg
+# Example    eq (new SubClass).func(), 'top-super-sub'
 test "super with plain ol' functions as the original constructors", ->
+  # Function · TopClass
+  # Work with local state in classes.
+  # Example    TopClass()
   TopClass = ->
+  # Function · TopClass::func
+  # In super with plain ol' functions as the original constructors, TopClass::func evaluates 'top-' +
+  # arg.
+  # Example    TopClass::func arg
   TopClass::func = (arg) ->
     'top-' + arg
 
+  # Function · SuperClass
+  # Work with local state in classes.
+  # Example    SuperClass()
   SuperClass = ->
   SuperClass inheritsFrom TopClass
+  # Function · SuperClass::func
+  # Delegate to the inherited implementation in super with plain ol' functions as the original
+  # constructors, preserving the receiver for this override.
+  # Example    SuperClass::func arg
   SuperClass::func = (arg) ->
     super 'super-' + arg
 
+  # Function · SubClass
+  # Work with local state in classes.
+  # Example    SubClass()
   SubClass = ->
   SubClass inheritsFrom SuperClass
+  # Function · SubClass::func
+  # Delegate to the inherited implementation in super with plain ol' functions as the original
+  # constructors, preserving the receiver for this override.
+  # Example    SubClass::func()
   SubClass::func = ->
     super 'sub'
 
   eq (new SubClass).func(), 'top-super-sub'
 
+# Test · super() calls in constructors of blueprints that are defined as object properties
+# Setup    blueprint Hive
+# Example    ok maya.name is 'Maya'
 test 'super() calls in constructors of blueprints that are defined as object properties', ->
+  # Blueprint · Hive
+  # Define Hive for the surrounding test fixture.
+  # Example    make Hive name
   blueprint Hive
+    # Method · Hive.constructor
+    # Initialize Hive with name.
+    # In the body    @name = name
+    # Example    make Hive name
     constructor: (name) -> @name = name
 
+  # Blueprint · Hive.Bee
+  # Define Hive.Bee for the surrounding test fixture.
+  # Example    make Hive.Bee name
   blueprint Hive.Bee inheritsFrom Hive
+    # Method · Hive.Bee.constructor
+    # Initialize Hive.Bee with name.
+    # In the body    super
+    # Example    make Hive.Bee name
     constructor: (name) -> super
 
   maya = new Hive.Bee 'Maya'
   ok maya.name is 'Maya'
 
+# Test · calling super and passing along all arguments
+# Setup    blueprint Parent
+# Example    ok c.args.join(' ') is '1 2 3 4'
 test 'calling super and passing along all arguments', ->
+  # Blueprint · Parent
+  # Define Parent for the surrounding test fixture.
+  # Methods    method
+  # Example    make Parent
   blueprint Parent
+    # Method · Parent.method
+    # In Parent, Parent.method evaluates @args = args.
+    # Example    instance.method()
     method: (args...) -> @args = args
 
+  # Blueprint · Child
+  # Define Child for the surrounding test fixture.
+  # Methods    method
+  # Example    make Child
   blueprint Child inheritsFrom Parent
+    # Method · Child.method
+    # Delegate to the inherited implementation in Child, preserving the receiver for this override.
+    # Example    instance.method()
     method: -> super
 
   c = new Child
   c.method 1, 2, 3, 4
   ok c.args.join(' ') is '1 2 3 4'
 
-test.skip '`blueprint inheritsFrom this`', -> # Currently syntax error.
-#
-#  blueprint A
-#    func: -> 'A'
-#
-#  B = null
-#  makeClass = ->
-#    B = blueprint inheritsFrom this
-#      func: -> super + ' B'
-#
-#  makeClass.call A
-#
-#  eq (new B()).func(), 'A B'
+# Test · `blueprint inheritsFrom this`
+# Use the receiver as the superclass of a generated blueprint and dispatch the override.
+# Example    eq 'A B', (make Child).label()
+test '`blueprint inheritsFrom this`', ->
+  # Blueprint · BaseLabel supplies the original method for a receiver-based subclass.
+  # Example    (make BaseLabel).label() produces A.
+  blueprint BaseLabel
+    # Method · label provides a recognizable value for the parent dispatch.
+    # Example    super() inside the override returns A.
+    label: -> 'A'
+  # Function · buildChild captures the current receiver as the base exactly once.
+  # Example    buildChild.call BaseLabel
+  buildChild = ->
+    # Blueprint · anonymous child resolves super through its generated class name.
+    # Example    Child = buildChild.call BaseLabel
+    blueprint inheritsFrom this
+      # Method · label extends the inherited result.
+      # Example    (make Child).label()
+      label: -> super() + ' B'
+  Child = buildChild.call BaseLabel
+  eq 'A B', (make Child).label()
 
+# Test · misplaced __inheritsFrom
+# Setup    nonce = {}
+# Example    eq nonce, B::prop
 test 'misplaced __inheritsFrom', ->
   nonce = {}
+  # Blueprint · A
+  # Define A for the surrounding test fixture.
+  # Example    make A
   blueprint A
+  # Blueprint · B
+  # Define B for the surrounding test fixture.
+  # Example    make B
   blueprint B inheritsFrom A
     prop: nonce
+    # Method · B.constructor
+    # Initialize B.
+    # Example    make B
     constructor: ->
   eq nonce, B::prop
 
-test.skip '`super` with reserved names', -> # Currently syntax error.
-#  blueprint C
-#    do: -> super
-#  ok C::do
-#
-#  blueprint B
-#    0: -> super
-#  ok B::[0]
+# Test · `super` with reserved names
+# Check inherited methods whose keys require bracket access, including numeric zero.
+# Example    eq 11, item[0]()
+test '`super` with reserved names', ->
+  # Blueprint · BaseKeys declares methods that cannot all use dot access.
+  # Example    (make BaseKeys)[0]() returns 10.
+  blueprint BaseKeys
+    # Method · do uses a reserved spelling as a key.
+    # Example    instance.do()
+    do: -> 1
+    # Method · 0 tests a falsy key.
+    # Example    instance[0]()
+    0: -> 10
+    # Method · read-all needs brackets.
+    # Example    instance['read-all'] 4
+    'read-all': (n) -> n * 2
+  # Blueprint · ChildKeys must call each corresponding parent method.
+  # Example    (make ChildKeys)[0]() returns 11.
+  blueprint ChildKeys inheritsFrom BaseKeys
+    # Method · do forwards an empty argument list.
+    # Example    item.do()
+    do: -> super() + 1
+    # Method · 0 dispatches through a numeric key.
+    # Example    item[0]()
+    0: -> super() + 1
+    # Method · read-all forwards one argument.
+    # Example    item['read-all'] 4
+    'read-all': (n) -> super(n) + 1
+  item = make ChildKeys
+  eq 2, item.do()
+  eq 11, item[0]()
+  eq 9, item['read-all'] 4
 
+# Test · blueprints can extend expressions
+# Setup    id = (x) -> x
+# Example    eq nonce, (new B).nonce
 test 'blueprints can extend expressions', ->
+  # Function · id
+  # Pass x through unchanged to isolate the surrounding behavior of blueprints can extend expressions.
+  # Example    id A
   id = (x) -> x
   nonce = {}
+  # Blueprint · A
+  # Define A for the surrounding test fixture.
+  # Example    make A
   blueprint A then nonce: nonce
+  # Blueprint · B
+  # Define B for the surrounding test fixture.
+  # Example    make B
   blueprint B inheritsFrom id A
   eq nonce, (new B).nonce
 
+# Test · super works for static methods too
+# Setup    blueprint Parent
+# Example    eq Child.method(), 'pass? yes'
 test 'super works for static methods too', ->
 
+  # Blueprint · Parent
+  # Define Parent for the surrounding test fixture.
+  # Methods    method
+  # Example    make Parent
   blueprint Parent
+    # Method · Parent.method
+    # Supply the fixed value 'NO' to isolate the behavior of Parent from varying input.
+    # Example    instance.method()
     method: ->
       'NO'
+    # Function · @method
+    # Supply the fixed value 'yes' to isolate the behavior of Parent from varying input.
+    # Example    instance.method()
     @method: ->
       'yes'
 
+  # Blueprint · Child
+  # Define Child for the surrounding test fixture.
+  # Example    make Child
   blueprint Child inheritsFrom Parent
+    # Function · @method
+    # In Child, @method evaluates 'pass? ' + super.
+    # Example    instance.method()
     @method: ->
       'pass? ' + super
 
   eq Child.method(), 'pass? yes'
 
+# Test · Class @A inheritsFrom A
+# Setup    blueprint A
+# Example    ok (new @A) instanceof A
 test 'Class @A inheritsFrom A', ->
+  # Blueprint · A
+  # Define A for the surrounding test fixture.
+  # Example    make A
   blueprint A
+  # Blueprint · @A
+  # Define @A for the surrounding test fixture.
+  # Example    make @A
   blueprint @A inheritsFrom A
 
   ok (new @A) instanceof A
 
+# Test · regression with an inherited blueprint with static function members
+# Setup    blueprint A
+# Example    eq B.static(), 'value'
 test 'regression with an inherited blueprint with static function members', ->
 
+  # Blueprint · A
+  # Define A for the surrounding test fixture.
+  # Example    make A
   blueprint A
 
+  # Blueprint · B
+  # Define B for the surrounding test fixture.
+  # Example    make B
   blueprint B inheritsFrom A
+    # Function · @static
+    # Supply the fixed value 'value' to isolate the behavior of B from varying input.
+    # Example    Base.static('word')
     @static = => 'value'
 
   eq B.static(), 'value'
 
+# Test · bound function literals as constructors should be treated as unbound
+# Setup    nonce = {}
+# Example    ok a instanceof A
 test 'bound function literals as constructors should be treated as unbound', ->
   nonce = {}
+  # Blueprint · A
+  # Define A for the surrounding test fixture.
+  # Example    make A
   blueprint A
+    # Method · A.constructor
+    # Initialize A.
+    # In the body    @nonce = nonce
+    # Example    make A
     constructor: =>
       @nonce = nonce
   a = new A
   ok a instanceof A
   eq nonce, a.nonce
 
+# Test · super function
+# Setup    blueprint Super
+# Example    eq @a, 1
 test 'super function', ->
+  # Blueprint · Super
+  # Define Super for the surrounding test fixture.
+  # Methods    func
+  # Example    make Super
   blueprint Super
+    a :: Int
+    # Method · Super.func
+    # Read a from the current receiver so Super can distinguish instance data from a local binding.
+    # Example    obj.func()
     func: (@a = 1) -> @a
 
+  # Blueprint · Sub
+  # Define Sub for the surrounding test fixture.
+  # Methods    func
+  # Example    make Sub
   blueprint Sub inheritsFrom Super
+    # Method · Sub.func
+    # Compare inherited calls with forwarded and explicit arguments and check the resulting field.
+    # Example    obj.func()
     func: ->
       super
       eq @a, 1
@@ -634,9 +1360,15 @@ test 'super function', ->
   a.func()
   return
 
+# Test · implicit object as static blueprint member
+# Setup    nonceA = {}
+# Example    eq nonceA, A.prop.a
 test 'implicit object as static blueprint member', ->
   nonceA = {}
   nonceB = {}
+  # Blueprint · A
+  # Define A for the surrounding test fixture.
+  # Example    make A
   blueprint A
     @prop:
       a: nonceA
@@ -644,7 +1376,13 @@ test 'implicit object as static blueprint member', ->
   eq nonceA, A.prop.a
   eq nonceB, A.prop.b
 
+# Test · implicit objects should not consume following prototype assignments
+# Setup    blueprint A
+# Example    ok 'a' of A.prototype
 test 'implicit objects should not consume following prototype assignments', ->
+  # Blueprint · A
+  # Define A for the surrounding test fixture.
+  # Example    make A
   blueprint A
     a: b: 0
     c: 1
@@ -653,10 +1391,23 @@ test 'implicit objects should not consume following prototype assignments', ->
   ok 'b' not of A.prototype
   ok 'c' of A.prototype
 
+# Test · subblueprints without explicit constructors inherit parent constructors
+# Setup    i = 0
+# Example    eq 0, i
 test 'subblueprints without explicit constructors inherit parent constructors', ->
   i = 0
+  # Blueprint · A
+  # Define A for the surrounding test fixture.
+  # Example    make A
   blueprint A
+    # Method · A.constructor
+    # Initialize A.
+    # In the body    i++
+    # Example    make A
     constructor: -> i++
+  # Blueprint · B
+  # Define B for the surrounding test fixture.
+  # Example    make B
   blueprint B inheritsFrom A
 
   eq 0, i

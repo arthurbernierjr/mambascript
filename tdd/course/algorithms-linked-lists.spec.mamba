@@ -1,3 +1,7 @@
+# MambaScript · algorithms-linked-lists.spec.mamba
+# Exercise algorithms linked lists through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/algorithms-linked-lists.spec.mamba
+
 # Course corpus: algorithms/linked-lists.js from the Super Coder prep library, in MambaScript 2.0.
 # WHAT   : pointer surgery; O(1) insert/delete given a node, O(n) access.
 # TELL   : "ListNode", "in place", "O(1) extra space", "cycle", "middle", "nth from end", "reorder".
@@ -5,11 +9,25 @@
 #          two-pointer gap, splice, doubly linked list, head/tail sentinels.
 # BIG-O  : O(n) time, O(1) space for almost everything here (recursion costs O(n) stack).
 
+# Blueprint · ListNode
+# Define ListNode for the surrounding test fixture.
+# Example    make ListNode
 blueprint ListNode
+  # Method · ListNode.constructor
+  # Initialize ListNode with val, next.
+  # Example    make ListNode val, next
   constructor: (@val = 0, @next = nothing) ->
 
+# Function · fromArray
+# Build a linked list from right to left to preserve array order.
+# Example    fromArray [1, 2, 3]
 fromArray = (arr) -> arr.reduceRight ((next, val) -> make ListNode val, next), nothing
 
+# Function · toArray
+# Collect the values in out in encounter order so algorithms linked lists can inspect the full
+# sequence.
+# First step    out = []
+# Example    toArray fromArray [1, 2, 3]
 toArray = (head) ->
   out = []
   n = head
@@ -19,6 +37,9 @@ toArray = (head) ->
   out
 
 # ── 1. Reverse (iterative)  —  prev/cur; flip next pointer; return prev  —  O(n) / O(1)
+# Function · reverse
+# Reverse each next pointer while retaining the path to the unprocessed suffix.
+# Example    reverse slow.next
 reverse = (head) ->
   prev = nothing
   cur = head
@@ -30,6 +51,10 @@ reverse = (head) ->
   prev
 
 # ── 2. Reverse (recursive)  —  reverse rest, then head.next.next = head  —  O(n) / O(n) stack
+# Function · reverseRec
+# Reverse the remaining list recursively before linking the current node behind it.
+# In the body    newHead
+# Example    reverseRec head.next
 reverseRec = (head) ->
   return head if not head or not head.next
   newHead = reverseRec head.next
@@ -38,6 +63,9 @@ reverseRec = (head) ->
   newHead
 
 # ── 3. Find middle (fast/slow)  —  fast moves 2, slow moves 1; slow = middle (second of two for even)  —  O(n) / O(1)
+# Function · middle
+# Advance two pointers at different speeds so the slower one stops at the middle.
+# Example    middle(fromArray [1, 2, 3, 4, 5])
 middle = (head) ->
   slow = head
   fast = head
@@ -47,6 +75,10 @@ middle = (head) ->
   slow
 
 # ── 4. Detect cycle + find cycle start (Floyd)  —  meet inside cycle; reset one to head; walk at same speed  —  O(n) / O(1)
+# Function · detectCycle
+# Use different pointer speeds to detect whether the list revisits an earlier node.
+# In the body    nothing
+# Example    detectCycle(cyc)
 detectCycle = (head) ->
   slow = head
   fast = head
@@ -62,6 +94,10 @@ detectCycle = (head) ->
   nothing
 
 # ── 5. Merge two sorted lists  —  dummy head; attach smaller; append remainder  —  O(n+m) / O(1)
+# Function · mergeTwo
+# Merge two.
+# In the body    dummy.next
+# Example    mergeTwo fromArray([1, 2, 4]), fromArray([1, 3, 4])
 mergeTwo = (a, b) ->
   dummy = make ListNode
   t = dummy
@@ -77,6 +113,10 @@ mergeTwo = (a, b) ->
   dummy.next
 
 # ── 6. Remove nth from end  —  two pointers with gap n+1 from a dummy; when fast hits null, slow.next is the target  —  O(n) / O(1)
+# Function · removeNthFromEnd
+# Remove nth from end.
+# In the body    dummy.next
+# Example    removeNthFromEnd fromArray([1, 2, 3, 4, 5]), 2
 removeNthFromEnd = (head, n) ->
   dummy = make ListNode 0, head
   fast = dummy
@@ -89,6 +129,10 @@ removeNthFromEnd = (head, n) ->
   dummy.next
 
 # ── 7. Reorder list (L0 Ln L1 Ln-1 ...)  —  middle, reverse second half, interleave  —  O(n) / O(1)
+# Function · reorderList
+# Interleave nodes from opposite ends of the list while retaining the original nodes.
+# First step    return head if not head or not head.next
+# Example    reorderList fromArray [1, 2, 3, 4, 5]
 reorderList = (head) ->
   return head if not head or not head.next
   slow = head
@@ -109,6 +153,10 @@ reorderList = (head) ->
   head
 
 # ── 8. Palindrome linked list  —  middle, reverse second half, compare  —  O(n) / O(1)
+# Function · isPalindrome
+# Compare matching positions from opposite ends to recognize a palindrome.
+# In the body    yes
+# Example    isPalindrome fromArray [1, 2, 2, 1]
 isPalindrome = (head) ->
   slow = head
   fast = head
@@ -124,6 +172,10 @@ isPalindrome = (head) ->
   yes
 
 # ── 9. Add two numbers (digits reversed)  —  carry; loop while either list or carry  —  O(max(n,m)) / O(1) extra
+# Function · addTwoNumbers
+# Add two numbers.
+# In the body    dummy.next
+# Example    addTwoNumbers fromArray([2, 4, 3]), fromArray([5, 6, 4])
 addTwoNumbers = (a, b) ->
   dummy = make ListNode
   t = dummy
@@ -137,6 +189,10 @@ addTwoNumbers = (a, b) ->
   dummy.next
 
 # ── 10. Intersection of two lists  —  two pointers; on null, switch to the other head; meet after a+b steps  —  O(n+m) / O(1)
+# Function · getIntersection
+# Get intersection.
+# In the body    p
+# Example    getIntersection la, lb
 getIntersection = (a, b) ->
   p = a
   q = b
@@ -146,6 +202,11 @@ getIntersection = (a, b) ->
   p
 
 # ── 11. Remove duplicates from sorted list  —  skip while cur.val is cur.next.val  —  O(n) / O(1)
+# Function · deleteDuplicates
+# Check cur.val is cur.next.val then cur.next = cur.next.next else cur = cur.next before continuing in
+# algorithms-linked-lists.spec.
+# In the body    head
+# Example    deleteDuplicates fromArray [1, 1, 2, 3, 3]
 deleteDuplicates = (head) ->
   cur = head
   while cur and cur.next
@@ -154,12 +215,27 @@ deleteDuplicates = (head) ->
 
 # ── 12. Doubly linked list sketch + LRU structure  —  head/tail sentinels; O(1) remove(node) and addFront(node); Map key -> node
 # differs from JavaScript: #private fields and #methods are not supported; _name properties are a convention and stay reachable.
+# Blueprint · DNode
+# Define DNode for the surrounding test fixture.
+# Example    make DNode key, val
 blueprint DNode
+  # Method · DNode.constructor
+  # Initialize DNode with key, val.
+  # In the body    @next = nothing
+  # Example    make DNode key, val
   constructor: (@key, @val) ->
     @prev = nothing
     @next = nothing
 
+# Blueprint · LRU
+# Define LRU for the surrounding test fixture.
+# Methods    _remove, _addFront, get, put
+# Example    make LRU cap
 blueprint LRU
+  # Method · LRU.constructor
+  # Initialize LRU with cap.
+  # In the body    @_tail.prev = @_head
+  # Example    make LRU cap
   constructor: (cap) ->
     @_cap = cap
     @_map = make Map
@@ -167,20 +243,36 @@ blueprint LRU
     @_tail = make DNode
     @_head.next = @_tail
     @_tail.prev = @_head
+  # Method · LRU._remove
+  # Splice a cache node out by connecting its predecessor directly to its successor.
+  # In the body    n.next.prev = n.prev
+  # Example    @_remove n
   _remove: (n) ->
     n.prev.next = n.next
     n.next.prev = n.prev
+  # Method · LRU._addFront
+  # Add front.
+  # In the body    @_head.next = n
+  # Example    @_addFront n
   _addFront: (n) ->
     n.next = @_head.next
     n.prev = @_head
     @_head.next.prev = n
     @_head.next = n
+  # Method · LRU.get
+  # Promote a cache hit before returning its value so subsequent eviction uses the latest access order.
+  # In the body    n.val
+  # Example    @_map.get k
   get: (k) ->
     n = @_map.get k
     return -1 unless n
     @_remove n
     @_addFront n
     n.val
+  # Method · LRU.put
+  # Replace an existing entry or add a new one and evict the least recently used key when full.
+  # First step    @_remove @_map.get(k) if @_map.has k
+  # Example    lru.put 1, 1
   put: (k, v) ->
     @_remove @_map.get(k) if @_map.has k
     n = make DNode k, v
@@ -193,6 +285,9 @@ blueprint LRU
     return
 
 # ── 13. Reverse in k-groups  —  check k nodes exist; reverse that segment; link prev-group tail to new head  —  O(n) / O(1)
+# Function · reverseKGroup
+# Reverse complete groups of k nodes while keeping any shorter trailing group intact.
+# Example    reverseKGroup fromArray([1, 2, 3, 4, 5]), 2
 reverseKGroup = (head, k) ->
   dummy = make ListNode 0, head
   groupPrev = dummy
@@ -213,25 +308,43 @@ reverseKGroup = (head, k) ->
     groupPrev = oldHead
   return
 
+# Suite · course: algorithms/linked-lists
+# Includes helpers: fromArray and toArray round-trip.
+# Example    npm test -- --runInBand tdd/course/algorithms-linked-lists.spec.mamba
 describe 'course: algorithms/linked-lists', ->
+  # Test · helpers: fromArray and toArray round-trip
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(toArray fromArray [1, 2, 3]).toEqual [1, 2, 3]
   it 'helpers: fromArray and toArray round-trip', ->
     expect(toArray fromArray [1, 2, 3]).toEqual [1, 2, 3]
     expect(toArray fromArray []).toEqual []
 
+  # Test · 1. Reverse (iterative): prev/cur; flip next pointer; return prev; O(n) / O(1)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(toArray reverse fromArray [1, 2, 3, 4]).toEqual [4, 3, 2, 1]
   it '1. Reverse (iterative): prev/cur; flip next pointer; return prev; O(n) / O(1)', ->
     expect(toArray reverse fromArray [1, 2, 3, 4]).toEqual [4, 3, 2, 1]
     expect(toArray reverse fromArray [1]).toEqual [1]
     expect(reverse nothing).toBe nothing
 
+  # Test · 2. Reverse (recursive): reverse rest, then head.next.next = head; O(n) / O(n) stack
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(toArray reverseRec fromArray [1, 2, 3]).toEqual [3, 2, 1]
   it '2. Reverse (recursive): reverse rest, then head.next.next = head; O(n) / O(n) stack', ->
     expect(toArray reverseRec fromArray [1, 2, 3]).toEqual [3, 2, 1]
     expect(reverseRec nothing).toBe nothing
 
+  # Test · 3. Find middle (fast/slow): fast moves 2, slow moves 1; slow = middle (second of two for even); O(n) / O(1)
+  # Require 3 as the exact result of middle(fromArray [1, 2, 3, 4, 5]).val.
+  # Example    expect(middle(fromArray [1, 2, 3, 4, 5]).val).toBe 3
   it '3. Find middle (fast/slow): fast moves 2, slow moves 1; slow = middle (second of two for even); O(n) / O(1)', ->
     expect(middle(fromArray [1, 2, 3, 4, 5]).val).toBe 3
     expect(middle(fromArray [1, 2, 3, 4]).val).toBe 3 # for first-middle use: while fast.next and fast.next.next
     expect(middle nothing).toBe nothing
 
+  # Test · 4. Detect cycle + find cycle start (Floyd): meet inside cycle; reset one to head; walk at same speed; O(n) / O(1)
+  # Setup    cyc = fromArray [3, 2, 0, -4]
+  # Example    expect(detectCycle(cyc).val).toBe 2
   it '4. Detect cycle + find cycle start (Floyd): meet inside cycle; reset one to head; walk at same speed; O(n) / O(1)', ->
     cyc = fromArray [3, 2, 0, -4]
     cyc.next.next.next.next = cyc.next # tail -> node(2)
@@ -239,31 +352,49 @@ describe 'course: algorithms/linked-lists', ->
     expect(detectCycle fromArray [1, 2]).toBe nothing
     expect(detectCycle nothing).toBe nothing
 
+  # Test · 5. Merge two sorted lists: dummy head; attach smaller; append remainder; O(n+m) / O(1)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(toArray mergeTwo fromArray([1, 2, 4]), fromArray([1, 3, 4])).toEqual [1, 1, 2, 3, 4, 4]
   it '5. Merge two sorted lists: dummy head; attach smaller; append remainder; O(n+m) / O(1)', ->
     expect(toArray mergeTwo fromArray([1, 2, 4]), fromArray([1, 3, 4])).toEqual [1, 1, 2, 3, 4, 4]
     expect(toArray mergeTwo nothing, fromArray([0])).toEqual [0]
     expect(toArray mergeTwo nothing, nothing).toEqual []
 
+  # Test · 6. Remove nth from end: two pointers with gap n+1 from a dummy; when fast hits null, slow.next is the target; O(n) / O(1)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(toArray removeNthFromEnd fromArray([1, 2, 3, 4, 5]), 2).toEqual [1, 2, 3, 5]
   it '6. Remove nth from end: two pointers with gap n+1 from a dummy; when fast hits null, slow.next is the target; O(n) / O(1)', ->
     expect(toArray removeNthFromEnd fromArray([1, 2, 3, 4, 5]), 2).toEqual [1, 2, 3, 5]
     expect(toArray removeNthFromEnd fromArray([1]), 1).toEqual []
     expect(toArray removeNthFromEnd fromArray([1, 2]), 2).toEqual [2] # removing head
 
+  # Test · 7. Reorder list (L0 Ln L1 Ln-1 ...): middle, reverse second half, interleave; O(n) / O(1)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(toArray reorderList fromArray [1, 2, 3, 4, 5]).toEqual [1, 5, 2, 4, 3]
   it '7. Reorder list (L0 Ln L1 Ln-1 ...): middle, reverse second half, interleave; O(n) / O(1)', ->
     expect(toArray reorderList fromArray [1, 2, 3, 4, 5]).toEqual [1, 5, 2, 4, 3]
     expect(toArray reorderList fromArray [1, 2, 3, 4]).toEqual [1, 4, 2, 3]
     expect(toArray reorderList fromArray [1]).toEqual [1]
 
+  # Test · 8. Palindrome linked list: middle, reverse second half, compare; O(n) / O(1)
+  # Require yes as the exact result of isPalindrome fromArray [1, 2, 2, 1].
+  # Example    expect(isPalindrome fromArray [1, 2, 2, 1]).toBe yes
   it '8. Palindrome linked list: middle, reverse second half, compare; O(n) / O(1)', ->
     expect(isPalindrome fromArray [1, 2, 2, 1]).toBe yes
     expect(isPalindrome fromArray [1, 2]).toBe no
     expect(isPalindrome fromArray [7]).toBe yes
 
+  # Test · 9. Add two numbers (digits reversed): carry; loop while either list or carry; O(max(n,m)) / O(1) extra
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(toArray addTwoNumbers fromArray([9, 9]), fromArray([1])).toEqual [0, 0, 1] # carry out
   it '9. Add two numbers (digits reversed): carry; loop while either list or carry; O(max(n,m)) / O(1) extra', ->
     expect(toArray addTwoNumbers fromArray([2, 4, 3]), fromArray([5, 6, 4])).toEqual [7, 0, 8] # 342 + 465 = 807
     expect(toArray addTwoNumbers fromArray([9, 9]), fromArray([1])).toEqual [0, 0, 1] # carry out
     expect(toArray addTwoNumbers fromArray([0]), fromArray([0])).toEqual [0]
 
+  # Test · 10. Intersection of two lists: two pointers; on null, switch to the other head; meet after a+b steps; O(n+m) / O(1)
+  # Setup    shared = fromArray [8, 4, 5]
+  # Example    expect(getIntersection la, lb).toBe shared
   it '10. Intersection of two lists: two pointers; on null, switch to the other head; meet after a+b steps; O(n+m) / O(1)', ->
     shared = fromArray [8, 4, 5]
     la = make ListNode 4, make ListNode 1, shared
@@ -271,11 +402,17 @@ describe 'course: algorithms/linked-lists', ->
     expect(getIntersection la, lb).toBe shared
     expect(getIntersection fromArray([1]), fromArray([2])).toBe nothing
 
+  # Test · 11. Remove duplicates from sorted list: skip while cur.val is cur.next.val; O(n) / O(1)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(toArray deleteDuplicates fromArray [1, 1, 2, 3, 3]).toEqual [1, 2, 3]
   it '11. Remove duplicates from sorted list: skip while cur.val is cur.next.val; O(n) / O(1)', ->
     expect(toArray deleteDuplicates fromArray [1, 1, 2, 3, 3]).toEqual [1, 2, 3]
     expect(toArray deleteDuplicates fromArray [1, 1, 1]).toEqual [1]
     expect(toArray deleteDuplicates nothing).toEqual []
 
+  # Test · 12. Doubly linked list sketch + LRU structure: head/tail sentinels; O(1) remove(node) and addFront(node); Map key -> node
+  # Setup    lru = make LRU 2
+  # Example    expect([lru.get(2), lru.get(1), lru.get(3)]).toEqual [-1, 1, 3]
   it '12. Doubly linked list sketch + LRU structure: head/tail sentinels; O(1) remove(node) and addFront(node); Map key -> node', ->
     lru = make LRU 2
     lru.put 1, 1
@@ -284,6 +421,9 @@ describe 'course: algorithms/linked-lists', ->
     lru.put 3, 3
     expect([lru.get(2), lru.get(1), lru.get(3)]).toEqual [-1, 1, 3]
 
+  # Test · 13. Reverse in k-groups: check k nodes exist; reverse that segment; link prev-group tail to new head; O(n) / O(1)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(toArray reverseKGroup fromArray([1, 2, 3, 4, 5]), 2).toEqual [2, 1, 4, 3, 5]
   it '13. Reverse in k-groups: check k nodes exist; reverse that segment; link prev-group tail to new head; O(n) / O(1)', ->
     expect(toArray reverseKGroup fromArray([1, 2, 3, 4, 5]), 2).toEqual [2, 1, 4, 3, 5]
     expect(toArray reverseKGroup fromArray([1, 2, 3, 4, 5]), 3).toEqual [3, 2, 1, 4, 5]

@@ -1,3 +1,7 @@
+# MambaScript · javascript-map-set.spec.mamba
+# Exercise javascript map set through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/javascript-map-set.spec.mamba
+
 # Course corpus: javascript/map-set.js from the Super Coder prep library, in MambaScript 2.0.
 # JS MAP / SET / WEAKMAP vs PLAIN OBJECT — counting, grouping, lookups
 # MAP     : any key type, insertion order, .size, no prototype keys. Use it as
@@ -9,7 +13,13 @@
 # SAY     : "hash map", "O(1) average lookup", "frequency map", "seen set",
 #           "insertion-ordered", "WeakMap for metadata without leaks"
 
+# Suite · course: javascript/map-set
+# Includes 1. The counting idiom, 2. Iterating / converting.
+# Example    npm test -- --runInBand tdd/course/javascript-map-set.spec.mamba
 describe 'course: javascript/map-set', ->
+  # Test · 1. The counting idiom
+  # Setup    counts = new Map
+  # Example    expect(counts.get 'a').toBe 3
   it '1. The counting idiom', ->
     counts = new Map
     counts.set w, (counts.get(w) ? 0) + 1 forEvery w in ['a', 'b', 'a', 'c', 'a']
@@ -20,6 +30,9 @@ describe 'course: javascript/map-set', ->
     expect(counts.delete 'c').toBe yes
     expect(counts.delete 'c').toBe no
 
+  # Test · 2. Iterating / converting
+  # Setup    counts = new Map [['a', 3], ['b', 1]]                       # the map section 1 left behind
+  # Example    expect(Array.from counts.keys()).toEqual ['a', 'b']
   it '2. Iterating / converting', ->
     counts = new Map [['a', 3], ['b', 1]]                       # the map section 1 left behind
     # `[counts.keys()...]` spreads the same way (Array.from under the hood); Array.from is written out as the source does
@@ -30,9 +43,16 @@ describe 'course: javascript/map-set', ->
       expect(typeof k + typeof v).toBe 'stringnumber'
     expect(Object.fromEntries counts).toEqual {a: 3, b: 1}
     expect(new Map(Object.entries {x: 1}).get 'x').toBe 1
+    # Callback · Array.from(counts).reduce
+    # Check cur[1] > best[1] then cur else best before continuing in javascript-map-set.spec.
+    # Condition    if cur[1] > best[1] then cur else best
+    # Example    maxKey = Array.from(counts).reduce((best, cur) -> if cur[1] > best[1] then cur else best)[0]
     maxKey = Array.from(counts).reduce((best, cur) -> if cur[1] > best[1] then cur else best)[0]
     expect(maxKey).toBe 'a'
 
+  # Test · 3. Grouping
+  # Setup    words = ['eat', 'tea', 'tan', 'ate', 'nat', 'bat']
+  # Example    expect(Array.from groups.values()).toEqual [['eat', 'tea', 'ate'], ['tan', 'nat'], ['bat']]
   it '3. Grouping', ->
     words = ['eat', 'tea', 'tan', 'ate', 'nat', 'bat']
     groups = new Map
@@ -43,6 +63,9 @@ describe 'course: javascript/map-set', ->
     expect(Array.from groups.values()).toEqual [['eat', 'tea', 'ate'], ['tan', 'nat'], ['bat']]
     # Object.groupBy / Map.groupBy exist in Node 21+ — don't rely on them in an unknown runtime.
 
+  # Test · 4. Set
+  # Setup    seen = new Set [1, 2, 2, 3]
+  # Example    expect(seen.size).toBe 3
   it '4. Set', ->
     seen = new Set [1, 2, 2, 3]
     expect(seen.size).toBe 3
@@ -50,32 +73,69 @@ describe 'course: javascript/map-set', ->
     seen.delete 1
     expect(seen.has 2).toBe yes
     expect(Array.from seen).toEqual [2, 3, 4]
+    # Function · uniq
+    # In 4. Set, uniq evaluates Array.from new Set xs.
+    # Example    uniq [3, 1, 3]
     uniq = (xs) -> Array.from new Set xs
     expect(uniq [3, 1, 3]).toEqual [3, 1]
+    # Function · hasDuplicates
+    # In 4. Set, hasDuplicates evaluates new Set(xs).size isnt xs.length.
+    # Example    hasDuplicates [1, 2, 1]
     hasDuplicates = (xs) -> new Set(xs).size isnt xs.length
     expect(hasDuplicates [1, 2, 1]).toBe yes
     # Set algebra (Node 22 has .union/.intersection; portable versions:)
     A = new Set [1, 2, 3]; B = new Set [2, 3, 4]
+    # Callback · Array.from(A).filter
+    # In 4. Set, the callback evaluates B.has x.
+    # Example    B.has x
     expect(Array.from(A).filter (x) -> B.has x).toEqual [2, 3]          # intersection
+    # Callback · Array.from(A).filter
+    # In 4. Set, the callback evaluates not B.has x.
+    # Example    not B.has x
     expect(Array.from(A).filter (x) -> not B.has x).toEqual [1]         # difference
     expect(Array.from new Set Array.from(A).concat Array.from B).toEqual [1, 2, 3, 4]   # union
 
+  # Test · 5. Compound keys: by reference!
+  # Setup    visited = new Set
+  # Example    expect(visited.has '1,2').toBe yes
   it '5. Compound keys: by reference!', ->
     visited = new Set
     visited.add "#{1},#{2}"
     expect(visited.has '1,2').toBe yes
     expect(new Set([[1, 2]]).has [1, 2]).toBe no                # different array object
+    # Function · pointKey
+    # In 5. Compound keys: by reference!, pointKey evaluates r * 100000 + c.
+    # Example    pointKey 1, 2
     pointKey = (r, c) -> r * 100000 + c                         # numeric key alternative if bounds are known
     expect(pointKey 1, 2).toBe 100002
 
+  # Test · 6. Map as an LRU (insertion order + delete/re-set trick)
+  # Setup    blueprint LRU
+  # Example    expect(lru.get 2).toBe -1
   it '6. Map as an LRU (insertion order + delete/re-set trick)', ->
+    # Blueprint · LRU
+    # Define LRU for the surrounding test fixture.
+    # Methods    get, put
+    # Example    make LRU _cap
     blueprint LRU
+      # Method · LRU.constructor
+      # Initialize LRU with _cap.
+      # In the body    @_m = new Map
+      # Example    make LRU _cap
       constructor: (@_cap) -> @_m = new Map
+      # Method · LRU.get
+      # Refresh the position of a cache hit so it survives less recent entries.
+      # In the body    v
+      # Example    counts.get(w)
       get: (k) ->
         return -1 unless @_m.has k
         v = @_m.get k
         @_m.delete k; @_m.set k, v                              # move to most-recent (end)
         v
+      # Method · LRU.put
+      # Set a value and enforce the capacity limit by dropping the least recent entry.
+      # In the body    @_m.delete @_m.keys().next().value if @_m.size > @_cap  # evict oldest (first)
+      # Example    lru.put 1, 'a'
       put: (k, v) ->
         @_m.delete k
         @_m.set k, v
@@ -85,6 +145,9 @@ describe 'course: javascript/map-set', ->
     expect(lru.get 2).toBe -1
     expect(lru.get 1).toBe 'a'
 
+  # Test · 7. Plain object pitfalls
+  # Setup    obj = {}
+  # Example    expect(obj['1']).toBe 'one'                                 # key is the string "1"
   it '7. Plain object pitfalls', ->
     obj = {}
     obj[1] = 'one'
@@ -97,6 +160,9 @@ describe 'course: javascript/map-set', ->
     expect('toString' of dict).toBe no
     expect(Object.keys({}).length).toBe 0                       # "is empty" check
 
+  # Test · 8. WeakMap / WeakSet — keys must be objects, not enumerable, GC-friendly (private data, caches)
+  # Setup    meta = new WeakMap
+  # Example    expect(meta.get(user).lastSeen).toBe 123
   it '8. WeakMap / WeakSet — keys must be objects, not enumerable, GC-friendly (private data, caches)', ->
     meta = new WeakMap
     user = {id: 1}
@@ -104,8 +170,19 @@ describe 'course: javascript/map-set', ->
     expect(meta.get(user).lastSeen).toBe 123
     expect(meta.has {id: 1}).toBe no                            # different object
 
+  # Test · 9. Map vs Object: when the interviewer asks
+  # A Map distinguishes numeric and text keys. An object converts both to one property.
+  # Example    expect(keys.size).toBe 2
   it '9. Map vs Object: when the interviewer asks', ->
-    # Map: frequent add/remove, non-string keys, need size, need order, keys from user input.
-    # Object: fixed shape records, JSON in/out, destructuring, property access syntax.
-    return
+    keys = make Map()
+    keys.set 1, 'numeric'
+    keys.set '1', 'text'
+    expect(keys.size).toBe 2
+    expect(keys.get 1).toBe 'numeric'
+    record = {}
+    record[1] = 'numeric'
+    record['1'] = 'text'
+    expect(Object.keys record).toEqual ['1']
+    expect(record[1]).toBe 'text'
+
   return

@@ -1,59 +1,142 @@
+# MambaScript · functions.spec.mamba
+# Exercise functions through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/functions.spec.mamba
+
 require './_harness'
 
+# Suite · Function Literals
+# Includes Function Definition, basic functions.
+# Example    npm test -- --runInBand tdd/legacy/functions.spec.mamba
 suite 'Function Literals', ->
 
+  # Suite · Function Definition
+  # Includes basic functions, empty functions.
+  # Example    npm test -- --runInBand tdd/legacy/functions.spec.mamba
   suite 'Function Definition', ->
 
+    # Test · basic functions
+    # Setup    fn = -> 3
+    # Example    eq 'function', typeof fn
     test 'basic functions', ->
 
+      # Function · fn
+      # Supply the fixed value 3 to isolate the behavior of basic functions from varying input.
+      # Example    fn()
       fn = -> 3
       eq 'function', typeof fn
       ok fn instanceof Function
       eq 3, fn()
 
+    # Test · empty functions
+    # Check that fn is callable before relying on it in the remaining examples.
+    # Example    eq 'function', typeof fn
     test 'empty functions', ->
+      # Function · fn
+      # Work with local state in functions.spec.
+      # Example    fn()
       fn = ->
       eq 'function', typeof fn
       eq undefined, fn()
+      # Function · fn
+      # Work with local state in functions.spec.
+      # Example    fn()
       fn = () ->
       eq 'function', typeof fn
       eq undefined, fn()
+      # Function · fn
+      # Work with local state in functions.spec.
+      # Example    fn()
       fn = (->
       )
       eq 'function', typeof fn
       eq undefined, fn()
 
+    # Test · multiple nested single-line functions
+    # Setup    func = (x) -> (x) -> (x) -> x
+    # Example    eq 3, func(1)(2)(3)
     test 'multiple nested single-line functions', ->
+      # Function · func
+      # Shadow the same parameter at three levels and return the innermost value.
+      # Example    func(1)(2)(3)
       func = (x) -> (x) -> (x) -> x
       eq 3, func(1)(2)(3)
 
+    # Test · multiple nested single-line functions mixed with implicit calls
+    # Check that fn is callable before relying on it in the remaining examples.
+    # Example    eq 'function', typeof fn
     test 'multiple nested single-line functions mixed with implicit calls', ->
+      # Function · fn
+      # Work with one in functions.spec.
+      # Example    fn()
       fn = (one) -> (two) -> three four, (five) -> six seven, eight, (nine) ->
       eq 'function', typeof fn
 
+    # Test · self-referencing functions
+    # Setup    changeMe = 2
+    # Example    eq 'function', typeof changeMe
     test "self-referencing functions", ->
+      # Function · changeMe
+      # Replace the outer function binding with a number to demonstrate reassignment.
+      # Example    changeMe()
       changeMe = ->
         changeMe = 2
       eq 'function', typeof changeMe
       eq 2, changeMe()
       eq 2, changeMe
 
+    # Test · #1859: inline function bodies shouldn't modify prior postfix ifs
+    # Setup    list = [1, 2, 3]
+    # Example    ok true if list.some (x) -> x is 2
     test "#1859: inline function bodies shouldn't modify prior postfix ifs", ->
       list = [1, 2, 3]
+      # Callback · list.some
+      # Evaluate x is 2 as the selection condition used by #1859: inline function bodies shouldn't
+      # modify prior postfix ifs.
+      # Example    x is 2
       ok true if list.some (x) -> x is 2
 
 
+  # Suite · Bound Function Definition
+  # Includes basic bound functions, fancy bound functions.
+  # Example    npm test -- --runInBand tdd/legacy/functions.spec.mamba
   suite 'Bound Function Definition', ->
 
+    # Test · basic bound functions
+    # Setup    (=> this)()
+    # Example    eq obj, obj.bound()
     test 'basic bound functions', ->
       obj = {
+        # Function · bound
+        # Invoke a bound arrow to read the method's original receiver.
+        # Example    obj.bound()
         bound: ->
+          # Callback · (=> this)
+          # Handle (=> this) inside bound.
+          # Example    (=> this)()
           (=> this)()
+        # Function · unbound
+        # Invoke an ordinary nested function to compare its receiver with the enclosing method.
+        # Example    obj.unbound()
         unbound: ->
+          # Callback · (-> this)
+          # Handle (-> this) inside unbound.
+          # Example    (-> this)()
           (-> this)()
+        # Function · nested
+        # Carry the receiver through three levels of bound callbacks.
+        # Example    obj.nested()
         nested: ->
+          # Callback · (=> (=> (=> this)() )() )
+          # Enter the outer bound callback and pass its lexical receiver to the next arrow.
+          # Example    (=>
           (=>
+            # Callback · (=> (=> this)() )
+            # Forward the captured receiver through the last two immediate calls.
+            # Example    (=>
             (=>
+              # Callback · (=> this)
+              # Handle (=> this) inside nested.
+              # Example    (=> this)()
               (=> this)()
             )()
           )()
@@ -62,80 +145,190 @@ suite 'Function Literals', ->
       ok obj isnt obj.unbound()
       eq obj, obj.nested()
 
+    # Test · fancy bound functions
+    # Setup    three: 3
+    # Example    eq obj.one(), 3
     test "fancy bound functions", ->
       obj = {
+        # Function · one
+        # Preserve the method receiver through an immediately invoked bound callback.
+        # In the body    this.two()
+        # Example    obj.one()
         one: ->
+          # Function · do
+          # In one, do evaluates this.two().
+          # First step    return this.two()
+          # Example    do()
           do =>
             return this.two()
+        # Function · two
+        # Read an instance property after three immediately invoked bound arrows.
+        # Example    this.two()
         two: ->
+          # Function · do
+          # Carry the method's receiver into the nested property lookup.
+          # Example    do()
           do =>
+            # Function · do
+            # Return the captured object's third property through the final bound call.
+            # Example    do()
             do =>
+              # Function · do
+              # In do, do evaluates this.three.
+              # First step    return this.three
+              # Example    do()
               do =>
                 return this.three
         three: 3
       }
       eq obj.one(), 3
 
+    # Test · #1844: bound functions in nested comprehensions causing empty var statements
+    # Setup    a = ((=>) for a in [0] for b in [0])
+    # Example    eq 1, a.length
     test "#1844: bound functions in nested comprehensions causing empty var statements", ->
+      # Callback · a
+      # Handle a inside functions.spec.
+      # Example    a = ((=>) for a in [0] for b in [0])
       a = ((=>) for a in [0] for b in [0])
       eq 1, a.length
 
 
+  # Suite · Parameter List Features
+  # Includes splats, function length with splats.
+  # Example    npm test -- --runInBand tdd/legacy/functions.spec.mamba
   suite 'Parameter List Features', ->
 
+    # Test · splats
+    # Collect surplus arguments into a rest array after accounting for fixed parameters.
+    # Example    arrayEq [0, 1, 2], (((splat...) -> splat) 0, 1, 2)
     test "splats", ->
+      # Callback · ((splat...) -> splat)
+      # Handle ((splat...) -> splat) inside functions.spec with splat....
+      # Example    arrayEq [0, 1, 2], (((splat...) -> splat) 0, 1, 2)
       arrayEq [0, 1, 2], (((splat...) -> splat) 0, 1, 2)
+      # Callback · ((_, _1, splat...) -> splat)
+      # Handle ((_, _1, splat...) -> splat) inside functions.spec with _, _1, splat....
+      # Example    arrayEq [2, 3], (((_, _1, splat...) -> splat) 0, 1, 2, 3)
       arrayEq [2, 3], (((_, _1, splat...) -> splat) 0, 1, 2, 3)
+      # Callback · ((splat..., _, _1) -> splat)
+      # Handle ((splat..., _, _1) -> splat) inside functions.spec with splat..., _, _1.
+      # Example    arrayEq [0, 1], (((splat..., _, _1) -> splat) 0, 1, 2, 3)
       arrayEq [0, 1], (((splat..., _, _1) -> splat) 0, 1, 2, 3)
+      # Callback · ((_, _1, splat..., _2) -> splat)
+      # Handle ((_, _1, splat..., _2) -> splat) inside functions.spec with _, _1, splat..., _2.
+      # Example    arrayEq [2], (((_, _1, splat..., _2) -> splat) 0, 1, 2, 3)
       arrayEq [2], (((_, _1, splat..., _2) -> splat) 0, 1, 2, 3)
 
+    # Test · function length with splats
+    # Compare the evaluated operands in “function length with splats” using the compatibility harness's
+    # equality checks.
+    # Example    eq 0, ((splat...) ->).length
     test "function length with splats", ->
+      # Callback · eq
+      # Handle eq inside functions.spec with splat....
+      # Example    eq 0, ((splat...) ->).length
       eq 0, ((splat...) ->).length
+      # Callback · eq
+      # Handle eq inside functions.spec with _, _1, splat....
+      # Example    eq 2, ((_, _1, splat...) ->).length
       eq 2, ((_, _1, splat...) ->).length
+      # Callback · eq
+      # Handle eq inside functions.spec with splat..., _, _1.
+      # Example    eq 2, ((splat..., _, _1) ->).length
       eq 2, ((splat..., _, _1) ->).length
+      # Callback · eq
+      # Handle eq inside functions.spec with _, _1, splat..., _2.
+      # Example    eq 3, ((_, _1, splat..., _2) ->).length
       eq 3, ((_, _1, splat..., _2) ->).length
 
+    # Test · destructured splatted parameters
+    # Setup    arr = [0,1,2]
+    # Example    arrayEq splatArray(arr), arr
     test "destructured splatted parameters", ->
       arr = [0,1,2]
+      # Function · splatArray
+      # In destructured splatted parameters, splatArray evaluates a.
+      # Example    splatArray(arr)
       splatArray = ([a...]) -> a
+      # Function · splatArrayRest
+      # In destructured splatted parameters, splatArrayRest evaluates arrayEq(a,b); b.
+      # Example    splatArrayRest(arr,0,1,2)
       splatArrayRest = ([a...],b...) -> arrayEq(a,b); b
       arrayEq splatArray(arr), arr
       arrayEq splatArrayRest(arr,0,1,2), arr
 
+    # Test · @-parameters: automatically assign an argument's value to a property of the context
+    # Setup    nonce = {}
+    # Example    eq nonce, context.prop
     test "@-parameters: automatically assign an argument's value to a property of the context", ->
       nonce = {}
 
+      # Callback · @prop
+      # Handle @prop inside functions.spec with prop.
+      # Example    ((@prop) ->).call context = {}, nonce
       ((@prop) ->).call context = {}, nonce
       eq nonce, context.prop
 
+      # Callback · splat...
+      # Handle splat... inside functions.spec with splat..., prop.
+      # Example    ((splat..., @prop) ->).apply context = {}, [0, 0, nonce]
       ((splat..., @prop) ->).apply context = {}, [0, 0, nonce]
       eq nonce, context.prop
 
       #((@prop...) ->).call context = {}, 0, nonce, 0
       #eq nonce, context.prop[1]
 
+      # Callback · eq
+      # Handle eq inside functions.spec with prop.
+      # Example    eq 0, ((@prop) -> @prop).call {}, 0
       eq 0, ((@prop) -> @prop).call {}, 0
+      # Callback · eq
+      # Handle eq inside functions.spec with prop.
+      # Example    eq 'undefined', ((@prop) -> typeof prop).call {}, 0
       eq 'undefined', ((@prop) -> typeof prop).call {}, 0
 
+    # Test · @-parameters and splats with constructors
+    # Setup    a = {}
+    # Example    eq a, obj.first
     test "@-parameters and splats with constructors", ->
       a = {}
       b = {}
+      # Blueprint · Klass
+      # Define Klass for the surrounding test fixture.
+      # Example    make Klass first, splat..., last
       class Klass
+        # Method · Klass.constructor
+        # Initialize Klass with first, splat..., last.
+        # Example    make Klass first, splat..., last
         constructor: (@first, splat..., @last) ->
 
       obj = new Klass a, 0, 0, b
       eq a, obj.first
       eq b, obj.last
 
-    test.skip "destructuring splats", ->
+    # Test · destructuring splats
+    # Compare the evaluated operands in “destructuring splats” using the compatibility harness's
+    # equality checks.
+    # Example    eq 1, b
+    test "destructuring splats", ->
+      # Callback · (([{a: [b], c}]...) -> eq 1, b eq 2, c )
+      # Destructure nested rest arguments and check that both bindings receive the expected values.
+      # Example    (([{a: [b], c}]...) ->
       (([{a: [b], c}]...) ->
         eq 1, b
         eq 2, c
       ) {a: [1], c: 2}
 
+    # Test · default values
+    # Setup    nonceA = {}
+    # Example    eq nonceA, a()
     test "default values", ->
       nonceA = {}
       nonceB = {}
+      # Function · a
+      # In default values, a evaluates arg.
+      # Example    a()
       a = (_,_1,arg=nonceA) -> arg
       eq nonceA, a()
       eq nonceA, a(0)
@@ -144,6 +337,9 @@ suite 'Function Literals', ->
       eq nonceA, a(0,0,null)
       eq false , a(0,0,false)
       eq nonceB, a(undefined,undefined,nonceB,undefined)
+      # Function · b
+      # In default values, b evaluates arg.
+      # Example    b()
       b = (_,arg=nonceA,_1,_2) -> arg
       eq nonceA, b()
       eq nonceA, b(0)
@@ -152,6 +348,9 @@ suite 'Function Literals', ->
       eq nonceA, b(0,null)
       eq false , b(0,false)
       eq nonceB, b(undefined,nonceB,undefined)
+      # Function · c
+      # In default values, c evaluates arg.
+      # Example    c()
       c = (arg=nonceA,_,_1) -> arg
       eq nonceA, c()
       eq      0, c(0)
@@ -161,16 +360,28 @@ suite 'Function Literals', ->
       eq false , c(false)
       eq nonceB, c(nonceB,undefined,undefined)
 
+    # Test · default values with @-parameters
+    # Setup    nonceA = {}
+    # Example    eq nonceA, obj.f()
     test "default values with @-parameters", ->
       nonceA = {}
       nonceB = {}
+      # Function · f
+      # In default values with @-parameters, f evaluates q.
+      # Example    obj.f()
       obj = {f: (q = nonceA, @p = nonceB) -> q}
       eq nonceA, obj.f()
       eq nonceB, obj.p
       eq nonceB, obj.f nonceB, nonceA
       eq nonceA, obj.p
 
+    # Test · default values with splatted arguments
+    # Setup    withSplats = (a = 2, b..., c = 3, d = 5) -> a * (b.length + 1) * c * d
+    # Example    eq 30, withSplats()
     test "default values with splatted arguments", ->
+      # Function · withSplats
+      # In default values with splatted arguments, withSplats evaluates a * (b.length + 1) * c * d.
+      # Example    withSplats()
       withSplats = (a = 2, b..., c = 3, d = 5) -> a * (b.length + 1) * c * d
       eq 30, withSplats()
       eq 15, withSplats(1)
@@ -178,38 +389,94 @@ suite 'Function Literals', ->
       eq  1, withSplats(1,1,1)
       eq  2, withSplats(1,1,1,1)
 
+    # Test · default values with function calls
+    # Setup    counter = 0
+    # Example    eq 1, ((x = fn()) -> x)()
     test "default values with function calls", ->
       counter = 0
+      # Function · fn
+      # Change the counter with ++counter so the default values with function calls case can detect
+      # repeated evaluation.
+      # Example    fn()
       fn = -> ++counter
+      # Callback · ((x = fn()) -> x)
+      # Handle ((x = fn()) -> x) inside functions.spec with x.
+      # Example    eq 1, ((x = fn()) -> x)()
       eq 1, ((x = fn()) -> x)()
+      # Callback · ((x = fn()) -> x)
+      # Handle ((x = fn()) -> x) inside functions.spec with x.
+      # Example    eq fn, ((x = fn()) -> x) fn
       eq fn, ((x = fn()) -> x) fn
+      # Callback · ((x = fn) -> x())
+      # Handle ((x = fn) -> x()) inside functions.spec with x.
+      # Example    eq 0, ((x = fn) -> x()) -> 0
       eq 0, ((x = fn) -> x()) -> 0
+      # Callback · ((x = fn()) -> x)
+      # Handle ((x = fn()) -> x) inside functions.spec with x.
+      # Example    eq 2, ((x = fn()) -> x)()
       eq 2, ((x = fn()) -> x)()
 
+    # Test · #229: default values with destructuring
+    # Setup    nonceA = {}
+    # Example    eq nonceA, (({a} = {a: nonceA}) -> a)()
     test "#229: default values with destructuring", ->
       nonceA = {}
       nonceB = {}
+      # Callback · (({a} = {a: nonceA}) -> a)
+      # Handle (({a} = {a: nonceA}) -> a) inside functions.spec with {a}.
+      # Example    eq nonceA, (({a} = {a: nonceA}) -> a)()
       eq nonceA, (({a} = {a: nonceA}) -> a)()
+      # Callback · (({a} = {a: nonceA}) -> a)
+      # Handle (({a} = {a: nonceA}) -> a) inside functions.spec with {a}.
+      # Example    eq nonceB, (({a} = {a: nonceA}) -> a)({a: nonceB})
       eq nonceB, (({a} = {a: nonceA}) -> a)({a: nonceB})
 
+    # Test · arguments vs parameters
+    # Setup    nonce = {}
+    # Example    eq nonce, f (x) -> nonce
     test "arguments vs parameters", ->
       nonce = {}
+      # Function · f
+      # In arguments vs parameters, f evaluates x().
+      # Example    obj.f()
       f = (x) -> x()
+      # Callback · f
+      # In arguments vs parameters, the callback evaluates nonce.
+      # Example    nonce
       eq nonce, f (x) -> nonce
+      # Function · g
+      # In arguments vs parameters, g evaluates f.
+      # Example    g(f)
       g = -> f
+      # Callback · g(f)
+      # In arguments vs parameters, the callback evaluates nonce.
+      # Example    nonce
       eq nonce, g(f) -> nonce
 
+    # Test · #2258: allow whitespace-style parameter lists in function definitions
+    # Setup    a, b, c
+    # Example    eq func(1, 2, 3), 3
     test "#2258: allow whitespace-style parameter lists in function definitions", ->
+      # Function · func
+      # In #2258: allow whitespace-style parameter lists in function definitions, func evaluates a, b,
+      # c.
+      # Example    func(1)(2)(3)
       func = (
         a, b, c
       ) -> c
       eq func(1, 2, 3), 3
+      # Function · func
+      # Accept a parameter list separated by line breaks to verify multiline argument parsing.
+      # Example    func(1)(2)(3)
       func = (
         a
         b
         c
       ) -> b
       eq func(1, 2, 3), 2
+      # Function · func
+      # Compare comma-separated multiline parameters with the newline-only form.
+      # Example    func(1)(2)(3)
       func = (
         a,
         b,
@@ -217,29 +484,65 @@ suite 'Function Literals', ->
       ) -> b
       eq func(1, 2, 3), 2
 
+    # Test · #66: functions whose final expression is `throw` should compile
+    # End a function with a thrown value and check that implicit return handling permits it.
+    # Example    (->) -> throw {}
     test '#66: functions whose final expression is `throw` should compile', ->
+      # Callback · (->)
+      # Handle (->) inside functions.spec.
+      # Example    (->) -> throw {}
       (->) -> throw {}
+      # Callback · (->)
+      # Handle (->) inside functions.spec.
+      # Example    (->) -> …
       (->) ->
         a = Math.random()
         if a then throw {}
 
+    # Test · #270: splat in parameter list should shadow outer variables
+    # Setup    a = nonceA = {}
+    # Example    eq nonceA, a
     test '#270: splat in parameter list should shadow outer variables', ->
       a = nonceA = {}
       b = nonceB = {}
+      # Function · f0
+      # Work with a..., b in functions.spec.
+      # Example    f0()
       f0 = (a..., b) ->
+      # Function · f1
+      # Work with a, b... in functions.spec.
+      # Example    f1()
       f1 = (a, b...) ->
       f0()
       f1()
       eq nonceA, a
       eq nonceB, b
 
+    # Test · #273: destructuring in parameter list should shadow outer variables
+    # Setup    x = nonce = {}
+    # Example    eq nonce, x
     test '#273: destructuring in parameter list should shadow outer variables', ->
       x = nonce = {}
+      # Function · f
+      # In #273: destructuring in parameter list should shadow outer variables, f evaluates x.
+      # Example    obj.f()
       f = ({x}) -> x
       f {x: 1}
       eq nonce, x
 
+    # Test · #288: at-splat
+    # Compile rest parameters assigned to instance fields in several parameter positions.
+    # Example    npm test -- --runInBand tdd/legacy/functions.spec.mamba
     test '#288: at-splat', ->
+      # Callback · @a...
+      # Handle @a... inside functions.spec with a....
+      # Example    @a...()
       (@a...) ->
+      # Callback · a
+      # Handle a inside functions.spec with a, b....
+      # Example    a()
       (a, @b...) ->
+      # Callback · @a...
+      # Handle @a... inside functions.spec with a..., b.
+      # Example    @a...()
       (@a..., b) ->

@@ -1,6 +1,17 @@
+# MambaScript · native-style.spec.mamba
+# Exercise native style through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/qa/native-style.spec.mamba
+
 grab {keywordReplacements, builtinBindingIssues, outputCallIssues, codeForStylePatterns} from '../../scripts/qa-native'
 
+# Suite · native source QA
+# Includes detects protected bindings in every supported binding position, distinguishes real legacy
+# keywords from data and property names.
+# Example    npm test -- --runInBand tdd/qa/native-style.spec.mamba
 describe 'native source QA', ->
+  # Test · detects protected bindings in every supported binding position
+  # Setup    "[_, _, third] = loot"
+  # Example    expect(builtinBindingIssues(source).length).toBeGreaterThan 0
   it 'detects protected bindings in every supported binding position', ->
     sources = [
       "[_, _, third] = loot"
@@ -17,6 +28,9 @@ describe 'native source QA', ->
       expect(builtinBindingIssues(source).length).toBeGreaterThan 0
     return
 
+  # Test · accepts library use, explicit library import, property names and strings
+  # Setup    "present _.size [1, 2]"
+  # Example    expect(builtinBindingIssues(source)).toEqual []
   it 'accepts library use, explicit library import, property names and strings', ->
     sources = [
       "present _.size [1, 2]"
@@ -29,13 +43,23 @@ describe 'native source QA', ->
       expect(builtinBindingIssues(source)).toEqual []
     return
 
+  # Test · distinguishes real legacy keywords from data and property names
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(keywordReplacements(code).map((item) -> item.old)).toEqual ['else']
   it 'distinguishes real legacy keywords from data and property names', ->
     code = "# else class\nrecord = {class: 'class', new: 'new'}\nrecord.class\npattern = /else/\nif ready then present 'true' else present no"
+    # Callback · keywordReplacements(code).map
+    # In distinguishes real legacy keywords from data and property names, the callback evaluates
+    # item.old.
+    # Example    item.old
     expect(keywordReplacements(code).map((item) -> item.old)).toEqual ['else']
     expect(keywordReplacements("value = if ok then yes otherwise no")).toEqual []
     expect(keywordReplacements("f = -> `true && false`")).toEqual []
     return
 
+  # Test · only exempts the actual library namespace and detects updates
+  # Setup    "grab present from 'mambascript/stdlib'"
+  # Example    expect(builtinBindingIssues(source).length).toBeGreaterThan 0
   it 'only exempts the actual library namespace and detects updates', ->
     sources = [
       "grab present from 'mambascript/stdlib'"
@@ -49,6 +73,9 @@ describe 'native source QA', ->
     expect(builtinBindingIssues("grab * as _ from 'mambascript/stdlib'")).toEqual []
     return
 
+  # Test · finds console calls regardless of call layout without matching string data
+  # Setup    "console.log 'message'"
+  # Example    expect(outputCallIssues(source).length).toBe 1
   it 'finds console calls regardless of call layout without matching string data', ->
     sources = [
       "console.log 'message'"
@@ -63,6 +90,9 @@ describe 'native source QA', ->
     expect(outputCallIssues("present 'native output'")).toEqual []
     return
 
+  # Test · masks multiline string and comment data for layout rules
+  # Setup    masked = codeForStylePatterns source
+  # Example    expect(masked.includes 'present(value)').toBe no
   it 'masks multiline string and comment data for layout rules', ->
     source = 'message = """\npresent(value)\nconsole.log(value)\n"""\n# if (not ready)\npresent message'
     masked = codeForStylePatterns source

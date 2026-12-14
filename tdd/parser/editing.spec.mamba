@@ -1,0 +1,324 @@
+# MambaScript · editing.spec.mamba
+# Exercise editing through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/parser/editing.spec.mamba
+
+# The editor sees unfinished programs between keystrokes. Check the generated
+# parser directly so the preprocessor cannot hide a failure in the grammar.
+grab path from 'node:path'
+lib = path.resolve process.env.MAMBA_LIB or path.join(__dirname, '../../lib')
+peg = require path.join(lib, 'parser')
+
+# Grammar recovery
+# A complete line is the control for each edit. Reusing the module after a bad edit
+# catches cached parser state that would break the next keystroke.
+# Example: typing "x = [1," must not spoil the following "x = [1, 2]".
+# Suite · generated parser during editing
+# Includes recovers while typing #{program}, reports duplicate regular expression flags on either line
+# ending.
+# Example    npm test -- --runInBand tdd/parser/editing.spec.mamba
+describe 'generated parser during editing', ->
+  programs = [
+    'x = [0b1_1n, 0o4_2n, 0xA_Bn, 1_2.4_5e-0_1]'
+    'a = "a\\n\\t\\u0041\\x42"'
+    'x = """two "quotes" and #{2 + 2}"""'
+    'tag"""prefix #{1} and #{2}"""'
+    'tag"#{1} #{2}"'
+    'blueprint Box<T> implements First, Second'
+    'pair :: Pair<A, B> = value'
+    'first<T> :: T[] -> T = (xs) -> xs[0]'
+    'grab {one: a, two: b} from "numbers"'
+    'share {answer, sum}'
+    'x = /[a-z\\]]+\\/x/gi'
+    'x = /// [a-z] \\/ #{suffix} ///im'
+    'x = values?[key]?(2, 3)'
+    'x = obj?::[key]'
+    'x = obj::[key]'
+    'x = (a, b = 1, rest...) -> a + b'
+    'x = (n :: Int) :: Int -> n * 2'
+    'x = {a: 1, [key]: 2, more...}'
+    'x = if ready then 1 otherwise 2'
+    'x = unless ready then 1 otherwise 2'
+    'x = n forEvery n, i in list by 2 when n > 0'
+    'forEvery own k, v of obj when v then present k'
+    'present n forEvery n from source when n'
+    'x += 2 unless finished'
+    'x ?= 2 if available'
+    'x = [1..10] if ready'
+    'x = input[1...-1]'
+    'x = (v) -> waitForIt load v'
+    'x = (n) -> yield from items'
+    'x = do (n = 2) -> n * n'
+    'x = make Collection(values...)'
+    # Embedded delimiters and condition headers use different PEG alternatives.
+    "x = '''it's a \"quote\" and ''two'' #'''"
+    "x = \"\"\"'foo' \#{n} \"\"two\"\" !\"\"\""
+    "tag\"\"\"'foo' \#{n} \"\"two\"\" !\"\"\""
+    "tag\"a'b\#{n}.\""
+    "x = \"a'b\#{n}.\""
+    "if x += 2 then x"
+    "unless v ?= 4 then present v"
+    "while v &= 1 then v"
+    "consider n then when 1, 2 then yes"
+    "x = /// foo # bar\n[a][b]\#{tail} ///"
+    "if do read then read()"
+    "forEvery waitForIt n from xs when n then n"
+    "if make X y, args... then x"
+    "x = 1 # first\n# second\nx"
+    "if v exists then v"
+    "x = \"\\f\\v\\r\\b\\0\\\\\""
+    "x = do f = -> 42"
+    "if [x] = values then x"
+  ]
+  # Check every incomplete prefix, including those that are already valid expressions.
+  # Example: "x = 1" is complete, "x = 1e+" still needs a digit.
+  # Function · exercise
+  # Check every incomplete prefix, including those that are already valid expressions. Example: "x = 1"
+  # is complete, "x = 1e+" still needs a digit.
+  # In the body    it "recovers while typing #{program}", check
+  # Example    exercise program
+  exercise = (program) ->
+    # Function · check
+    # Parse each prefix and then the complete buffer again to catch state retained after a failed edit.
+    # Example    check()
+    check = ->
+      expect(peg.parse(program, {startRule: 'program'}).className).toBe 'Program'
+      failures = 0
+      forEvery i in [1...program.length]
+        prefix = program.slice 0, i
+        attempt
+          tree = peg.parse prefix
+          expect(tree.className).toBe 'Program'
+        onFail error
+          expect(error.name).toBe 'SyntaxError'
+          expect(error.message.length).toBeGreaterThan 0
+          failures += 1
+      expect(failures).toBeGreaterThan 0
+      expect(peg.parse(program).className).toBe 'Program'
+      return
+    # Test · recovers while typing #{program}
+    # Register the prefix checks under the original input so failures identify the exact edit sequence.
+    # Example    npm test -- --runInBand tdd/parser/editing.spec.mamba
+    it "recovers while typing #{program}", check
+  exercise program forEvery program in programs
+
+  # Test · recover after a character is deleted in the middle of an expression
+  # Editing can turn one valid program into another. A successful raw parse must
+  # account for the entire buffer. A failed parse must point inside it or at EOF.
+  # Example    deleting the closing bracket from list[0] leaves list[0.
+  it 'tracks the source or locates the error after every single-character deletion', ->
+    forEvery program in programs
+      forEvery i in [0...program.length]
+        edited = program.slice(0, i) + program.slice(i + 1)
+        attempt
+          parsed = peg.parse edited, {raw: yes}
+        onFail error
+          expect(error.name).toBe 'SyntaxError'
+          expect(error.offset).toBeGreaterThanOrEqual 0
+          expect(error.offset).toBeLessThanOrEqual edited.length
+          continue
+        expect(parsed.raw).toBe edited
+      expect(peg.parse(program, {raw: yes}).raw).toBe program
+    return
+
+  # Invalid Unicode names in diagnostic output must remain printable.
+  # Example: requesting a newline as a rule must yield one diagnostic line.
+  # Test · quotes non-ASCII characters and control codes in unknown start rules
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(-> peg.parse 'x', {startRule: name}).toThrow /start parsing/
+  it 'quotes non-ASCII characters and control codes in unknown start rules', ->
+    forEvery name in ['λ', '界', '\u0001', '\n', '"']
+      # Callback · expect
+      # Invoke the operation inside the error assertion for “quotes non-ASCII characters and control
+      # codes in unknown start rules” so a missing exception fails the test.
+      # Example    peg.parse 'x', {startRule: name}
+      expect(-> peg.parse 'x', {startRule: name}).toThrow /start parsing/
+    return
+
+  # RegExp flags are validated by grammar actions, even on a later line.
+  # Example: /a/gg repeats the global flag.
+  # Test · reports duplicate regular expression flags on either line ending
+  # Setup    forEvery separator in ['\r\n', '\n', '\r']
+  # Example    expect(-> peg.parse "x = 1#{separator}x = #{body}").toThrow /flags/
+  it 'reports duplicate regular expression flags on either line ending', ->
+    forEvery separator in ['\r\n', '\n', '\r']
+      forEvery body in ['/a/gg', '/// a ///ii']
+        # Callback · expect
+        # Invoke the operation inside the error assertion for “reports duplicate regular expression
+        # flags on either line ending” so a missing exception fails the test.
+        # Example    peg.parse "x = 1#{separator}x = #{body}"
+        expect(-> peg.parse "x = 1#{separator}x = #{body}").toThrow /flags/
+    return
+
+  # Test · grammar actions must use the same positioned error as ordinary parse failures
+  # A native SyntaxError silently discards the PEG offset, line and column. An editor
+  # would underline the first line even if the bad token belongs to the second.
+  # Example    a repeated flag in the second assignment starts at column five.
+  it 'retains the original position when a grammar action rejects a token', ->
+    cases = [
+      ['x = /a/gg', 5]
+      ['x = /// a ///ii', 5]
+      ["x = '\\012'", 6]
+      ['async fn', 1]
+      ['if async fn then yes', 4]
+    ]
+    forEvery [fragment, column] in cases
+      forEvery separator in ['\n', '\r\n', '\r']
+        prefix = "x = 1#{separator}"
+        attempt
+          peg.parse prefix + fragment, {raw: yes}
+        onFail error
+          expect(error).toBeInstanceOf peg.SyntaxError
+          expect(error.line).toBe 2
+          expect(error.column).toBe column
+          expect(error.offset).toBe prefix.length + column - 1
+          continue
+        panic make Error "Expected a syntax error in #{fragment}"
+    return
+
+  # Test · invalid entry rules
+  # Only named grammar productions can start a parse. Rejected names must use
+  # PEG's portable string notation even when a host also defines global escape.
+  # Example    the diagnostic for λ contains the literal sequence \u03BB.
+  test 'rejects inherited rule names and quotes control and Unicode characters', ->
+    forEvery pair in [['constructor', 'constructor'], ['toString', 'toString'], ['λ', '\\u03BB'], ['\u0001', '\\x01']]
+      [ruleName, printed] = pair
+      expect(-> peg.parse 'x', {startRule: ruleName}).toThrow "Can't start parsing from rule \"#{printed}\"."
+    return
+
+  # Test · optional whitespace between required operands
+  # A failed right operand must still rewind the whole sequence even if the
+  # whitespace before it always succeeds. Compare spaced and tight variants.
+  # Example    'x = 1 +' fails at the same site on repeated calls.
+  test 'handles required operands after optional whitespace and repetitions', ->
+    forEvery line in ['x=1+2', 'x = 1 + 2', 'x = [1, 2, 3]', 'x = []']
+      expect(peg.parse line).toBeDefined()
+    forEvery line in ['x = 1 +', 'x = [1,', 'x = [']
+      expect(-> peg.parse line).toThrow()
+      expect(peg.parse 'x = 1').toBeDefined()
+    return
+
+# Suite · Actionable diagnostics while editing
+# Require the parser to identify the operation and the exact error column.
+# Example    a missing module string should point to the unquoted name.
+describe 'fast parser diagnostic boundaries', ->
+  compiler = require path.join(lib,'module')
+  # Function · diagnostic
+  # Read a failure through the public API and ensure a corrected line works
+  # immediately, without retaining parse state from the preceding edit.
+  # Example    diagnostic 'share *', 'MS3004', 8, /from/, "share * from 'items'"
+  diagnostic = (source,code,column,headline,corrected) ->
+    options = {typeCheck:'off',parser:'fast'}
+    failure = nothing
+    attempt
+      compiler.parse source,options
+    onFail error
+      failure = error
+    expect(failure?.code).toBe code
+    expect(failure.column).toBe column
+    expect(failure.headline).toMatch headline
+    expect(failure.fix).toMatch /\S/
+    expect(compiler.parse(corrected,options).className).toBe 'Program'
+
+  # Test · Assignment targets
+  # These errors are about where a value will be stored, independent of its type.
+  # Example    a fallback assignment needs a writable target.
+  it 'distinguishes a computed result from a restricted binding name', ->
+    diagnostic '(a + 1) ?= 2','MS1105',1,/compound assignment/,'a ?= 2'
+    diagnostic 'arguments = 1','MS1106',11,/arguments/,'count = 1'
+    diagnostic '{eval} = record','MS1106',8,/eval/,'{eval: value} = record'
+
+  # Test · Object members
+  # Require the spread marker when a nested object or member is used as a source.
+  # Example    missing dots on an explicit object cannot introduce an anonymous field.
+  it 'identifies the missing spread after an object or a receiver chain', ->
+    diagnostic 'x = { {a: 1} }','MS1113',14,/spread/,'x = { {a: 1}... }'
+    diagnostic '{ @a.b }','MS1128',8,/spread/,'{ @a.b... }'
+
+  # Test · Import and export syntax
+  # The star and from forms require different repairs and stable columns.
+  # Example    grab read from fs needs a quoted string.
+  it 'reports which part of the module clause is absent', ->
+    diagnostic 'grab read from fs','MS1122',16,/quotes/,"grab read from 'fs'"
+    diagnostic 'share *','MS3004',8,/from/,"share * from 'items'"
+
+  # Test · Function and container types
+  # Distinguish a missing generic delimiter from a missing result type arrow.
+  # Example    a product of argument types needs a result type.
+  it 'reports the unfinished part of a type declaration', ->
+    diagnostic 'x :: Array<Int = [1]','MS1123',16,/expected >/,'x :: Array<Int> = [1]'
+    diagnostic 'x :: Int * Int = 7','MS1123',16,/expected ->/,'x :: Int * Int -> Int = add'
+    diagnostic 'x :: (Int, Int) = 7','MS1123',17,/expected ->/,'x :: (Int, Int) -> Int = add'
+
+  # Test · Declaration and iteration contexts
+  # A named immediate invocation expects a function and a postfix loop cannot
+  # iterate object keys.
+  # Example    move the key loop before its body.
+  it 'distinguishes incomplete immediate calls from unsupported loop positions', ->
+    diagnostic 'f = do test = 1','MS1116',15,/function literal/,'f = do test = -> 1'
+    diagnostic 'present k forEvery k of obj','MS1121',22,/postfix/,'forEvery k of obj then present k'
+    diagnostic 'f = do','MS1107',7,/line ended/,'f = do work'
+
+  # Test · Interpolation boundaries
+  # The host's opening delimiter changes the column where the inner expression failed.
+  # Example    the tag in html"…" adds four characters to the offset.
+  it 'maps invalid interpolation delimiters back to the containing literal', ->
+    diagnostic 'x = "#{a, b}"','MS1103',9,/interpolation/,'x = "#{a + b}"'
+    diagnostic 'x = html"#{a, b}"','MS1103',13,/interpolation/,'x = html"#{a + b}"'
+    diagnostic 'x = /// #{a, b} ///','MS1103',12,/interpolation/,'x = /// #{a + b} ///'
+
+# Suite · Fast parser fragment entry points
+# Parse isolated fragments before recovery can reinterpret them as calls or groups.
+# Example    A signature editor expects a parameter list even before an arrow exists.
+describe 'fast parser fragments', ->
+  {Parser} = require path.join(lib,'fast-parser')
+  # Function · rejectFragment
+  # Check the structured exception without relying on rendered color or line numbers.
+  # Example    rejectFragment '(x)', 'parseFunctionLiteral', 'MS1116'
+  rejectFragment = (text,method,code) ->
+    parser = make Parser text
+    problem = nothing
+    attempt
+      parser[method]()
+    onFail error
+      problem = error
+    expect(problem?.code).toBe code
+    expect(problem.fix).toMatch /\S/
+    problem
+
+  # Test · Unfinished signature
+  # An extra string needs a separator while a closed parameter list needs an arrow.
+  # Example    (name "x") -> name should point back to the opening parenthesis.
+  it 'retains the parameter opener and tells a missing arrow apart', ->
+    error = rejectFragment '(name "x") -> name','parseFunctionLiteral','MS1108'
+    expect(error.message).toMatch /found a string/
+    expect(error.related[0].column).toBe 1
+    expect(error.column).toBe 7
+    expect(rejectFragment('(name)','parseFunctionLiteral','MS1116').message).toMatch /->/
+    return
+
+  # Test · Namespaces and struct members
+  # A namespace requires a body. Struct fields must retain type and order across both layouts.
+  # Example    A missing comma should refer to the opening brace.
+  it 'requires a module body and preserves typed members across layouts', ->
+    expect(rejectFragment('module Foo','parseModule','MS1123').column).toBe 11
+    malformed = rejectFragment 'struct Foo {a :: Int b :: String}', 'parseProgram','MS1123'
+    expect(malformed.related[0].column).toBe 12
+    forEvery text in ['struct Foo {a :: Int, b :: String}', 'struct Foo\n  a :: Int\n  b :: String']
+      parser = make Parser text
+      fields = parser.parseProgram().body.statements[0].expr.properties
+      expect((field.identifier.typeRef forEvery field in fields)).toEqual ['a','b']
+      expect((field.typeAnnotation.identifier.typeRef forEvery field in fields)).toEqual ['Int','String']
+    return
+
+  # Test · Diagnostic boundaries
+  # Distinguish end of input from a block ending before an expression is complete.
+  # Example    An editor looking one token past the buffer still sees end of input.
+  it 'reports the correct boundary while looking ahead in indented input', ->
+    parser = make Parser 'if ready\n  task\nnext'
+    expect(parser.describe(3)).toBe 'indentation'
+    expect(parser.describe(6)).toBe 'the end of the indented block'
+    expect(parser.describe(parser.n)).toBe 'end of input'
+    expect(-> parser.unexpected 6).toThrow /block ended/
+    expect(-> parser.unexpected parser.n - 1).toThrow /file ended/
+    expect(rejectFragment('"pending"','expectDedent','MS1103').message).toMatch /found a string/
+    return

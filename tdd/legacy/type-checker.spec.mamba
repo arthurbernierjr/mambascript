@@ -1,3 +1,7 @@
+# MambaScript · type-checker.spec.mamba
+# Exercise type checker through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/type-checker.spec.mamba
+
 require './_harness'
 
 {
@@ -7,14 +11,29 @@ require './_harness'
 
 {isAcceptable} = require '../../lib/type-checker'
 
+# Suite · TypeChecker
+# Includes isAcceptable, float accept int.
+# Example    npm test -- --runInBand tdd/legacy/type-checker.spec.mamba
 suite 'TypeChecker', ->
+  # Function · acceptable
+  # In TypeChecker, acceptable evaluates isAcceptable @scope, l, r.
+  # Example    acceptable l, r
   acceptable = (l, r) -> isAcceptable @scope, l, r
 
+  # Fixture · setup
+  # Prepare shared state between cases so results stay independent.
+  # Example    @scope = new Scope
   setup ->
     @scope = new Scope
     initializeGlobalTypes(@scope)
 
+  # Suite · isAcceptable
+  # Includes float accept int.
+  # Example    npm test -- --runInBand tdd/legacy/type-checker.spec.mamba
   suite 'isAcceptable', ->
+    # Test · float accept int
+    # Setup    nodeType: 'identifier'
+    # Example    ok isAcceptable @scope, left, right
     test 'float accept int', ->
       left =
         nodeType: 'identifier'

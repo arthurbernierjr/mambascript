@@ -155,7 +155,7 @@ welcome
 **Explanation.** Numbers take `_` between digits (`1_000_000`), and hex `0xFF`, binary `0b1010`
 and octal `0o17` are all available. A whole number followed by `n` is a BigInt, printed verbatim so
 no digit is rounded; mixing a BigInt with an ordinary number in arithmetic is a type error (see
-feature 17). `a ** b` compiles to `Math.pow(a, b)`, so it does not work on BigInts. A fraction
+feature 17). The 2.0.2 candidate emits native powers, including `2n ** 3n`. Earlier 2.0 releases use `Math.pow` and require Number operands. A fraction
 needs a digit before the point: `0.5`, never `.5`.
 
 **Demonstration.**
@@ -1119,10 +1119,10 @@ regular mild
 ### 34. Leading-dot chains
 
 **Explanation.** A line that starts with `.` continues the expression above, so a pipeline can be
-laid out one step per line. Quirk: the dot attaches to the innermost expression, so after a callback
-written without parentheses (`.map (x) -> x * 2`) the next `.filter` would attach to `x * 2`.
-Wrap every callback in a chain in parentheses: `.map((x) -> x * 2)`. The fallback parser also
-needs parentheses for an implicit call on a continuation line (`.join(', ')`).
+laid out one step per line. In 2.0.0 and 2.0.1, wrap the callback in parentheses
+as in `.map((x) -> x * 2)`. In the 2.0.2 candidate, the next indented dot
+continues the chain even after a bare callback.
+
 These native array methods demonstrate continuation syntax; ordinary collection transformations
 prefer the bundled helpers shown in feature 78.
 

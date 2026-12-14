@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased · 2.0.2-candidate-1
+
+- Preserve property reads that can invoke getters or throw, and loop bindings used after iteration, when optimization is enabled.
+- Keep a matched `consider` arm from falling through when its final conditional produces no value.
+- Accept commented multiline destructuring in both parsers. Point at a nested keyword assignment and the opening quote of an unfinished string.
+- Check nullable generic records separately from their fields and array elements.
+- Warn when a trailing condition changes just one field of a call (MS2011) or a postfix loop reads a collection before the inner loop supplies it (MS2013). Strict builds reject both. Use an indented guard or explicitly group the field. Put the outer loop last.
+- Include warning severity in the CLI's JSON compile diagnostics. Resolve namespaces and map runtime frames when running native ES modules.
+- Keep MambaView options local to each render. Continue to escape untrusted text explicitly or enable `autoescape`.
+
 ## 2.0.1 — 2026-12-06
 
 - Refresh the README with MambaScript 2.0 branding, a runnable native-language
@@ -180,7 +190,7 @@ course corpus compile and run against it.
   JavaScript, the error-code table generated from the catalogue),
   `docs/coverage.md` (one row per feature with its page, specs and example; the
   build fails when a row is missing), `docs/vs-typescript.md` and `docs/perf.md`
-  (measured against TypeScript 5.9), `docs/briefs/` (how the sibling projects
+  (measured against TypeScript 5.9), project integration work (how the sibling projects
   were produced), `tdd/AUTHORING.md` (how to write corpora),
   `skills/mambascript/` (a Claude Code skill that writes MambaScript the
   readable way and comments every fancy form with a docs link).
@@ -327,7 +337,7 @@ and `Decision(React).$`.
   build, eleven gates, the compiler bundled for the browser playground).
 - The original `private-reference-api` (43 files of 0.5.x code), `../mamba-playground`
   and `../bigpoppacode.io` compile under the compat gate; the sisters' suites
-  run at the end of every build. Open findings are in `todos.md`.
+  run at the end of every build.
 
 ## 0.5.5
 

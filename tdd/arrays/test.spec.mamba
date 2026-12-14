@@ -1,6 +1,17 @@
+# MambaScript · test.spec.mamba
+# Exercise arrays through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/arrays/test.spec.mamba
+
+# Function · eq
+# In test, eq evaluates expect(test is value).toBeTruthy().
+# Example    eq 0, [].length
 eq = (value, test)->
   expect(test is value).toBeTruthy()
 
+# Test · can parse simple arrays
+# Compare the evaluated operands in “can parse simple arrays” using the compatibility harness's
+# equality checks.
+# Example    eq 0, [].length
 test 'can parse simple arrays', ->
   eq 0, [].length
   eq 0, [ ].length
@@ -16,6 +27,10 @@ test 'can parse simple arrays', ->
     [ [[], []], [] ]
   ].length
 
+# Test · arrays spread over many lines
+# Compare the evaluated operands in “arrays spread over many lines” using the compatibility harness's
+# equality checks.
+# Example    (x)-> x ** x
 test 'arrays spread over many lines', ->
   eq 0, [
   ].length
@@ -38,6 +53,13 @@ test 'arrays spread over many lines', ->
     0,
   ].length
   eq 2, [
+    # Callback · inline
+    # Evaluate the arithmetic expression 5 * 5 with the operands supplied by arrays spread over many
+    # lines.
+    # Example    5 * 5
     -> 5 * 5,
+    # Callback · x
+    # In arrays spread over many lines, the callback evaluates x ** x.
+    # Example    x ** x
     (x)-> x ** x
   ].length

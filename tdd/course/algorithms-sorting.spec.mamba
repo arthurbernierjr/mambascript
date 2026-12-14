@@ -1,3 +1,7 @@
+# MambaScript · algorithms-sorting.spec.mamba
+# Exercise algorithms sorting through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/algorithms-sorting.spec.mamba
+
 # Course corpus: algorithms/sorting.js from the Super Coder prep library, in MambaScript 2.0.
 # WHAT   : comparison sorts (n log n floor) vs non-comparison sorts (linear on constrained keys).
 # TELL   : "kth smallest/largest" (quickselect), "small integer range" (counting), "nearly sorted"
@@ -9,6 +13,10 @@
 #          [10, 9, 1].sort() -> [1, 10, 9]. Always pass (a, b) -> a - b for numbers.
 
 # ── 2. Merge sort  —  split in half, sort each, merge  —  O(n log n) / O(n), stable
+# Function · mergeSort
+# Merge sort.
+# In the body    out.concat L[i..], R[j..]
+# Example    mergeSort a[0...mid]
 mergeSort = (a) ->
   return a if a.length <= 1
   mid = a.length >> 1
@@ -29,6 +37,9 @@ mergeSort = (a) ->
 # ── 3. Quick sort  —  partition around pivot, recurse both sides  —  O(n log n) avg, O(n^2) worst / O(log n) stack, not stable
 #        Lomuto: pivot at end, single scan, returns pivot's final index. (implemented below)
 #        Hoare : pivots in middle, two pointers converge, returns split point (not pivot index); fewer swaps.
+# Function · lomuto
+# Partition the range around its final element before sorting the two subranges.
+# Example    lomuto a, lo, hi
 lomuto = (a, lo, hi) ->
   p = a[hi]
   i = lo
@@ -37,6 +48,10 @@ lomuto = (a, lo, hi) ->
     i += 1
   [a[i], a[hi]] = [a[hi], a[i]]
   i
+# Function · quickSort
+# Divide items around a pivot and order the smaller partitions independently.
+# First step    return a if lo >= hi
+# Example    quickSort a, lo, p - 1
 quickSort = (a, lo = 0, hi = a.length - 1) ->
   return a if lo >= hi
   # random pivot swap defends against sorted-input O(n^2)
@@ -48,6 +63,10 @@ quickSort = (a, lo = 0, hi = a.length - 1) ->
   a
 
 # ── 4. Quickselect (kth smallest, 0-indexed)  —  partition once, recurse into ONE side  —  O(n) avg, O(n^2) worst / O(1)
+# Function · quickselect
+# Restrict the search to the partition containing the desired rank.
+# In the body    missing
+# Example    quickselect a, a.length - k
 quickselect = (a, k) ->
   a = a[..]
   lo = 0
@@ -59,9 +78,16 @@ quickselect = (a, k) ->
     return a[p] if p is k
     if p < k then lo = p + 1 else hi = p - 1
   missing
+# Function · kthLargest
+# Convert the requested largest rank to a selection position.
+# Example    kthLargest [3, 2, 1, 5, 6, 4], 2
 kthLargest = (a, k) -> quickselect a, a.length - k
 
 # ── 5. Counting sort  —  count[v - min]++, then emit  —  O(n + k) / O(k), stable with prefix-sum variant
+# Function · countingSort
+# Count bounded values and reconstruct them in ascending order.
+# In the body    out
+# Example    countingSort [4, 2, 2, 8, 3, 3, 1]
 countingSort = (a) ->
   return [] if a.length is 0
   min = Math.min a...
@@ -74,6 +100,10 @@ countingSort = (a) ->
   out
 
 # ── 6. Bucket sort  —  distribute into k buckets by value range, sort each, concat  —  O(n + k) avg / O(n)
+# Function · bucketSort
+# Distribute the values into ranges, sort each range and concatenate them in order.
+# First step    return [] if a.length is 0
+# Example    bucketSort [0.42, 0.32, 0.23, 0.52, 0.25, 0.47, 0.51]
 bucketSort = (a, k = 5) ->
   return [] if a.length is 0
   min = Math.min a...
@@ -81,11 +111,21 @@ bucketSort = (a, k = 5) ->
   span = (max - min) / k or 1
   buckets = ([] for i in [0...k])
   buckets[Math.min(k - 1, Math.floor((x - min) / span))].push x forEvery x in a
+  # Callback · buckets.flatMap
+  # Sort each bucket numerically before flattening the buckets in order.
+  # Example    b.sort (x, y) -> x - y
   buckets.flatMap (b) -> b.sort (x, y) -> x - y
 
 # ── 7. Heap sort sketch  —  heapify (O(n)), then repeatedly swap root to end + sift down  —  O(n log n) / O(1), not stable
+# Function · heapSort
+# Repeatedly extract the root while preserving the heap invariant in the remaining portion.
+# First step    n = a.length
+# Example    heapSort [5, 3, 8, 1, 9, 2]
 heapSort = (a) ->
   n = a.length
+  # Function · sift
+  # Restore heap order by exchanging a parent with its larger child within the active range.
+  # Example    sift i, n
   sift = (i, size) ->
     loop
       big = i
@@ -106,6 +146,9 @@ heapSort = (a) ->
 # ── 8. Insertion sort  —  grow a sorted prefix; shift larger elements right  —  O(n^2) worst, O(n) nearly sorted / O(1), stable
 #        SAY: used for small n (TimSort/introsort switch to it under ~32) and for online / nearly-sorted input.
 # a range with a variable end follows its bounds at run time, so `[1...a.length]` would count down for an empty list; a written step pins it upwards
+# Function · insertionSort
+# Insert each value into the sorted prefix by shifting larger values to the right.
+# Example    insertionSort [4, 3, 2, 10, 12, 1, 5, 6]
 insertionSort = (a) ->
   forEvery i in [1...a.length] by +1
     x = a[i]
@@ -126,9 +169,16 @@ insertionSort = (a) ->
 #   kth element only                   -> quickselect (or heap of size k: O(n log k))
 
 # ── 10. Sort by custom key then slice (top-N)  —  O(n log n); for large n prefer heap O(n log N)
+# Function · topN
+# Sort a copy by descending key and take the requested number of items.
+# Example    topN arr, n, key
 topN = (arr, n, key) -> arr[..].sort((a, b) -> key(b) - key(a))[0...n]
 
 # ── 11. Sort colors (Dutch national flag)  —  3-way partition in one pass  —  O(n) / O(1)
+# Function · sortColors
+# Sort colors.
+# In the body    a
+# Example    sortColors [2, 0, 2, 1, 1, 0]
 sortColors = (a) ->
   lo = 0
   mid = 0
@@ -146,7 +196,14 @@ sortColors = (a) ->
   a
 
 # ── 12. Merge intervals (sorting application)  —  sort by start; extend last if overlapping  —  O(n log n) / O(n)
+# Function · mergeIntervals
+# Merge intervals.
+# In the body    out
+# Example    mergeIntervals [[1, 3], [2, 6], [8, 10], [15, 18]]
 mergeIntervals = (iv) ->
+  # Callback · iv[..].sort
+  # In mergeIntervals, the callback evaluates a[0] - b[0].
+  # Example    a[0] - b[0]
   iv = iv[..].sort (a, b) -> a[0] - b[0]
   out = []
   forEvery [s, e] in iv
@@ -157,63 +214,127 @@ mergeIntervals = (iv) ->
       out.push [s, e]
   out
 
+# Suite · course: algorithms/sorting
+# Run related cases under the same fixture and compiler options.
+# Example    npm test -- --runInBand tdd/course/algorithms-sorting.spec.mamba
 describe 'course: algorithms/sorting', ->
+  # Test · 1. Comparator recap: negative => a first; zero => keep order (stable); positive => b first
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect([10, 9, 1].sort()).toEqual [1, 10, 9] # the trap
   it '1. Comparator recap: negative => a first; zero => keep order (stable); positive => b first', ->
     expect([10, 9, 1].sort()).toEqual [1, 10, 9] # the trap
+    # Callback · [10, 9, 1].sort
+    # Evaluate the arithmetic expression a - b with the operands supplied by 1. Comparator recap:
+    # negative => a first; zero => keep order (stable); positive => b first.
+    # Example    a - b
     expect([10, 9, 1].sort (a, b) -> a - b).toEqual [1, 9, 10] # numbers asc
+    # Callback · [10, 9, 1].sort
+    # Evaluate the arithmetic expression b - a with the operands supplied by 1. Comparator recap:
+    # negative => a first; zero => keep order (stable); positive => b first.
+    # Example    b - a
     expect([10, 9, 1].sort (a, b) -> b - a).toEqual [10, 9, 1] # desc
+    # Callback · ['b', 'a', 'C'].sort
+    # In 1. Comparator recap: negative => a first; zero => keep order (stable); positive => b first,
+    # the callback evaluates a.localeCompare b.
+    # Example    a.localeCompare b
     expect(['b', 'a', 'C'].sort (a, b) -> a.localeCompare b).toEqual ['a', 'b', 'C'] # strings, locale-aware
     expect(['b', 'a', 'C'].sort()).toEqual ['C', 'a', 'b'] # default: UTF-16 code units
     people = [{n: 'a', age: 30}, {n: 'b', age: 25}, {n: 'c', age: 30}]
     # multi-key: by age desc, then name asc; `or` chains tie-breakers
+    # Callback · people.sort
+    # In 1. Comparator recap: negative => a first; zero => keep order (stable); positive => b first,
+    # the callback evaluates y.age - x.age or x.n.localeCompare y.n.
+    # Example    y.age - x.age or x.n.localeCompare y.n
     byAgeThenName = people.sort (x, y) -> y.age - x.age or x.n.localeCompare y.n
     expect(p.n for p in byAgeThenName).toEqual ['a', 'c', 'b']
     # stable: equal keys keep input order
+    # Callback · byK
+    # In 1. Comparator recap: negative => a first; zero => keep order (stable); positive => b first,
+    # the callback evaluates a.k - b.k.
+    # Example    a.k - b.k
     byK = [{k: 1, id: 'x'}, {k: 0, id: 'y'}, {k: 1, id: 'z'}].sort (a, b) -> a.k - b.k
     expect(o.id for o in byK).toEqual ['y', 'x', 'z']
 
+  # Test · 2. Merge sort: split in half, sort each, merge; O(n log n) / O(n), stable
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(mergeSort [5, 2, 4, 6, 1, 3]).toEqual [1, 2, 3, 4, 5, 6]
   it '2. Merge sort: split in half, sort each, merge; O(n log n) / O(n), stable', ->
     expect(mergeSort [5, 2, 4, 6, 1, 3]).toEqual [1, 2, 3, 4, 5, 6]
     expect(mergeSort [-1, -5, 0]).toEqual [-5, -1, 0]
     expect(mergeSort []).toEqual []
 
+  # Test · 3. Quick sort: partition around pivot, recurse both sides; O(n log n) avg, O(n^2) worst / O(log n) stack, not stable
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(quickSort [3, 6, 1, 8, 2, 9, 2]).toEqual [1, 2, 2, 3, 6, 8, 9]
   it '3. Quick sort: partition around pivot, recurse both sides; O(n log n) avg, O(n^2) worst / O(log n) stack, not stable', ->
     expect(quickSort [3, 6, 1, 8, 2, 9, 2]).toEqual [1, 2, 2, 3, 6, 8, 9]
     expect(quickSort [1]).toEqual [1]
     expect(quickSort []).toEqual []
 
+  # Test · 4. Quickselect (kth smallest, 0-indexed): partition once, recurse into ONE side; O(n) avg, O(n^2) worst / O(1)
+  # Require 2 as the exact result of quickselect [3, 2, 1, 5, 6, 4], 1.
+  # Example    expect(quickselect [3, 2, 1, 5, 6, 4], 1).toBe 2
   it '4. Quickselect (kth smallest, 0-indexed): partition once, recurse into ONE side; O(n) avg, O(n^2) worst / O(1)', ->
     expect(quickselect [3, 2, 1, 5, 6, 4], 1).toBe 2
     expect(kthLargest [3, 2, 1, 5, 6, 4], 2).toBe 5
     expect(kthLargest [3, 2, 3, 1, 2, 4, 5, 5, 6], 4).toBe 4 # duplicates
 
+  # Test · 5. Counting sort: count[v - min]++, then emit; O(n + k) / O(k), stable with prefix-sum variant
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(countingSort [4, 2, 2, 8, 3, 3, 1]).toEqual [1, 2, 2, 3, 3, 4, 8]
   it '5. Counting sort: count[v - min]++, then emit; O(n + k) / O(k), stable with prefix-sum variant', ->
     expect(countingSort [4, 2, 2, 8, 3, 3, 1]).toEqual [1, 2, 2, 3, 3, 4, 8]
     expect(countingSort [-2, 0, -2]).toEqual [-2, -2, 0]
     expect(countingSort []).toEqual []
 
+  # Test · 6. Bucket sort: distribute into k buckets by value range, sort each, concat; O(n + k) avg / O(n)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(bucketSort [5, 5, 5]).toEqual [5, 5, 5]
   it '6. Bucket sort: distribute into k buckets by value range, sort each, concat; O(n + k) avg / O(n)', ->
     expect(bucketSort [0.42, 0.32, 0.23, 0.52, 0.25, 0.47, 0.51]).toEqual [0.23, 0.25, 0.32, 0.42, 0.47, 0.51, 0.52]
     expect(bucketSort [5, 5, 5]).toEqual [5, 5, 5]
 
+  # Test · 7. Heap sort sketch: heapify (O(n)), then repeatedly swap root to end + sift down; O(n log n) / O(1), not stable
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(heapSort [5, 3, 8, 1, 9, 2]).toEqual [1, 2, 3, 5, 8, 9]
   it '7. Heap sort sketch: heapify (O(n)), then repeatedly swap root to end + sift down; O(n log n) / O(1), not stable', ->
     expect(heapSort [5, 3, 8, 1, 9, 2]).toEqual [1, 2, 3, 5, 8, 9]
     expect(heapSort [2, 2, 1]).toEqual [1, 2, 2]
     expect(heapSort []).toEqual []
 
+  # Test · 8. Insertion sort: grow a sorted prefix; shift larger elements right; O(n^2) worst, O(n) nearly sorted / O(1), stable
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(insertionSort [4, 3, 2, 10, 12, 1, 5, 6]).toEqual [1, 2, 3, 4, 5, 6, 10, 12]
   it '8. Insertion sort: grow a sorted prefix; shift larger elements right; O(n^2) worst, O(n) nearly sorted / O(1), stable', ->
     expect(insertionSort [4, 3, 2, 10, 12, 1, 5, 6]).toEqual [1, 2, 3, 4, 5, 6, 10, 12]
     expect(insertionSort [1, 2, 3]).toEqual [1, 2, 3]
     expect(insertionSort []).toEqual []
 
+  # Test · 10. Sort by custom key then slice (top-N): O(n log n); for large n prefer heap O(n log N)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(topN [{s: 3}, {s: 9}, {s: 5}], 2, (o) -> o.s).toEqual [{s: 9}, {s: 5}]
   it '10. Sort by custom key then slice (top-N): O(n log n); for large n prefer heap O(n log N)', ->
+    # Callback · topN
+    # In 10. Sort by custom key then slice (top-N): O(n log n); for large n prefer heap O(n log N), the
+    # callback evaluates o.s.
+    # Example    o.s
     expect(topN [{s: 3}, {s: 9}, {s: 5}], 2, (o) -> o.s).toEqual [{s: 9}, {s: 5}]
+    # Callback · topN
+    # In 10. Sort by custom key then slice (top-N): O(n log n); for large n prefer heap O(n log N), the
+    # callback evaluates o.s.
+    # Example    o.s
     expect(topN [], 2, (o) -> o.s).toEqual []
 
+  # Test · 11. Sort colors (Dutch national flag): 3-way partition in one pass; O(n) / O(1)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(sortColors [2, 0, 2, 1, 1, 0]).toEqual [0, 0, 1, 1, 2, 2]
   it '11. Sort colors (Dutch national flag): 3-way partition in one pass; O(n) / O(1)', ->
     expect(sortColors [2, 0, 2, 1, 1, 0]).toEqual [0, 0, 1, 1, 2, 2]
     expect(sortColors [1]).toEqual [1]
 
+  # Test · 12. Merge intervals (sorting application): sort by start; extend last if overlapping; O(n log n) / O(n)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(mergeIntervals [[1, 3], [2, 6], [8, 10], [15, 18]]).toEqual [[1, 6], [8, 10], [15, 18]]
   it '12. Merge intervals (sorting application): sort by start; extend last if overlapping; O(n log n) / O(n)', ->
     expect(mergeIntervals [[1, 3], [2, 6], [8, 10], [15, 18]]).toEqual [[1, 6], [8, 10], [15, 18]]
     expect(mergeIntervals [[1, 4], [4, 5]]).toEqual [[1, 5]]

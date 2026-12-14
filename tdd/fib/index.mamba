@@ -1,3 +1,7 @@
+# MambaScript · index.mamba
+# Support fib with the index module.
+# Entry points and helpers    memoize, slowFib
+
 # --- Directions
 # Print out the n-th entry in the fibonacci series.
 # The fibonacci series is an ordering of numbers where
@@ -6,8 +10,17 @@
 #  [0, 1, 1, 2, 3, 5, 8, 13, 21, 34]
 # forms the first ten entries of the fibonacci series.
 
+# Function · memoize
+# Remember earlier results by input so a repeated call can reuse its value without executing the
+# function again.
+# In the body    result
+# Example    memoize slowFib
 memoize = (fn) ->
   cache = {}
+  # Callback · return
+  # Reuse the result for a previous argument list while forwarding the original receiver on a miss.
+  # In the body    result
+  # Example    cache[args]
   return (args...) ->
     if cache[args]
       cache[args]
@@ -15,6 +28,10 @@ memoize = (fn) ->
     cache[args] = result
     result
 
+# Function · slowFib
+# Check n < 2 before continuing in fib.
+# In the body    slowFib(n - 1) + slowFib(n - 2)
+# Example    slowFib(n - 1)
 slowFib = (n :: Int) ->
   if n < 2
     return n

@@ -1,20 +1,48 @@
+# MambaScript · debugger.spec.mamba
+# Exercise debugger through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/debugger.spec.mamba
+
 require './_harness'
 
+# Suite · Debugger
+# Includes should parse, cannot be used as value.
+# Example    npm test -- --runInBand tdd/legacy/debugger.spec.mamba
 suite 'Debugger', ->
 
+  # Fixture · setup
+  # Prepare shared state between cases so results stay independent.
+  # Example    @shouldParse = (input) -> doesNotThrow -> parse input
   setup ->
+    # Function · @shouldParse
+    # Require the parser to accept the supplied source without raising an exception.
+    # Example    @shouldParse 'debugger'
     @shouldParse = (input) -> doesNotThrow -> parse input
+    # Function · @shouldNotParse
+    # Require invalid input to raise a parse error.
+    # Example    @shouldNotParse 'x = debugger'
     @shouldNotParse = (input) -> throws -> parse input
 
+  # Test · should parse
+  # Accept a standalone debugger statement in the legacy grammar.
+  # Example    @shouldParse 'debugger'
   test 'should parse', ->
     @shouldParse 'debugger'
 
+  # Test · cannot be used as value
+  # Reject debugger in an assignment because a breakpoint statement produces no value.
+  # Example    @shouldNotParse 'x = debugger'
   test 'cannot be used as value', ->
     @shouldNotParse 'x = debugger'
 
+  # Test · function with debugger as last statement
+  # Leave a final debugger statement intact when the compiler considers implicit returns.
+  # Example    debugger
   test 'function with debugger as last statement', ->
     debugger
 
+  # Test · function with conditional debugger as last statement
+  # Check that a conditional breakpoint at the end of a function remains valid statement syntax.
+  # Example    x = true
   test 'function with conditional debugger as last statement', ->
     x = true
     if x then debugger

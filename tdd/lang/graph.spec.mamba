@@ -1,0 +1,302 @@
+# Exercise public compiler adapters and data structures used by the type checker.
+# Run with either parser using npm test -- tdd/lang/graph.spec.mamba.
+grab M from '../../lib/module'
+grab {clone, rewrite} from '../../lib/type-helpers'
+grab {Scope, FunctionScope, ModuleScope} from '../../lib/type-scope'
+grab H from '../../lib/helpers'
+grab {Decision} from '../../lib/decision'
+grab {createInterpolation} from '../../lib/fast-parser'
+N = M.Nodes
+
+# Suite · Type graphs
+# Annotation records may reference the same member from several places.
+# Example    both aliases must still refer to one field after cloning.
+describe 'annotation graph operations', ->
+  # Test · Clone independent values
+  # Preserve aliases and cycles while keeping metadata independent across copies.
+  # Example    a sticky, case-sensitive expression must not acquire the i flag.
+  it 'copies dates, expressions, null prototypes and cyclic aliases', ->
+    field = Object.create nothing
+    field.kind = 'T'
+    fields = [field, field]
+    input = {fields, created: make Date(42), matcher: /a/uy, flag: no, value: nothing}
+    input.matcher.lastIndex = 3
+    input.self = input
+    copy = clone input
+    expect(copy.self).toBe copy
+    expect(copy.fields[0]).toBe copy.fields[1]
+    expect(copy.fields[0]).not.toBe field
+    expect(Object.getPrototypeOf copy.fields[0]).toBeNull()
+    expect(copy.created.getTime()).toBe 42
+    expect(copy.matcher.flags).toBe 'uy'
+    expect(copy.matcher.lastIndex).toBe 3
+    expect(copy.matcher).not.toBe input.matcher
+    expect(copy.flag).toBe no
+    expect(copy.value).toBeNull()
+
+  # Test · Rewrite once
+  # Rewriting a shared record twice could apply two substitutions to a single field.
+  # Example    T becomes U exactly once even with a second rule for U.
+  it 'substitutes only explicit names and visits each shared object once', ->
+    field = {kind: 'T', label: 'toString', order: 1}
+    scope = {a: field, b: field}
+    scope.self = scope
+    rewrite scope, {T: 'U', U: 'String'}
+    expect(field).toEqual {kind: 'U', label: 'toString', order: 1}
+
+  # Test · Nested lookup
+  # Resolve a variable through its parent while keeping instance fields local.
+  # Example    a method's outer variable keeps its integer annotation.
+  it 'tracks scope paths, lexical variables and receiver fields separately', ->
+    root = make Scope
+    root.name = 'root'
+    api = make ModuleScope root
+    api.name = 'api'
+    child = make FunctionScope api
+    child.name = 'read'
+    id = {identifier: {typeRef: 'count'}, typeAnnotation: 'Int'}
+    api.addVar id
+    child.addThis {identifier: id.identifier, typeAnnotation: 'String'}
+    expect(child.getPositionInScope()).toEqual ['root', 'api', 'read']
+    expect(child.getParentModule()).toBe api
+    expect(child.getRoot()).toBe root
+    expect(child.getTypeByVarNode id).toBe 'Int'
+    expect(child.getTypeByVarName 'count').toBe 'Int'
+    expect(child.getTypeByVarName 'unknown').toBeUndefined()
+    expect(child.getThisByNode id).toBe 'String'
+    expect(child.getThisByNode {identifier: {typeRef: 'other'}}).toBeUndefined()
+
+# Suite · Embedding APIs
+# Assert results observed by editor and bundler clients using the installed entry points.
+# Example    npm test -- tdd/lang/graph.spec.mamba
+describe 'compiler embedding APIs', ->
+  # Test · Compilation adapters
+  # Check both native module generation and the older JavaScript rewrite path.
+  # Example    share answer becomes an ES default export.
+  it 'supports typed source printing, ESM and compact component scripts', ->
+    tree = M.parse 'x = 2'
+    expect(M.compileTypedToCS tree).toContain 'x = 2'
+    expect(M.jsEsm M.compile tree).toContain 'x = 2'
+    expect(M.esCompile "answer = 42\nshare answer").toContain 'export default answer'
+    expect(M.svelteCompile 'x = 2').toContain 'x=2'
+    expect(M.svelteCompile 'x = 2', {optimise: no, compact: no}).toContain 'x = 2'
+    expect(typeof M.register()).toBe 'boolean'
+
+  # Test · Node metadata
+  # A source range is half open, so a one-character identifier ends one past its offset.
+  # Example    n.p 2, 3, 4 identifies line two, column three and offset four.
+  it 'retains source coordinates and visits children when folding a block', ->
+    name = (make N.Identifier 'x').r('x').p 2, 3, 4
+    block = N.Block.wrap name
+    expect(name.toBasicObject().range).toEqual [4, 5]
+    expect(block.line).toBe 2
+    expect(block.column).toBe 3
+    # Function · collect
+    # Return nested results in visitation order.
+    # Example    collect [], name records Identifier.
+    collect = (values, node) -> [values, node.className]
+    expect(block.fold([], collect)).toEqual [[[[], 'Identifier']], 'Block']
+    expect(createInterpolation([make N.String('a'), make N.String('b')]).data).toBe 'ab'
+    expect(H.chainBreak 'x', 1).toBe no
+    expect(H.chainBreak '  \uEFEF.', 4).toBe yes
+
+  # Test · Diagnostics and literate input
+  # Marker removal must not shift source coordinates or reclassify an indented code line.
+  # Example    a four-space-indented assignment remains executable.
+  it 'shows source context, Unicode and incomplete input without blaming the learner', ->
+    expect(H.literateToCode 'Heading\n    x = 1').toBe '    #Heading\n    x = 1'
+    loc = {line: 1, column: 2, message: 'Bad token'}
+    expect(H.formatSyntaxError 'x!', loc).toContain 'column 2: Bad token'
+    expect(H.formatParserError 'x', loc).toContain 'end of input'
+    loc.found = 'λ'
+    expect(H.formatParserError 'xλ', loc).toContain '03BB'
+    expect(H.formatParserError 'xλ', loc).toContain '^'
+
+  # Test · Plugin receiver
+  # An element plugin must receive the live builder and return its own result to the caller.
+  # Example    view.use plugin returns the builder when the plugin is an identity function.
+  it 'passes the current Decision instance to a plugin', ->
+    view = make Decision {}
+    # Function · plugin
+    # Return the object that was supplied so identity can be checked.
+    # Example    plugin view
+    plugin = (instance) -> instance
+    expect(view.use plugin).toBe view
+
+  # Test · Decision failures
+  # Unavailable components, invalid void children and failed callbacks must
+  # produce actionable errors without breaking the surrounding element stack.
+  # Example    a second component can render normally after the first throws.
+  it 'restores the parent stack when a component fails', ->
+    view = make Decision {}
+    parent = []
+    view.resetStack parent
+    # Function · broken
+    # Simulate a child component that fails partway through rendering.
+    # Example    broken() raises the same error in either nesting mode.
+    broken = -> panic make Error 'missing prop'
+    expect(-> view.$ nothing).toThrow 'component import'
+    expect(-> view.selfClosingTag 'img', 0).toThrow '<img/> cannot contain children'
+    expect(-> view.$ 'section', broken).toThrow 'missing prop'
+    expect(view.stack).toBe parent
+    expect(view.pureComponent broken).toThrow 'missing prop'
+    expect(view.stack).toBe parent
+    label = view.pureComponent (name) -> name
+    expect(label 'hello').toBe 'hello'
+    expect(view.stack).toBe parent
+
+# Suite · Reporter integration
+# Editors need warnings with precise spans. Compiler maintainers also need a way
+# to inspect the same nested scopes when a diagnostic is unexpected.
+# Example    npm test -- tdd/lang/graph.spec.mamba
+describe 'type reporting', ->
+  reporter = require '../../lib/reporter'
+
+  # Test · editor warning spans
+  # Confirm that inspecting a warning retains the type, range and follow-up advice.
+  # Example    a three-character token starting in column two ends in column five.
+  it 'preserves the warning span when serializing diagnostics', ->
+    reporter.clean()
+    attempt
+      reporter.add_warning {line: 1, column: 2, raw: 'age'}, 'Check value\nUse an integer', {code: 'MS2001'}
+      [warning] = reporter.toJSON {file: 'form.mamba', source: ' age'}
+      expect(warning.kind).toBe 'TypeWarning'
+      expect(warning.column).toBe 2
+      expect(warning.endColumn).toBe 5
+      expect(warning.why).toBe 'Use an integer'
+    regardless
+      reporter.clean()
+    return
+
+  # Test · nested scope inspection
+  # Show both the outer record type and a local variable from a nested scope.
+  # Example    a property named age on Person must appear before the child scope.
+  it 'lists variables, members and children in scope order', ->
+    lines = []
+    # Function · record
+    # Collect debug lines without writing test data to stderr.
+    # Example    record 'a', 'b' adds one line with both parts.
+    record = (parts...) -> lines.push parts.join(' ')
+    log = jest.spyOn(console, 'error').mockImplementation record
+    attempt
+      prop = {identifier: {typeName: 'age'}, typeAnnotation: 'Int'}
+      person = {identifier: {typeName: 'Person'}, properties: [prop]}
+      child = {name: 'read', _vars: {count: 'Int'}, _types: [], nodes: []}
+      reporter.dump {name: 'app', _vars: {}, _types: [person, {identifier: {typeName: 'Flag'}}], nodes: [child]}
+      expect(lines.join ' ').toMatch /app.*Person.*age.*Int.*Flag.*read.*count/
+    regardless
+      log.mockRestore()
+    return
+
+  # Test · object keys
+  # Compiler passes use the original key nodes. Skip spread entries, which have
+  # no named key, while preserving the identity of the explicit keys on both sides.
+  # Example    an object with two named fields and a spread has two known keys.
+  it 'returns only named object members, in source order', ->
+    left = make N.Identifier 'a'
+    right = make N.Identifier 'b'
+    obj = make N.ObjectInitialiser [{key: left}, {}, {key: right}]
+    expect(obj.keys()).toEqual [left, right]
+
+# Suite · serialized syntax trees
+# Consumers of the compiler can save plain records and recover node methods
+# without running constructor transformations on already-normalized data.
+# Example    npm test -- tdd/lang/graph.spec.mamba
+describe 'restoring compiler nodes', ->
+  # Test · round trips
+  # Check scalars, ordered and optional children, locations and regex flags
+  # by comparing both the plain records and the emitted program.
+  # Example    the /gi flags survive serialization without becoming an empty map.
+  it 'restores tree behavior and emits the original JavaScript', ->
+    sources = ['a = 1', 'x = [1, 2, 3]', 'value = obj.name', 'x = /ok/gi', 'f = (n) -> n + 2', 'if ready then present "go"', 'm = {x: 1, y: 2}']
+    forEvery source in sources
+      tree = M.parse source, {raw: yes, typeCheck: 'off', optimise: no}
+      saved = JSON.parse JSON.stringify tree.toBasicObject()
+      saved.unrelated = 'ignore'
+      restored = N.Nodes.fromBasicObject saved
+      expect(restored.unrelated).toBeUndefined()
+      expect(restored.toBasicObject()).toEqual tree.toBasicObject()
+      expect(M.js M.compile restored).toEqual M.js(M.compile tree)
+    return
+
+  # Test · malformed records
+  # Only known constructors and list-shaped children can rebuild a tree.
+  # Example    a Block cannot use a single string as its statements array.
+  it 'explains a missing node type or malformed child list', ->
+    forEvery value in [nothing, {}, {type: 'NotANode'}, {type: 'toString'}]
+      expect(-> N.Nodes.fromBasicObject value).toThrow 'known syntax node'
+    expect(-> N.Nodes.fromBasicObject {type: 'Block', statements: 'a'}).toThrow 'Block.statements'
+
+# Suite · Public AST extensions
+# Check how the compiler handles partially specialized ASTs supplied by tools.
+# Example    a numeric category has a type before it has a literal representation.
+describe 'extension nodes and host diagnostics', ->
+  # Test · Numeric category
+  # The walker can infer a general type. The emitter needs a concrete literal
+  # and should identify the unsupported node if an extension omits that step.
+  # Example    Numbers can be specialized to Int before printing.
+  it 'infers Number for an abstract numeric node and names it on unsupported emission', ->
+    {checkNodes} = require '../../lib/type-walker'
+    tree = M.parse '3', {typeCheck: 'off'}
+    value = make N.Numbers 3
+    tree.body.statements[0] = value
+    checkNodes tree, {}
+    expect(value.typeAnnotation.identifier.typeRef).toBe 'Number'
+    expect(M.Optimiser.isTruthy value).toBeFalsy()
+    expect(M.Optimiser.isFalsey value).toBeFalsy()
+    # Function · emit
+    # Let Jest inspect the diagnostic while the original tree is still available.
+    # Example    expect(emit).toThrow /Numbers/
+    emit = -> M.compile tree
+    expect(emit).toThrow /Numbers/
+    tree.body.statements[0] = make N.Int 3
+    expect(M.js M.compile(tree)).toContain '3'
+
+  # Test · Breakpoint node
+  # Preserve a standalone breakpoint when compiling without optimization.
+  # Example    the emitted statement ends in a semicolon.
+  it 'emits a debugger statement from either parser', ->
+    forEvery parser in ['fast','peg']
+      js = M.cs2js 'debugger', {parser, optimise: no, bare: yes}
+      expect(js).toMatch /\bdebugger;/
+    return
+
+  # Test · Warning channel
+  # A programmatic caller that supplies no warning handler should still receive
+  # an actionable message and a usable tree in warning mode.
+  # Example    a string is incompatible with the declared integer field.
+  it 'sends the inferred and declared types to the default warning stream', ->
+    lines = []
+    # Function · capture
+    # Collect the exact text that would otherwise be printed to the terminal.
+    # Example    capture message
+    capture = (message) -> lines.push message
+    spy = jest.spyOn(console,'warn').mockImplementation(capture)
+    attempt
+      tree = M.parse 'price :: Int = "free"', {typeCheck: 'warn'}
+      expect(tree.className).toBe 'Program'
+      expect(lines).toHaveLength 1
+      expect(lines[0]).toContain 'price'
+      expect(lines[0]).toContain 'Int'
+      expect(lines[0]).toContain 'String'
+    regardless
+      spy.mockRestore()
+    return
+
+  # Test · ESM registration
+  # Record loader installation without changing how the Jest process resolves later imports.
+  # Example    two registerEsm calls should load the same installation module.
+  it 'loads the ESM registration entry once and returns its cached value', ->
+    # Function · install
+    # Replace the process-wide hook installation with an identifiable module export.
+    # Example    install() represents one evaluation of the registration module.
+    install = jest.fn -> {loaded: yes}
+    attempt
+      jest.doMock '../../esm',install
+      first = M.registerEsm()
+      expect(first.loaded).toBe yes
+      expect(M.registerEsm()).toBe first
+      expect(install).toHaveBeenCalledTimes 1
+    regardless
+      jest.dontMock '../../esm'
+    return

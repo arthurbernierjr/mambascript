@@ -1,2 +1,5 @@
+# MambaScript · parser.mamba
+# Reserve the parser module for bundlers. The build supplies the generated parser from grammar.pegjs.
+
 # This file is a placeholder for browser bundling purposes.
 # See /src/grammar.pegjs for the file that creates /lib/parser.js

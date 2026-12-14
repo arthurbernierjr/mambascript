@@ -1,3 +1,7 @@
+# MambaScript · algorithms-stacks-queues.spec.mamba
+# Exercise algorithms stacks queues through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/algorithms-stacks-queues.spec.mamba
+
 # Course corpus: algorithms/stacks-queues.js from the Super Coder prep library, in MambaScript 2.0.
 # WHAT   : LIFO (stack) for nesting / "most recent unresolved"; FIFO (queue) for order / BFS.
 # TELL   : "balanced / matching", "nested", "evaluate expression", "undo", "next greater / smaller",
@@ -8,6 +12,10 @@
 # NOTE   : JS Array.shift() is O(n). For a real queue use a head index (section 12) or a linked list.
 
 # ── 1. Valid parentheses  —  push openers; on closer, top must match  —  O(n) / O(n)
+# Function · isValid
+# Match closing delimiters against the most recent unmatched opener.
+# In the body    st.length is 0
+# Example    isValid '()[]{}'
 isValid = (s) ->
   pair = {')': '(', ']': '[', '}': '{'}
   st = []
@@ -20,26 +28,65 @@ isValid = (s) ->
 
 # ── 2. Min stack  —  parallel stack of running minimums  —  O(1) all ops / O(n)
 # differs from JavaScript: #private fields are not supported; _s and _min are ordinary properties by convention.
+# Blueprint · MinStack
+# Define MinStack for the surrounding test fixture.
+# Methods    push, pop, top, getMin
+# Example    make MinStack
 blueprint MinStack
+  # Method · MinStack.constructor
+  # Initialize MinStack.
+  # In the body    @_min = []
+  # Example    make MinStack
   constructor: ->
     @_s = []
     @_min = []
+  # Method · MinStack.push
+  # Retain the running minimum alongside each pushed value for constant-time lookup.
+  # In the body    @_min.push(if @_min.length then Math.min(x, @_min.at(-1)) else x)
+  # Example    st.push c
   push: (x) ->
     @_s.push x
     @_min.push(if @_min.length then Math.min(x, @_min.at(-1)) else x)
+  # Method · MinStack.pop
+  # Discard the most recent item and restore the minimum belonging to the preceding stack.
+  # In the body    @_s.pop()
+  # Example    st.pop()
   pop: ->
     @_min.pop()
     @_s.pop()
+  # Method · MinStack.top
+  # In MinStack, MinStack.top evaluates @_s.at(-1).
+  # Example    ms.top()
   top: -> @_s.at(-1)
+  # Method · MinStack.getMin
+  # Get min.
+  # In the body    @_min.at(-1)
+  # Example    ms.getMin()
   getMin: -> @_min.at(-1)
 
 # ── 3. Evaluate reverse polish notation  —  push numbers; operator pops two (b then a)  —  O(n) / O(n)
+# Function · evalRPN
+# Evaluate postfix tokens by popping the right operand before the left operand.
+# In the body    st[0]
+# Example    evalRPN ['2', '1', '+', '3', '*']
 evalRPN = (tokens) ->
   st = []
   ops =
+    # Function · '+'
+    # Evaluate the arithmetic expression a + b with the operands supplied by evalRPN.
+    # Example    '+' a, b
     '+': (a, b) -> a + b
+    # Function · '-'
+    # Evaluate the arithmetic expression a - b with the operands supplied by evalRPN.
+    # Example    '-' a, b
     '-': (a, b) -> a - b
+    # Function · '*'
+    # Evaluate the arithmetic expression a * b with the operands supplied by evalRPN.
+    # Example    '*' a, b
     '*': (a, b) -> a * b
+    # Function · '/'
+    # In evalRPN, '/' evaluates Math.trunc a / b.
+    # Example    '/' a, b
     '/': (a, b) -> Math.trunc a / b
   forEvery t in tokens
     if t of ops
@@ -51,6 +98,10 @@ evalRPN = (tokens) ->
   st[0]
 
 # ── 4. Decode string  —  stacks for count and partial string; on ']' pop and repeat  —  O(output) / O(n)
+# Function · decodeString
+# Decode string.
+# In the body    cur
+# Example    decodeString '3[a]2[bc]'
 decodeString = (s) ->
   counts = []
   strs = []
@@ -71,6 +122,10 @@ decodeString = (s) ->
   cur
 
 # ── 5. Simplify path (Unix)  —  split on '/', '..' pops, '.'/'' skipped  —  O(n) / O(n)
+# Function · simplifyPath
+# Track directory names and remove one level for each parent segment where possible.
+# In the body    '/' + st.join '/'
+# Example    simplifyPath '/a/./b/../../c/'
 simplifyPath = (path) ->
   st = []
   forEvery part in path.split '/'
@@ -82,31 +137,76 @@ simplifyPath = (path) ->
 
 # ── 6. Queue via two stacks  —  inbox push; outbox pop; refill outbox by reversing inbox when empty  —  amortized O(1)
 # differs from JavaScript: getters are not supported, so `get empty()` becomes a method: q.empty().
+# Blueprint · QueueViaStacks
+# Define QueueViaStacks for the surrounding test fixture.
+# Methods    push, _shift, pop, peek, empty
+# Example    make QueueViaStacks
 blueprint QueueViaStacks
+  # Method · QueueViaStacks.constructor
+  # Initialize QueueViaStacks.
+  # In the body    @_out = []
+  # Example    make QueueViaStacks
   constructor: ->
     @_in = []
     @_out = []
+  # Method · QueueViaStacks.push
+  # Append the next entry to @_in in encounter order so QueueViaStacks can inspect what happened during
+  # the callback.
+  # Example    st.push c
   push: (x) -> @_in.push x
+  # Method · QueueViaStacks._shift
+  # Transfer pending inputs in reverse order only when the output stack is empty.
+  # Condition    if @_out.length is 0
+  # Example    @_shift()
   _shift: ->
     if @_out.length is 0
       @_out.push @_in.pop() while @_in.length
     return
+  # Method · QueueViaStacks.pop
+  # Remove the oldest queued value after making it available on the output stack.
+  # In the body    @_out.pop()
+  # Example    st.pop()
   pop: ->
     @_shift()
     @_out.pop()
+  # Method · QueueViaStacks.peek
+  # Read the front value without consuming it, transferring pending input only when needed.
+  # In the body    @_out.at(-1)
+  # Example    q2.peek()
   peek: ->
     @_shift()
     @_out.at(-1)
+  # Method · QueueViaStacks.empty
+  # In QueueViaStacks, QueueViaStacks.empty evaluates @_in.length + @_out.length is 0.
+  # Example    q2.empty()
   empty: -> @_in.length + @_out.length is 0
 
 # ── 7. Stack via one queue  —  after push, rotate the queue size-1 times so the new item is at the front  —  O(n) push, O(1) pop
+# Blueprint · StackViaQueue
+# Define StackViaQueue for the surrounding test fixture.
+# Methods    push, pop, top
+# Example    make StackViaQueue
 blueprint StackViaQueue
+  # Method · StackViaQueue.constructor
+  # Initialize StackViaQueue.
+  # In the body    @_q = []
+  # Example    make StackViaQueue
   constructor: -> @_q = []
+  # Method · StackViaQueue.push
+  # Rotate older queue entries behind the new value so removal follows stack order.
+  # First step    @_q.push x
+  # Example    st.push c
   push: (x) ->
     @_q.push x
     @_q.push @_q.shift() forEvery i in [1...@_q.length]
     return
+  # Method · StackViaQueue.pop
+  # In StackViaQueue, StackViaQueue.pop evaluates @_q.shift().
+  # Example    st.pop()
   pop: -> @_q.shift()
+  # Method · StackViaQueue.top
+  # In StackViaQueue, StackViaQueue.top evaluates @_q[0].
+  # Example    ms.top()
   top: -> @_q[0]
 
 # ── MONOTONIC STACK TEMPLATE (next greater to the right; stack holds INDICES with decreasing values)
@@ -118,6 +218,10 @@ blueprint StackViaQueue
 #   Flip '<' to '>' for next smaller; iterate from the right for "previous" instead of "next".
 
 # ── 8. Next greater element (circular optional)  —  template, output values  —  O(n) / O(n)
+# Function · nextGreater
+# Resolve waiting positions when a larger value appears to their right.
+# In the body    out
+# Example    nextGreater [2, 1, 2, 4, 3]
 nextGreater = (a) ->
   out = Array(a.length).fill(-1)
   st = []
@@ -127,6 +231,10 @@ nextGreater = (a) ->
   out
 
 # ── 9. Daily temperatures  —  template, output distance i - j  —  O(n) / O(n)
+# Function · dailyTemperatures
+# Compute how long each day waits for a warmer temperature.
+# In the body    out
+# Example    dailyTemperatures [73, 74, 75, 71, 69, 72, 76, 73]
 dailyTemperatures = (t) ->
   out = Array(t.length).fill(0)
   st = []
@@ -138,6 +246,10 @@ dailyTemperatures = (t) ->
   out
 
 # ── 10. Largest rectangle in histogram  —  increasing stack; on pop, width = i - stack.top - 1; sentinel 0 at end  —  O(n) / O(n)
+# Function · largestRectangleArea
+# Use shorter bars to determine the width available to each pending histogram height.
+# In the body    best
+# Example    largestRectangleArea [2, 1, 5, 6, 2, 3]
 largestRectangleArea = (h) ->
   st = []
   best = 0
@@ -151,6 +263,10 @@ largestRectangleArea = (h) ->
   best
 
 # ── 11. Remove k digits (smallest result)  —  increasing stack; pop while top > digit and k > 0; trim; strip leading zeros  —  O(n) / O(n)
+# Function · removeKdigits
+# Remove kdigits.
+# In the body    st.join('').replace(/^0+/, '') or '0'
+# Example    removeKdigits '1432219', 3
 removeKdigits = (num, k) ->
   st = []
   forEvery d from num
@@ -162,34 +278,81 @@ removeKdigits = (num, k) ->
   st.join('').replace(/^0+/, '') or '0'
 
 # ── 12. Circular queue (ring buffer)  —  fixed array; head/tail indices mod capacity  —  O(1) / O(k)
+# Blueprint · CircularQueue
+# Define CircularQueue for the surrounding test fixture.
+# Methods    enqueue, dequeue, front, rear, isEmpty, isFull
+# Example    make CircularQueue k
 blueprint CircularQueue
+  # Method · CircularQueue.constructor
+  # Initialize CircularQueue with k.
+  # In the body    @_size = 0
+  # Example    make CircularQueue k
   constructor: (k) ->
     @_a = Array(k)
     @_head = 0
     @_size = 0
+  # Method · CircularQueue.enqueue
+  # Place an item at the next circular slot without overwriting an unread entry.
+  # In the body    yes
+  # Example    cq.enqueue(1)
   enqueue: (x) ->
     return no if @isFull()
     @_a[(@_head + @_size) % @_a.length] = x
     @_size += 1
     yes
+  # Method · CircularQueue.dequeue
+  # Advance the head through the circular buffer after removing its oldest item.
+  # In the body    yes
+  # Example    cq.dequeue()
   dequeue: ->
     return no if @isEmpty()
     @_head = (@_head + 1) % @_a.length
     @_size -= 1
     yes
+  # Method · CircularQueue.front
+  # Check @isEmpty() then -1 else @_a[@_head] before continuing in CircularQueue.
+  # Condition    if @isEmpty() then -1 else @_a[@_head]
+  # Example    cq.front()
   front: -> if @isEmpty() then -1 else @_a[@_head]
+  # Method · CircularQueue.rear
+  # Check @isEmpty() then -1 else @_a[(@_head + @_size - 1) % @_a.length] before continuing in
+  # CircularQueue.
+  # Condition    if @isEmpty() then -1 else @_a[(@_head + @_size - 1) % @_a.length]
+  # Example    cq.rear()
   rear: -> if @isEmpty() then -1 else @_a[(@_head + @_size - 1) % @_a.length]
+  # Method · CircularQueue.isEmpty
+  # Evaluate @_size is 0 as the selection condition used by CircularQueue.
+  # Example    @isEmpty()
   isEmpty: -> @_size is 0
+  # Method · CircularQueue.isFull
+  # Evaluate @_size is @_a.length as the selection condition used by CircularQueue.
+  # Example    @isFull()
   isFull: -> @_size is @_a.length
 
 # ── 13. O(1) queue in JS (head-index trick)  —  never shift(); advance head; optionally compact  —  O(1) amortized
 #        SAY: "Array.shift is O(n) because V8 re-indexes; I keep a head pointer instead."
 # differs from JavaScript: getters are not supported, so `get length()` becomes a method: q.length().
+# Blueprint · Queue
+# Define Queue for the surrounding test fixture.
+# Methods    push, shift, length
+# Example    make Queue
 blueprint Queue
+  # Method · Queue.constructor
+  # Initialize Queue.
+  # In the body    @_h = 0
+  # Example    make Queue
   constructor: ->
     @_a = []
     @_h = 0
+  # Method · Queue.push
+  # Append the next entry to @_a in encounter order so Queue can inspect what happened during the
+  # callback.
+  # Example    st.push c
   push: (x) -> @_a.push x
+  # Method · Queue.shift
+  # Check @_h > 1024 and @_h * 2 > @_a.length # compact before continuing in Queue.
+  # In the body    x
+  # Example    @_q.shift()
   shift: ->
     x = @_a[@_h]
     @_h += 1
@@ -197,17 +360,29 @@ blueprint Queue
       @_a = @_a[@_h..]
       @_h = 0
     x
+  # Method · Queue.length
+  # In Queue, Queue.length evaluates @_a.length - @_h.
+  # Example    q.length()
   length: -> @_a.length - @_h
 # Deque with array: push/pop O(1) at tail; unshift/shift O(n) at head. For a true O(1) deque use a doubly linked list
 # or two arrays (front stack + back stack). For "sliding window max" a plain array + head index is enough.
 
+# Suite · course: algorithms/stacks-queues
+# Includes 5. Simplify path (Unix): split on '/.
+# Example    npm test -- --runInBand tdd/course/algorithms-stacks-queues.spec.mamba
 describe 'course: algorithms/stacks-queues', ->
+  # Test · 1. Valid parentheses: push openers; on closer, top must match; O(n) / O(n)
+  # Require yes as the exact result of isValid '()[]{}'.
+  # Example    expect(isValid '()[]{}').toBe yes
   it '1. Valid parentheses: push openers; on closer, top must match; O(n) / O(n)', ->
     expect(isValid '()[]{}').toBe yes
     expect(isValid '([)]').toBe no
     expect(isValid '').toBe yes
     expect(isValid '(').toBe no
 
+  # Test · 2. Min stack: parallel stack of running minimums; O(1) all ops / O(n)
+  # Setup    ms = make MinStack
+  # Example    expect(ms.getMin()).toBe -3
   it '2. Min stack: parallel stack of running minimums; O(1) all ops / O(n)', ->
     ms = make MinStack
     ms.push -2
@@ -218,21 +393,33 @@ describe 'course: algorithms/stacks-queues', ->
     expect(ms.top()).toBe 0
     expect(ms.getMin()).toBe -2
 
+  # Test · 3. Evaluate reverse polish notation: push numbers; operator pops two (b then a); O(n) / O(n)
+  # Require 9 as the exact result of evalRPN ['2', '1', '+', '3', '*'].
+  # Example    expect(evalRPN ['2', '1', '+', '3', '*']).toBe 9
   it '3. Evaluate reverse polish notation: push numbers; operator pops two (b then a); O(n) / O(n)', ->
     expect(evalRPN ['2', '1', '+', '3', '*']).toBe 9
     expect(evalRPN ['4', '13', '5', '/', '+']).toBe 6
     expect(evalRPN ['-7']).toBe -7
 
+  # Test · 4. Decode string: stacks for count and partial string; on ']' pop and repeat; O(output) / O(n)
+  # Require 'aaabcbc' as the exact result of decodeString '3[a]2[bc]'.
+  # Example    expect(decodeString '3[a]2[bc]').toBe 'aaabcbc'
   it "4. Decode string: stacks for count and partial string; on ']' pop and repeat; O(output) / O(n)", ->
     expect(decodeString '3[a]2[bc]').toBe 'aaabcbc'
     expect(decodeString '3[a2[c]]').toBe 'accaccacc'
     expect(decodeString 'abc').toBe 'abc'
 
+  # Test · 5. Simplify path (Unix): split on '/', '..' pops, '.'/'' skipped; O(n) / O(n)
+  # Require '/c' as the exact result of simplifyPath '/a/./b/../../c/'.
+  # Example    expect(simplifyPath '/a/./b/../../c/').toBe '/c'
   it "5. Simplify path (Unix): split on '/', '..' pops, '.'/'' skipped; O(n) / O(n)", ->
     expect(simplifyPath '/a/./b/../../c/').toBe '/c'
     expect(simplifyPath '/../').toBe '/'
     expect(simplifyPath '/home//foo/').toBe '/home/foo'
 
+  # Test · 6. Queue via two stacks: inbox push; outbox pop; refill outbox by reversing inbox when empty; amortized O(1)
+  # Setup    q2 = make QueueViaStacks
+  # Example    expect(q2.peek()).toBe 1
   it '6. Queue via two stacks: inbox push; outbox pop; refill outbox by reversing inbox when empty; amortized O(1)', ->
     q2 = make QueueViaStacks
     q2.push 1
@@ -242,6 +429,9 @@ describe 'course: algorithms/stacks-queues', ->
     q2.push 3
     expect([q2.pop(), q2.pop(), q2.empty()]).toEqual [2, 3, yes]
 
+  # Test · 7. Stack via one queue: after push, rotate the queue size-1 times so the new item is at the front; O(n) push, O(1) pop
+  # Setup    sq = make StackViaQueue
+  # Example    expect(sq.top()).toBe 3
   it '7. Stack via one queue: after push, rotate the queue size-1 times so the new item is at the front; O(n) push, O(1) pop', ->
     sq = make StackViaQueue
     sq.push 1
@@ -250,25 +440,40 @@ describe 'course: algorithms/stacks-queues', ->
     expect(sq.top()).toBe 3
     expect([sq.pop(), sq.pop(), sq.pop()]).toEqual [3, 2, 1]
 
+  # Test · 8. Next greater element (circular optional): template, output values; O(n) / O(n)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(nextGreater [2, 1, 2, 4, 3]).toEqual [4, 2, 4, -1, -1]
   it '8. Next greater element (circular optional): template, output values; O(n) / O(n)', ->
     expect(nextGreater [2, 1, 2, 4, 3]).toEqual [4, 2, 4, -1, -1]
     expect(nextGreater [3, 2, 1]).toEqual [-1, -1, -1]
     expect(nextGreater []).toEqual []
 
+  # Test · 9. Daily temperatures: template, output distance i - j; O(n) / O(n)
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(dailyTemperatures [73, 74, 75, 71, 69, 72, 76, 73]).toEqual [1, 1, 4, 2, 1, 1, 0, 0]
   it '9. Daily temperatures: template, output distance i - j; O(n) / O(n)', ->
     expect(dailyTemperatures [73, 74, 75, 71, 69, 72, 76, 73]).toEqual [1, 1, 4, 2, 1, 1, 0, 0]
     expect(dailyTemperatures [30, 30]).toEqual [0, 0]
 
+  # Test · 10. Largest rectangle in histogram: increasing stack; on pop, width = i - stack.top - 1; sentinel 0 at end; O(n) / O(n)
+  # Require 10 as the exact result of largestRectangleArea [2, 1, 5, 6, 2, 3].
+  # Example    expect(largestRectangleArea [2, 1, 5, 6, 2, 3]).toBe 10
   it '10. Largest rectangle in histogram: increasing stack; on pop, width = i - stack.top - 1; sentinel 0 at end; O(n) / O(n)', ->
     expect(largestRectangleArea [2, 1, 5, 6, 2, 3]).toBe 10
     expect(largestRectangleArea [2, 4]).toBe 4
     expect(largestRectangleArea []).toBe 0
 
+  # Test · 11. Remove k digits (smallest result): increasing stack; pop while top > digit and k > 0; trim; strip leading zeros; O(n) / O(n)
+  # Require '1219' as the exact result of removeKdigits '1432219', 3.
+  # Example    expect(removeKdigits '1432219', 3).toBe '1219'
   it '11. Remove k digits (smallest result): increasing stack; pop while top > digit and k > 0; trim; strip leading zeros; O(n) / O(n)', ->
     expect(removeKdigits '1432219', 3).toBe '1219'
     expect(removeKdigits '10200', 1).toBe '200'
     expect(removeKdigits '10', 2).toBe '0'
 
+  # Test · 12. Circular queue (ring buffer): fixed array; head/tail indices mod capacity; O(1) / O(k)
+  # Setup    cq = make CircularQueue 3
+  # Example    expect(cq.rear()).toBe 3
   it '12. Circular queue (ring buffer): fixed array; head/tail indices mod capacity; O(1) / O(k)', ->
     cq = make CircularQueue 3
     expect([cq.enqueue(1), cq.enqueue(2), cq.enqueue(3), cq.enqueue(4)]).toEqual [yes, yes, yes, no]
@@ -276,6 +481,9 @@ describe 'course: algorithms/stacks-queues', ->
     expect(cq.dequeue()).toBe yes
     expect([cq.enqueue(4), cq.front(), cq.rear()]).toEqual [yes, 2, 4] # wrapped around
 
+  # Test · 13. O(1) queue in JS (head-index trick): never shift(); advance head; optionally compact; O(1) amortized
+  # Setup    q = make Queue
+  # Example    expect([q.shift(), q.shift(), q.length()]).toEqual [0, 1, 3]
   it '13. O(1) queue in JS (head-index trick): never shift(); advance head; optionally compact; O(1) amortized', ->
     q = make Queue
     q.push i forEvery i in [0...5]

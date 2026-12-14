@@ -1,7 +1,17 @@
+# MambaScript · poe.spec.mamba
+# Exercise poe through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/poe.spec.mamba
+
 require './_harness'
 
+# Suite · Edgar Allan Poe
+# Includes The Raven.
+# Example    npm test -- --runInBand tdd/legacy/poe.spec.mamba
 suite 'Edgar Allan Poe', ->
 
+  # Test · The Raven
+  # Parse a long sentence containing language keywords to exercise ambiguities in implicit calls.
+  # Example    Over many quaint and curious volume of forgotten lore -
   test 'The Raven', ->
     CoffeeScript.parse '''
       Once upon a midnight dreary while I pondered, weak and weary,

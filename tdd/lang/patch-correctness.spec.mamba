@@ -1,0 +1,159 @@
+# MambaScript · patch-correctness.spec.mamba
+# Exercise patch correctness through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/patch-correctness.spec.mamba
+
+grab {js, parsers, MambaScript} from './_support'
+grab vm from 'node:vm'
+
+# Suite · Patch behavior (%s)
+# Includes keeps the prototype receiver and spread argument order, rejects a mixed BigInt power under
+# strict checking.
+# Example    npm test -- --runInBand tdd/lang/patch-correctness.spec.mamba
+describe.each(parsers) 'Patch behavior (%s)', (parser) ->
+  # Function · check
+  # Run MambaScript.cs2js on the check input so Patch behavior (%s) can check how the compiler handles
+  # it.
+  # First step    forEvery optimise in [yes, no]
+  # Example    check "result = 'ok'\n.toUpperCase()\n.trim()", 'OK'
+  check = (source, answer, globals = {}) ->
+    forEvery optimise in [yes, no]
+      forEvery compact in [yes, no]
+        code = MambaScript.cs2js source, {bare: yes, parser, optimise, compact, typeCheck: 'error'}
+        env = Object.assign {}, globals
+        vm.runInNewContext code, env, {timeout: 2000}
+        expect(env.result).toEqual answer
+    return
+
+  # Test · reads a computed method once, binds its original receiver and defers arguments
+  # Count property reads and argument evaluation so an optional method call cannot repeat side effects.
+  # Example    events = []
+  it 'reads a computed method once, binds its original receiver and defers arguments', ->
+    check '''
+      events = []
+      invoke = (n) -> @base + n
+      invoke.call = -> panic 'wrong dispatch'
+      receiver = {base: 4}
+      read = ->
+        events.push 'get'
+        invoke
+      Object.defineProperty receiver, 'sum', {get: read}
+      pick = ->
+        events.push 'key'
+        'sum'
+      arg = ->
+        events.push 'arg'
+        3
+      value = receiver?[pick()]?(arg())
+      receiver?.absent?(arg())
+      receiver = nothing
+      receiver?[pick()]?(arg())
+      result = [value, events]
+    ''', [7, ['key', 'get', 'arg']]
+    return
+
+  # Test · keeps the prototype receiver and spread argument order
+  # Exercise annotation checking for “keeps the prototype receiver and spread argument order” as part
+  # of compiling this fixture.
+  # Example    Foo::factor = 3
+  it 'keeps the prototype receiver and spread argument order', ->
+    check '''
+      Foo = ->
+      Foo::factor = 3
+      Foo::scale = (x, y) -> @factor * (x + y)
+      values = [1, 3]
+      result = Foo::scale?(values...)
+    ''', 12
+    return
+
+  # Test · uses native exponentiation with unary bases and a single computed assignment
+  # Check precedence for negative bases and ensure a computed exponentiation target is evaluated once.
+  # Example    values = [2n]
+  it 'uses native exponentiation with unary bases and a single computed assignment', ->
+    check '''
+      values = [2n]
+      i = 0
+      values[i++] **= 64n
+      result = [values[0], i, -2 ** 2, 2 ** -2, 2 ** 3 ** 2, (2 ** 3) ** 2, 2 * 3 ** 2]
+    ''', [18446744073709551616n, 1, 4, 0.25, 512, 64, 18]
+    return
+
+  # Test · rejects a mixed BigInt power under strict checking
+  # Setup    invalid = (src) -> MambaScript.cs2js src, {parser, typeCheck: 'error'}
+  # Example    expect(-> invalid 'x = 2n ** 3').toThrow /BigInt and Int cannot be mixed/
+  it 'rejects a mixed BigInt power under strict checking', ->
+    # Function · invalid
+    # Compile the fixture to JavaScript for rejects a mixed BigInt power under strict checking so the
+    # test can inspect the emitted program.
+    # Example    invalid 'x = 2n ** 3'
+    invalid = (src) -> MambaScript.cs2js src, {parser, typeCheck: 'error'}
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “rejects a mixed BigInt power under strict
+    # checking” so a missing exception fails the test.
+    # Example    invalid 'x = 2n ** 3'
+    expect(-> invalid 'x = 2n ** 3').toThrow /BigInt and Int cannot be mixed/
+    # Callback · expect
+    # Invoke the operation inside the error assertion for “rejects a mixed BigInt power under strict
+    # checking” so a missing exception fails the test.
+    # Example    invalid 'x :: BigInt = 2n\nx **= 3'
+    expect(-> invalid 'x :: BigInt = 2n\nx **= 3').toThrow /BigInt and Int cannot be mixed/
+    return
+
+  # Test · warns on ambiguous field guards and preserves the documented 2.0 meaning
+  # Setup    forEvery keyword in ['if no', 'unless yes']
+  # Example    expect(run("emit value: 2 #{keyword}")).toEqual [missing]
+  it 'warns on ambiguous field guards and preserves the documented 2.0 meaning', ->
+    forEvery keyword in ['if no', 'unless yes']
+      warnings = []
+      # Function · warn
+      # Append the next entry to warnings in encounter order so warns on ambiguous field guards and
+      # preserves the documented 2.0 meaning can inspect what happened during the callback.
+      # Example    warn message
+      warn = (message) -> warnings.push message
+      # Function · run
+      # Collect the values in calls in encounter order so warns on ambiguous field guards and preserves
+      # the documented 2.0 meaning can inspect the full sequence.
+      # First step    calls = []
+      # Example    run("emit value: 2 #{keyword}")
+      run = (source) ->
+        calls = []
+        # Function · emit
+        # Record the observed value in call order so the test can detect extra or missing calls.
+        # Example    emit item
+        emit = (item) -> calls.push item.value
+        output = MambaScript.cs2js source, {bare: yes, parser, typeCheck: 'warn', warn}
+        vm.runInNewContext output, {emit}
+        calls
+      forEvery optimise in [yes, no]
+        opts = {bare:yes, parser, optimise, typeCheck:'error'}
+        expect(-> MambaScript.cs2js "emit value: 2 #{keyword}", opts).toThrow /ms2011/
+        MambaScript.cs2js "emit value: (2 #{keyword})", opts
+        MambaScript.cs2js "emit {value: 2} #{keyword}", opts
+      expect(run("emit value: 2 #{keyword}")).toEqual [missing]
+      expect(warnings).toHaveLength 1
+      expect(warnings[0]).toMatch /function still runs/
+      expect(run("emit value: (2 #{keyword})")).toEqual [missing]
+      expect(run("#{keyword}\n  emit value: 2")).toEqual []
+      expect(run("emit {value: 2} #{keyword}")).toEqual []
+      expect(run('emit value: if yes then 1 otherwise 2')).toEqual [1]
+      expect(warnings).toHaveLength 1
+    return
+
+  # Test · attaches each leading dot to the preceding chain result
+  # Setup    box = {one: {two: {three: 7}}}
+  # Example    check "result = 'ok'\n.toUpperCase()\n.trim()", 'OK'
+  it 'attaches each leading dot to the preceding chain result', ->
+    check '''
+      box = {one: {two: {three: 7}}}
+      value = box
+        .one
+        .two
+        .three
+      items = [1, 2, 3]
+        .map (x) -> x + 1
+        .filter (x) -> x > 2
+        .join(',')
+      result = [value, items]
+    ''', [7, '3,4']
+    check "result = 'ok'\n.toUpperCase()\n.trim()", 'OK'
+    return
+  return

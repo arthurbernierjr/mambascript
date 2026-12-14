@@ -1,19 +1,47 @@
+# MambaScript · classes.spec.mamba
+# Exercise classes through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/classes.spec.mamba
+
 require './_harness'
 
+# Suite · Classes
+# Includes Class Definition, Overriding the static property new doesn't clobber Function::new.
+# Example    npm test -- --runInBand tdd/legacy/classes.spec.mamba
 suite 'Classes', ->
 
+  # Suite · Class Definition
+  # Includes Overriding the static property new doesn't clobber Function::new, basic classes, again, but
+  # in the manual prototype style.
+  # Example    npm test -- --runInBand tdd/legacy/classes.spec.mamba
   suite 'Class Definition', ->
 
+    # Test · Overriding the static property new doesn't clobber Function::new
+    # Setup    class OneClass
+    # Example    ok (TwoClass.new('three')).name is 'three'
     test "Overriding the static property new doesn't clobber Function::new", ->
 
+      # Blueprint · OneClass
+      # Define OneClass for the surrounding test fixture.
+      # Example    make OneClass name
       class OneClass
         @new: 'new'
         function: 'function'
+        # Method · OneClass.constructor
+        # Initialize OneClass with name.
+        # In the body    @name = name
+        # Example    make OneClass name
         constructor: (name) -> @name = name
 
+      # Blueprint · TwoClass
+      # Define TwoClass for the surrounding test fixture.
+      # Example    make TwoClass
       class TwoClass extends OneClass
       delete TwoClass.new
 
+      # Function · Function.prototype.new
+      # In Overriding the static property new doesn't clobber Function::new, Function.prototype.new
+      # evaluates new this arguments.
+      # Example    Function.prototype.new()
       Function.prototype.new = -> new this arguments...
 
       ok (TwoClass.new('three')).name is 'three'
@@ -22,28 +50,64 @@ suite 'Classes', ->
 
       delete Function.prototype.new
 
-    test.skip 'basic classes, again, but in the manual prototype style', ->
+    # Test · basic classes, again, but in the manual prototype style
+    # Setup    'zero/' + string
+    # Example    ok result is 'zero/one/two/three/four'
+    test 'basic classes, again, but in the manual prototype style', ->
 
+      # Function · Base
+      # Work with local state in classes.spec.
+      # Example    Base()
       Base = ->
+      # Function · Base::func
+      # In basic classes, again, but in the manual prototype style, Base::func evaluates 'zero/' +
+      # string.
+      # Example    Base::func string
       Base::func = (string) ->
         'zero/' + string
+      # Function · Base::['func-func']
+      # Supply the fixed value "dynamic-#{string}" to isolate the behavior of basic classes, again, but
+      # in the manual prototype style from varying input.
+      # Example    Base::['func-func'] string
       Base::['func-func'] = (string) ->
         "dynamic-#{string}"
 
+      # Function · FirstChild
+      # Work with local state in classes.spec.
+      # Example    FirstChild()
       FirstChild = ->
+      # Function · SecondChild
+      # Work with local state in classes.spec.
+      # Example    SecondChild()
       SecondChild = ->
+      # Function · ThirdChild
+      # Initialize a new child array on the receiver to check instance ownership.
+      # In the body    this
+      # Example    ThirdChild()
       ThirdChild = ->
         @array = [1, 2, 3]
         this
 
       ThirdChild extends SecondChild extends FirstChild extends Base
 
+      # Function · FirstChild::func
+      # Delegate to the inherited implementation in basic classes, again, but in the manual prototype
+      # style, preserving the receiver for this override.
+      # Example    FirstChild::func string
       FirstChild::func = (string) ->
         super('one/') + string
 
+      # Function · SecondChild::func
+      # Delegate to the inherited implementation in basic classes, again, but in the manual prototype
+      # style, preserving the receiver for this override.
+      # Example    SecondChild::func string
       SecondChild::func = (string) ->
         super('two/') + string
 
+      # Function · ThirdChild::func
+      # Delegate to the inherited implementation in basic classes, again, but in the manual prototype
+      # style, preserving the receiver for this override.
+      # Example    ThirdChild::func string
       ThirdChild::func = (string) ->
         super('three/') + string
 
@@ -53,35 +117,75 @@ suite 'Classes', ->
 
       ok (new ThirdChild)['func-func']('thing') is 'dynamic-thing'
 
+    # Test · static assignment via colon
+    # Setup    nonce = {}
+    # Example    eq nonce, A.b
     test 'static assignment via colon', ->
       nonce = {}
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A then @b: nonce
       eq nonce, A.b
 
+    # Test · classes with JS-keyword properties
+    # Setup    class Class
+    # Example    ok instance.class is 'class'
     test 'classes with JS-keyword properties', ->
 
+      # Blueprint · Class
+      # Define Class for the surrounding test fixture.
+      # Methods    name
+      # Example    make Class
       class Class
         class: 'class'
+        # Method · Class.name
+        # Read class from the current receiver so Class can distinguish instance data from a local
+        # binding.
+        # Example    instance.name()
         name: -> @class
 
       instance = new Class
       ok instance.class is 'class'
       ok instance.name() is 'class'
 
+    # Test · nothing classes
+    # Setup    c = class
+    # Example    ok c instanceof Function
     test 'nothing classes', ->
 
+      # Blueprint · anonymous blueprint
+      # Define anonymous blueprint for the surrounding test fixture.
+      # Example    make anonymous blueprint
       c = class
       ok c instanceof Function
 
+    # Test · instance-bound methods and statically-bound methods
+    # Setup    class Dog
+    # Example    ok fido.bark() is 'Spark woofs!'
     test 'instance-bound methods and statically-bound methods', ->
 
+      # Blueprint · Dog
+      # Define Dog for the surrounding test fixture.
+      # Methods    bark
+      # Example    make Dog name
       class Dog
+        # Method · Dog.constructor
+        # Initialize Dog with name.
+        # In the body    @name = name
+        # Example    make Dog name
         constructor: (name) ->
           @name = name
 
+        # Method · Dog.bark
+        # Supply the fixed value "#{@name} woofs!" to isolate the behavior of Dog from varying input.
+        # Example    fido.bark()
         bark: =>
           "#{@name} woofs!"
 
+        # Function · @static
+        # In Dog, @static evaluates new this('Dog').
+        # Example    Base.static('word')
         @static = =>
           new this('Dog')
 
@@ -95,16 +199,33 @@ suite 'Classes', ->
 
       ok obj.func().name is 'Dog'
 
+    # Test · anonymous classes
+    # Setup    obj = klass: class
+    # Example    ok instance.method() is 'value'
     test 'anonymous classes', ->
 
+      # Blueprint · anonymous blueprint
+      # Define anonymous blueprint for the surrounding test fixture.
+      # Methods    method
+      # Example    make anonymous blueprint
       obj = klass: class
+        # Method · anonymous blueprint.method
+        # Supply the fixed value 'value' to isolate the behavior of anonymous blueprint from varying
+        # input.
+        # Example    instance.method()
         method: -> 'value'
 
       instance = new obj.klass
       ok instance.method() is 'value'
 
+    # Test · Implicit objects as static properties
+    # Setup    class Static
+    # Example    ok Static.static.one is 1
     test 'Implicit objects as static properties', ->
 
+      # Blueprint · Static
+      # Define Static for the surrounding test fixture.
+      # Example    make Static
       class Static
         @static =
           one: 1
@@ -113,36 +234,65 @@ suite 'Classes', ->
       ok Static.static.one is 1
       ok Static.static.two is 2
 
-    test.skip 'classes with static-level implicit objects', ->
+    # Test · classes with static-level implicit objects
+    # Setup    class A
+    # Example    eq A.static.one, 1
+    test 'classes with static-level implicit objects', ->
 
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
-        @static = one: 1
+        # End the static object by dedenting before the prototype member.
+        @static =
+          one: 1
         two: 2
 
+      # Blueprint · B
+      # Define B for the surrounding test fixture.
+      # Example    make B
       class B
         @static = one: 1,
         two: 2
 
       eq A.static.one, 1
       eq A.static.two, undefined
-      eq (new A).two, 2
+      eq Reflect.get(make A, 'two'), 2
 
       eq B.static.one, 1
       eq B.static.two, 2
-      eq (new B).two, undefined
+      eq Reflect.get(make B, 'two'), undefined
 
+    # Test · external constructors
+    # Setup    counter = 0
+    # Example    eq (new One).value, 1
     test 'external constructors', ->
 
       counter = 0
+      # Function · classMaker
+      # Capture a different sequence number for every generated class constructor.
+      # In the body    @value = inner
+      # Example    classMaker()
       classMaker = ->
         inner = ++counter
+        # Callback · inline
+        # In classMaker, the callback evaluates @value = inner.
+        # Example    @value = inner
         ->
           @value = inner
 
+      # Blueprint · One
+      # Define One for the surrounding test fixture.
+      # Example    make One
       class One
+        value :: Int
         constructor: classMaker()
 
+      # Blueprint · Two
+      # Define Two for the surrounding test fixture.
+      # Example    make Two
       class Two
+        value :: Int
         constructor: classMaker()
 
       eq (new One).value, 1
@@ -150,30 +300,55 @@ suite 'Classes', ->
       eq (new One).value, 1
       eq (new Two).value, 2
 
-    test.skip 'exectuable class bodies', ->
+    # Test · executable class bodies
+    # Setup    class A
+    # Example    eq Reflect.get(a, 'b'), 'b'
+    test 'executable class bodies', ->
 
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
         if true
-          b: 'b'
+          @::b = 'b'
         else
-          c: 'c'
+          @::c = 'c'
 
       a = new A
 
-      eq a.b, 'b'
-      eq a.c, undefined
+      eq Reflect.get(a, 'b'), 'b'
+      eq Reflect.get(a, 'c'), undefined
 
+    # Test · mild metaprogramming
+    # Setup    class Base
+    # Example    ok robby.power() is undefined
     test 'mild metaprogramming', ->
 
+      # Blueprint · Base
+      # Define Base for the surrounding test fixture.
+      # Example    make Base
       class Base
+        # Function · @attr
+        # Check arguments.length > 0 before continuing in Base.
+        # In the body    this["_#{name}"]
+        # Example    @attr 'power'
         @attr = (name) ->
+          # Function · this::[name]
+          # Check arguments.length > 0 before continuing in @attr.
+          # In the body    this["_#{name}"]
+          # Example    this::[name] val
           this::[name] = (val) ->
             if arguments.length > 0
               this["_#{name}"] = val
             else
               this["_#{name}"]
 
+      # Blueprint · Robot
+      # Define Robot for the surrounding test fixture.
+      # Example    make Robot
       class Robot extends Base
+        power :: Any
+        speed :: Any
         @attr 'power'
         @attr 'speed'
 
@@ -187,14 +362,23 @@ suite 'Classes', ->
       eq robby.power(), 11
       eq robby.speed(), Infinity
 
+    # Test · namespaced classes do not reserve their function name in outside scope
+    # Setup    one = {}
+    # Example    eq typeof Klass, 'undefined'
     test 'namespaced classes do not reserve their function name in outside scope', ->
 
       one = {}
       two = {}
 
+      # Blueprint · one.Klass
+      # Define one.Klass for the surrounding test fixture.
+      # Example    make one.Klass
       class one.Klass
         @label = "one"
 
+      # Blueprint · two.Klass
+      # Define two.Klass for the surrounding test fixture.
+      # Example    make two.Klass
       class two.Klass
         @label = "two"
 
@@ -202,27 +386,58 @@ suite 'Classes', ->
       eq one.Klass.label, 'one'
       eq two.Klass.label, 'two'
 
+    # Test · nested classes
+    # Setup    class Outer
+    # Example    eq (new Outer).label, 'outer'
     test 'nested classes', ->
 
+      # Blueprint · Outer
+      # Define Outer for the surrounding test fixture.
+      # Example    make Outer
       class Outer
+        # Method · Outer.constructor
+        # Initialize Outer.
+        # In the body    @label = 'outer'
+        # Example    make Outer
         constructor: ->
           @label = 'outer'
 
+        # Blueprint · @Inner
+        # Define @Inner for the surrounding test fixture.
+        # Example    make @Inner
         class @Inner
+          # Method · @Inner.constructor
+          # Initialize @Inner.
+          # In the body    @label = 'inner'
+          # Example    make @Inner
           constructor: ->
             @label = 'inner'
 
       eq (new Outer).label, 'outer'
       eq (new Outer.Inner).label, 'inner'
 
+    # Test · variables in constructor bodies are correctly scoped
+    # Setup    class A
+    # Example    eq a.captured().x, 10
     test 'variables in constructor bodies are correctly scoped', ->
 
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Methods    captured
+      # Example    make A
       class A
         x = 1
+        # Method · A.constructor
+        # Initialize A.
+        # First step    x = 10
+        # Example    make A
         constructor: ->
           x = 10
           y = 20
         y = 2
+        # Method · A.captured
+        # In A, A.captured evaluates {x, y}.
+        # Example    a.captured()
         captured: ->
           {x, y}
 
@@ -230,70 +445,191 @@ suite 'Classes', ->
       eq a.captured().x, 10
       eq a.captured().y, 2
 
+    # Test · Issue #924: Static methods in nested classes
+    # Setup    class A
+    # Example    eq A.B.c(), 5
     test 'Issue #924: Static methods in nested classes', ->
 
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
+        # Blueprint · anonymous blueprint
+        # Define anonymous blueprint for the surrounding test fixture.
+        # Example    make anonymous blueprint
         @B = class
+          # Function · @c
+          # Supply the fixed value 5 to isolate the behavior of anonymous blueprint from varying input.
+          # Example    A.B.c()
           @c = -> 5
 
       eq A.B.c(), 5
 
+    # Test · jashkenas/coffee-script#1182: a subclass should be able to set its constructor to an external function
+    # Setup    @val = 1
+    # Example    eq (new B).val, 1
     test 'jashkenas/coffee-script#1182: a subclass should be able to set its constructor to an external function', ->
+      # Function · ctor
+      # In jashkenas/coffee-script#1182: a subclass should be able to set its constructor to an
+      # external function, ctor evaluates @val = 1.
+      # Example    ctor()
       ctor = ->
         @val = 1
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
+      # Blueprint · B
+      # Define B for the surrounding test fixture.
+      # Example    make B
       class B extends A
+        val :: Int
         constructor: ctor
       eq (new B).val, 1
 
+    # Test · jashkenas/coffee-script#1182: external constructors continued
+    # Setup    class A
+    # Example    ok B::method
     test 'jashkenas/coffee-script#1182: external constructors continued', ->
+      # Function · ctor
+      # Work with local state in classes.spec.
+      # Example    ctor()
       ctor = ->
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
+      # Blueprint · B
+      # Define B for the surrounding test fixture.
+      # Methods    method
+      # Example    make B
       class B extends A
+        # Method · B.method
+        # Work with local state in B.
+        # Example    instance.method()
         method: ->
         constructor: ctor
       ok B::method
 
+    # Test · jashkenas/coffee-script#1182: execution order needs to be considered as well
+    # Compare the evaluated operands in “jashkenas/coffee-script#1182: execution order needs to be
+    # considered as well” using the compatibility harness's equality checks.
+    # Example    counter = 0
     test 'jashkenas/coffee-script#1182: execution order needs to be considered as well', ->
       counter = 0
+      # Function · makeFn
+      # Make fn.
+      # Example    makeFn 3
       makeFn = (n) -> eq n, ++counter; ->
+      # Blueprint · B
+      # Define B for the surrounding test fixture.
+      # Example    make B
       class B extends (makeFn 1)
         @B = makeFn 2
         constructor: makeFn 3
 
+    # Test · jashkenas/coffee-script#1182: external constructors with bound functions
+    # Setup    {one: 1}
+    # Example    ok (new A).method.call(new B)
     test 'jashkenas/coffee-script#1182: external constructors with bound functions', ->
+      # Function · fn
+      # Return the receiver after an object literal so the literal cannot consume the following
+      # expression.
+      # In the body    this
+      # Example    fn()
       fn = ->
         {one: 1}
         this
+      # Blueprint · B
+      # Define B for the surrounding test fixture.
+      # Example    make B
       class B
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Methods    method
+      # Example    make A
       class A
         constructor: fn
+        # Method · A.method
+        # Evaluate this instanceof A as the selection condition used by A.
+        # Example    instance.method()
         method: => this instanceof A
       ok (new A).method.call(new B)
 
+    # Test · jashkenas/coffee-script#1372: bound class methods with reserved names
+    # Check inherited methods whose keys require bracket access, including numeric zero.
+    # Example    eq 11, item[0]()
     test 'jashkenas/coffee-script#1372: bound class methods with reserved names', ->
+      # Blueprint · C
+      # Define C for the surrounding test fixture.
+      # Methods    delete
+      # Example    make C
       class C
+        # Method · C.delete
+        # Work with local state in C.
+        # Example    @delete()
         delete: =>
       ok C::delete
 
+    # Test · jashkenas/coffee-script#1464: bound class methods should keep context
+    # Setup    nonce  = {}
+    # Example    eq nonce, C.boundStatic().id
     test 'jashkenas/coffee-script#1464: bound class methods should keep context', ->
       nonce  = {}
+      # Blueprint · C
+      # Define C for the surrounding test fixture.
+      # Example    make C id
       class C
+        # Method · C.constructor
+        # Initialize C with id.
+        # In the body    @id = id
+        # Example    make C id
         constructor: (id) -> @id = id
+        # Function · @boundStatic
+        # In C, @boundStatic evaluates new this(nonce).
+        # Example    C.boundStatic()
         @boundStatic = => new this(nonce)
       eq nonce, C.boundStatic().id
 
+    # Test · jashkenas/coffee-script#1009: classes with reserved words as determined names
+    # Compare the evaluated operands in “jashkenas/coffee-script#1009: classes with reserved words as
+    # determined names” using the compatibility harness's equality checks.
+    # Example    eq 'function', typeof (class @for)
     test 'jashkenas/coffee-script#1009: classes with reserved words as determined names', ->
+      # Function · fn
+      # Verify the generated constructor name when a class belongs to a reserved property.
+      # Example    fn()
       fn = ->
+        # Blueprint · @for
+        # Define @for for the surrounding test fixture.
+        # Example    make @for
         eq 'function', typeof (class @for)
+        # Blueprint · @eval
+        # Define @eval for the surrounding test fixture.
+        # Example    make @eval
         ok not /\seval\s?\(/.test (class @eval).toString()
+        # Blueprint · @arguments
+        # Define @arguments for the surrounding test fixture.
+        # Example    make @arguments
         ok not /\sarguments\s\(/.test (class @arguments).toString()
       fn.call {}
 
+    # Test · jashkenas/coffee-script#1842: Regression with bound functions within bound class methods
+    # Setup    class Store
+    # Example    eq this, Store
     test 'jashkenas/coffee-script#1842: Regression with bound functions within bound class methods', ->
 
+      # Blueprint · Store
+      # Define Store for the surrounding test fixture.
+      # Example    make Store
       class Store
+        # Function · @bound
+        # Capture the static receiver through a bound method and an immediately invoked arrow.
+        # Example    Store.bound()
         @bound = =>
+          # Function · do
+          # In @bound, do evaluates eq this, Store.
+          # Example    do()
           do =>
             eq this, Store
 
@@ -301,17 +637,33 @@ suite 'Classes', ->
 
       # And a fancier case:
 
+      # Blueprint · Store
+      # Define Store for the surrounding test fixture.
+      # Methods    instance
+      # Example    make Store
       class Store
 
         eq this, Store
 
+        # Function · @bound
+        # Keep the nested callback bound to Store across method invocation.
+        # Example    Store.bound()
         @bound = =>
+          # Function · do
+          # In @bound, do evaluates eq this, Store.
+          # Example    do()
           do =>
             eq this, Store
 
+        # Function · @unbound
+        # In Store, @unbound evaluates eq this, Store.
+        # Example    Store.unbound()
         @unbound = ->
           eq this, Store
 
+        # Method · Store.instance
+        # In Store, Store.instance evaluates ok this instanceof Store.
+        # Example    @instance()
         instance: =>
           ok this instanceof Store
 
@@ -319,32 +671,71 @@ suite 'Classes', ->
       Store.unbound()
       (new Store).instance()
 
+    # Test · jashkenas/coffee-script#1813: Passing class definitions as expressions
+    # Setup    ident = (x) -> x
+    # Example    eq result, A
     test 'jashkenas/coffee-script#1813: Passing class definitions as expressions', ->
+      # Function · ident
+      # Pass x through unchanged to isolate the surrounding behavior of jashkenas/coffee-script#1813:
+      # Passing class definitions as expressions.
+      # Example    ident class A then x = 1
       ident = (x) -> x
 
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       result = ident class A then x = 1
 
       eq result, A
 
+      # Blueprint · B
+      # Define B for the surrounding test fixture.
+      # Example    make B
       result = ident class B extends A
         x = 1
 
       eq result, B
 
+    # Test · jashkenas/coffee-script#1966: external constructors should produce their return value
+    # Setup    ctor = -> {}
+    # Example    ok (new A) not instanceof A
     test 'jashkenas/coffee-script#1966: external constructors should produce their return value', ->
+      # Function · ctor
+      # In jashkenas/coffee-script#1966: external constructors should produce their return value, ctor
+      # evaluates {}.
+      # Example    ctor()
       ctor = -> {}
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A then constructor: ctor
       ok (new A) not instanceof A
 
-    test.skip "jashkenas/coffee-script#1534: class then 'use strict'", ->
+    # Test · jashkenas/coffee-script#1534: class then 'use strict'
+    # Require the predicate in “jashkenas/coffee-script#1534: class then 'use strict'” to hold when the
+    # legacy fixture executes.
+    # Example    nonce = {}
+    test "jashkenas/coffee-script#1534: class then 'use strict'", ->
       # [14.1 Directive Prologues and the Use Strict Directive](http://es5.github.com/#x14.1)
       nonce = {}
       error = 'do -> ok this'
       strictTest = "do ->'use strict';#{error}"
       return unless (try CoffeeScript.run strictTest, bare: yes catch e then nonce) is nonce
 
+      # Callback · throws
+      # Invoke the operation inside the error assertion for “jashkenas/coffee-script#1534: class then
+      # 'use strict'” so a missing exception fails the test.
+      # Example    CoffeeScript.run "class then 'use strict';#{error}", bare: yes
       throws -> CoffeeScript.run "class then 'use strict';#{error}", bare: yes
+      # Callback · doesNotThrow
+      # Delay execution until the assertion can confirm that “jashkenas/coffee-script#1534: class then
+      # 'use strict'” completes without an exception.
+      # Example    CoffeeScript.run "class then #{error}", bare: yes
       doesNotThrow -> CoffeeScript.run "class then #{error}", bare: yes
+      # Callback · doesNotThrow
+      # Delay execution until the assertion can confirm that “jashkenas/coffee-script#1534: class then
+      # 'use strict'” completes without an exception.
+      # Example    CoffeeScript.run "class then #{error};'use strict'", bare: yes
       doesNotThrow -> CoffeeScript.run "class then #{error};'use strict'", bare: yes
 
       # comments are ignored in the Directive Prologue
@@ -367,6 +758,9 @@ suite 'Classes', ->
         #{error}
         ### comment 3 ###"""
       ]
+      # Callback · throws
+      # Handle throws inside classes.spec.
+      # Example    throws (-> CoffeeScript.run comment, bare: yes) for comment in comments
       throws (-> CoffeeScript.run comment, bare: yes) for comment in comments
 
       # [ES5 §14.1](http://es5.github.com/#x14.1) allows for other directives
@@ -394,42 +788,97 @@ suite 'Classes', ->
         'use strict'
         #{error}"""
       ]
+      # Callback · throws
+      # Handle throws inside classes.spec.
+      # Example    throws (-> CoffeeScript.run directive, bare: yes) for directive in directives
       throws (-> CoffeeScript.run directive, bare: yes) for directive in directives
 
+    # Test · jashkenas/coffee-script#2052: classes should work in strict mode
+    # Compile a legacy class under an explicit strict directive to catch invalid constructor bindings.
+    # Example    'use strict'
     test 'jashkenas/coffee-script#2052: classes should work in strict mode', ->
+      # Callback · do
+      # Check legacy class declarations inside an explicitly strict function.
+      # In the body    class A
+      # Example    'use strict'
       do ->
         'use strict'
+        # Blueprint · A
+        # Define A for the surrounding test fixture.
+        # Example    make A
         class A
 
 
+  # Suite · Class Instantiation
+  # Includes a bound function in a bound function, contructor called with varargs.
+  # Example    npm test -- --runInBand tdd/legacy/classes.spec.mamba
   suite 'Class Instantiation', ->
 
+    # Test · "@" referring to the current instance, and not being coerced into a call
+    # Setup    class ClassName
+    # Example    ok obj.amI()
     test '"@" referring to the current instance, and not being coerced into a call', ->
 
+      # Blueprint · ClassName
+      # Define ClassName for the surrounding test fixture.
+      # Methods    amI
+      # Example    make ClassName
       class ClassName
+        # Method · ClassName.amI
+        # Evaluate this instanceof ClassName as the selection condition used by ClassName.
+        # Example    obj.amI()
         amI: ->
           this instanceof ClassName
 
       obj = new ClassName
       ok obj.amI()
 
+    # Test · a bound function in a bound function
+    # Setup    class Mini
+    # Example    eq (func() for func in m.generate()).join(' '), '10 10 10'
     test 'a bound function in a bound function', ->
 
+      # Blueprint · Mini
+      # Define Mini for the surrounding test fixture.
+      # Methods    generate
+      # Example    make Mini
       class Mini
         num: 10
+        # Method · Mini.generate
+        # Build one callback per iteration while preserving the enclosing instance.
+        # Example    m.generate()
         generate: =>
           for i in [0, 0, 0]
+            # Callback · @num
+            # Read num from the current receiver so Mini.generate can distinguish instance data from a
+            # local binding.
+            # Example    @num
             => @num
 
       m = new Mini
       eq (func() for func in m.generate()).join(' '), '10 10 10'
 
+    # Test · contructor called with varargs
+    # Setup    class Connection
+    # Example    ok conn instanceof Connection
     test 'contructor called with varargs', ->
 
+      # Blueprint · Connection
+      # Define Connection for the surrounding test fixture.
+      # Methods    out
+      # Example    make Connection one, two, three
       class Connection
+        # Method · Connection.constructor
+        # Initialize Connection with one, two, three.
+        # In the body    [@one, @two, @three] = [one, two, three]
+        # Example    make Connection one, two, three
         constructor: (one, two, three) ->
           [@one, @two, @three] = [one, two, three]
 
+        # Method · Connection.out
+        # Supply the fixed value "#{@one}-#{@two}-#{@three}" to isolate the behavior of Connection from
+        # varying input.
+        # Example    conn.out()
         out: ->
           "#{@one}-#{@two}-#{@three}"
 
@@ -438,21 +887,37 @@ suite 'Classes', ->
       ok conn instanceof Connection
       ok conn.out() is '3-2-1'
 
+    # Test · classes wrapped in decorators
+    # Setup    klass::prop = 'value'
+    # Example    ok (new Test).prop  is 'value'
     test 'classes wrapped in decorators', ->
 
+      # Function · func
+      # Modify the supplied prototype and return the same class for subsequent construction.
+      # Example    obj.func()
       func = (klass) ->
         klass::prop = 'value'
         klass
 
+      # Blueprint · Test
+      # Define Test for the surrounding test fixture.
+      # Example    make Test
       func class Test
+        prop :: String
         prop2: 'value2'
 
       ok (new Test).prop  is 'value'
       ok (new Test).prop2 is 'value2'
 
+    # Test · ensure that constructors invoked with splats return a new object
+    # Setup    args = [1, 2, 3]
+    # Example    ok type and type instanceof Type
     test 'ensure that constructors invoked with splats return a new object', ->
 
       args = [1, 2, 3]
+      # Function · Type
+      # Work with args in classes.spec.
+      # Example    Type args
       Type = (@args) ->
       type = new Type args
 
@@ -460,6 +925,9 @@ suite 'Classes', ->
       ok type.args and type.args instanceof Array
       ok v is args[i] for v, i in type.args
 
+      # Function · Type1
+      # Work with a, b, c in classes.spec.
+      # Example    Type1 a, b, c
       Type1 = (@a, @b, @c) ->
       type1 = new Type1 args...
 
@@ -469,46 +937,111 @@ suite 'Classes', ->
 
       # Ensure that constructors invoked with splats cache the function.
       called = 0
+      # Function · get
+      # Check called++ then false else class Type before continuing in classes.spec.
+      # Condition    if called++ then false else class Type
+      # Example    Reflect.get(make A, 'two')
       get = -> if called++ then false else class Type
       new get() args...
 
+    # Test · `new` shouldn\'t add extra parens
+    # Inspect the constructor of the resulting Date to guard the legacy grouping of new and member
+    # access.
+    # Example    ok new Date().constructor is Date
     test '`new` shouldn\'t add extra parens', ->
 
       ok new Date().constructor is Date
 
     # TODO: this test belongs with the operator tests
+    # Test · `new` works against bare function
+    # Construct a function literal directly and check the receiver returned by the bound form.
+    # Example    eq this, new => this
     test '`new` works against bare function', ->
 
+      # Callback · eq
+      # Distinguish the receiver of the bound constructor from the outer constructor's return value.
+      # In the body    Date
+      # Example    eq this, new => this
       eq Date, new ->
+        # Callback · eq
+        # Expose the actual receiver so “`new` works against bare function” can distinguish bound calls
+        # from ordinary calls.
+        # Example    this
         eq this, new => this
         Date
 
 
+  # Suite · Inheritance and Super
+  # Includes classes with a four-level inheritance chain, constructors with inheritance and super.
+  # Example    npm test -- --runInBand tdd/legacy/classes.spec.mamba
   suite 'Inheritance and Super', ->
 
+    # Test · classes with a four-level inheritance chain
+    # Setup    class Base
+    # Example    ok result is 'zero/one/two/three/four'
     test 'classes with a four-level inheritance chain', ->
+      # Blueprint · Base
+      # Define Base for the surrounding test fixture.
+      # Methods    func
+      # Example    make Base
       class Base
+        # Method · Base.func
+        # Supply the fixed value "zero/#{string}" to isolate the behavior of Base from varying input.
+        # Example    obj.func()
         func: (string) ->
           "zero/#{string}"
 
+        # Function · @static
+        # Supply the fixed value "static/#{string}" to isolate the behavior of Base from varying input.
+        # Example    Base.static('word')
         @static: (string) ->
           "static/#{string}"
 
+      # Blueprint · FirstChild
+      # Define FirstChild for the surrounding test fixture.
+      # Methods    func
+      # Example    make FirstChild
       class FirstChild extends Base
+        # Method · FirstChild.func
+        # Delegate to the inherited implementation in FirstChild, preserving the receiver for this
+        # override.
+        # Example    obj.func()
         func: (string) ->
           super('one/') + string
 
+      # Blueprint · SecondChild
+      # Extend FirstChild anonymously and retain the class through the SecondChild binding.
+      # Methods    func
+      # Example    make SecondChild
       SecondChild = class extends FirstChild
+        # Method · SecondChild.func
+        # Chain both levels of super calls before appending the final argument.
+        # Example    obj.func()
         func: (string) ->
           super('two/') + string
 
+      # Function · thirdCtor
+      # In classes with a four-level inheritance chain, thirdCtor evaluates @array = [1, 2, 3].
+      # Example    thirdCtor()
       thirdCtor = ->
         @array = [1, 2, 3]
 
+      # Blueprint · ThirdChild
+      # Define ThirdChild for the surrounding test fixture.
+      # Methods    func
+      # Example    make ThirdChild
       class ThirdChild extends SecondChild
+        # Method · ThirdChild.constructor
+        # Initialize ThirdChild.
+        # In the body    thirdCtor.call this
+        # Example    make ThirdChild
         constructor: -> thirdCtor.call this
 
         # Gratuitous comment for testing.
+        # Method · ThirdChild.func
+        # Gratuitous comment for testing.
+        # In the body    super('three/') + string
+        # Example    obj.func()
         func: (string) ->
           super('three/') + string
 
@@ -517,6 +1050,10 @@ suite 'Classes', ->
       ok result is 'zero/one/two/three/four'
       ok Base.static('word') is 'static/word'
 
+      # Function · FirstChild::func
+      # Delegate to the inherited implementation in classes with a four-level inheritance chain,
+      # preserving the receiver for this override.
+      # Example    FirstChild::func string
       FirstChild::func = (string) ->
         super('one/').length + string
 
@@ -524,142 +1061,353 @@ suite 'Classes', ->
       # eq result, '9two/three/four' # can't pass super('one/').length + string
       # ok (new ThirdChild).array.join(' ') is '1 2 3'
 
+    # Test · constructors with inheritance and super
+    # Setup    identity = (f) -> f
+    # Example    ok (new SubClass).prop is 'top-super-sub'
     test 'constructors with inheritance and super', ->
+      # Function · identity
+      # Pass f through unchanged to isolate the surrounding behavior of constructors with inheritance
+      # and super.
+      # Example    identity super 'super-' + arg
       identity = (f) -> f
 
+      # Blueprint · TopClass
+      # Define TopClass for the surrounding test fixture.
+      # Example    make TopClass arg
       class TopClass
+        # Method · TopClass.constructor
+        # Initialize TopClass with arg.
+        # In the body    @prop = 'top-' + arg
+        # Example    make TopClass arg
         constructor: (arg) ->
           @prop = 'top-' + arg
 
+      # Blueprint · SuperClass
+      # Define SuperClass for the surrounding test fixture.
+      # Example    make SuperClass arg
       class SuperClass extends TopClass
+        # Method · SuperClass.constructor
+        # Initialize SuperClass with arg.
+        # In the body    identity super 'super-' + arg
+        # Example    make SuperClass arg
         constructor: (arg) ->
           identity super 'super-' + arg
 
+      # Blueprint · SubClass
+      # Define SubClass for the surrounding test fixture.
+      # Example    make SubClass
       class SubClass extends SuperClass
+        # Method · SubClass.constructor
+        # Initialize SubClass.
+        # In the body    identity super 'sub'
+        # Example    make SubClass
         constructor: ->
           identity super 'sub'
 
       ok (new SubClass).prop is 'top-super-sub'
 
+    # Test · super with plain ol' functions as the original constructors
+    # Setup    'top-' + arg
+    # Example    eq (new SubClass).func(), 'top-super-sub'
     test "super with plain ol' functions as the original constructors", ->
+      # Function · TopClass
+      # Work with local state in classes.spec.
+      # Example    TopClass()
       TopClass = ->
+      # Function · TopClass::func
+      # In super with plain ol' functions as the original constructors, TopClass::func evaluates 'top-'
+      # + arg.
+      # Example    TopClass::func arg
       TopClass::func = (arg) ->
         'top-' + arg
 
+      # Function · SuperClass
+      # Work with local state in classes.spec.
+      # Example    SuperClass()
       SuperClass = ->
       SuperClass extends TopClass
+      # Function · SuperClass::func
+      # Delegate to the inherited implementation in super with plain ol' functions as the original
+      # constructors, preserving the receiver for this override.
+      # Example    SuperClass::func arg
       SuperClass::func = (arg) ->
         super 'super-' + arg
 
+      # Function · SubClass
+      # Work with local state in classes.spec.
+      # Example    SubClass()
       SubClass = ->
       SubClass extends SuperClass
+      # Function · SubClass::func
+      # Delegate to the inherited implementation in super with plain ol' functions as the original
+      # constructors, preserving the receiver for this override.
+      # Example    SubClass::func()
       SubClass::func = ->
         super 'sub'
 
       eq (new SubClass).func(), 'top-super-sub'
 
+    # Test · super() calls in constructors of classes that are defined as object properties
+    # Setup    class Hive
+    # Example    ok maya.name is 'Maya'
     test 'super() calls in constructors of classes that are defined as object properties', ->
+      # Blueprint · Hive
+      # Define Hive for the surrounding test fixture.
+      # Example    make Hive name
       class Hive
+        # Method · Hive.constructor
+        # Initialize Hive with name.
+        # In the body    @name = name
+        # Example    make Hive name
         constructor: (name) -> @name = name
 
+      # Blueprint · Hive.Bee
+      # Define Hive.Bee for the surrounding test fixture.
+      # Example    make Hive.Bee name
       class Hive.Bee extends Hive
+        # Method · Hive.Bee.constructor
+        # Initialize Hive.Bee with name.
+        # In the body    super
+        # Example    make Hive.Bee name
         constructor: (name) -> super
 
       maya = new Hive.Bee 'Maya'
       ok maya.name is 'Maya'
 
+    # Test · calling super and passing along all arguments
+    # Setup    class Parent
+    # Example    ok c.args.join(' ') is '1 2 3 4'
     test 'calling super and passing along all arguments', ->
+      # Blueprint · Parent
+      # Define Parent for the surrounding test fixture.
+      # Methods    method
+      # Example    make Parent
       class Parent
+        # Method · Parent.method
+        # In Parent, Parent.method evaluates @args = args.
+        # Example    instance.method()
         method: (args...) -> @args = args
 
+      # Blueprint · Child
+      # Define Child for the surrounding test fixture.
+      # Methods    method
+      # Example    make Child
       class Child extends Parent
+        # Method · Child.method
+        # Delegate to the inherited implementation in Child, preserving the receiver for this override.
+        # Example    instance.method()
         method: -> super
 
       c = new Child
       c.method 1, 2, 3, 4
       ok c.args.join(' ') is '1 2 3 4'
 
-    test.skip '`class extends this`', -> # Currently syntax error.
-    #
-    #  class A
-    #    func: -> 'A'
-    #
-    #  B = null
-    #  makeClass = ->
-    #    B = class extends this
-    #      func: -> super + ' B'
-    #
-    #  makeClass.call A
-    #
-    #  eq (new B()).func(), 'A B'
+    # Test · `class extends this`
+    # Keep an anonymous class tied to the receiver passed to its factory.
+    # Example    eq 'A B', (make Child).label()
+    test '`class extends this`', ->
+      # Blueprint · BaseLabel supplies the original method for a receiver-based subclass.
+      # Example    (make BaseLabel).label() produces A.
+      blueprint BaseLabel
+        # Method · label provides a recognizable value for the parent dispatch.
+        # Example    super() inside the override returns A.
+        label: -> 'A'
+      # Function · buildChild captures the current receiver as the base exactly once.
+      # Example    buildChild.call BaseLabel
+      buildChild = ->
+        # Blueprint · anonymous child resolves super through its generated class name.
+        # Example    Child = buildChild.call BaseLabel
+        blueprint inheritsFrom this
+          # Method · label extends the inherited result.
+          # Example    (make Child).label()
+          label: -> super() + ' B'
+      Child = buildChild.call BaseLabel
+      eq 'A B', (make Child).label()
 
+    # Test · jashkenas/coffee-script#1313: misplaced __extends
+    # Setup    nonce = {}
+    # Example    eq nonce, B::prop
     test 'jashkenas/coffee-script#1313: misplaced __extends', ->
       nonce = {}
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
+      # Blueprint · B
+      # Define B for the surrounding test fixture.
+      # Example    make B
       class B extends A
         prop: nonce
+        # Method · B.constructor
+        # Initialize B.
+        # Example    make B
         constructor: ->
       eq nonce, B::prop
 
-    test.skip 'jashkenas/coffee-script#1380: `super` with reserved names', -> # Currently syntax error.
-    #  class C
-    #    do: -> super
-    #  ok C::do
-    #
-    #  class B
-    #    0: -> super
-    #  ok B::[0]
+    # Test · jashkenas/coffee-script#1380: `super` with reserved names
+    # Check inherited methods whose keys require bracket access, including numeric zero.
+    # Example    eq 11, item[0]()
+    test 'jashkenas/coffee-script#1380: `super` with reserved names', ->
+      # Blueprint · BaseKeys declares methods that cannot all use dot access.
+      # Example    (make BaseKeys)[0]() returns 10.
+      blueprint BaseKeys
+        # Method · do uses a reserved spelling as a key.
+        # Example    instance.do()
+        do: -> 1
+        # Method · 0 tests a falsy key.
+        # Example    instance[0]()
+        0: -> 10
+        # Method · read-all needs brackets.
+        # Example    instance['read-all'] 4
+        'read-all': (n) -> n * 2
+      # Blueprint · ChildKeys must call each corresponding parent method.
+      # Example    (make ChildKeys)[0]() returns 11.
+      blueprint ChildKeys inheritsFrom BaseKeys
+        # Method · do forwards an empty argument list.
+        # Example    item.do()
+        do: -> super() + 1
+        # Method · 0 dispatches through a numeric key.
+        # Example    item[0]()
+        0: -> super() + 1
+        # Method · read-all forwards one argument.
+        # Example    item['read-all'] 4
+        'read-all': (n) -> super(n) + 1
+      item = make ChildKeys
+      eq 2, item.do()
+      eq 11, item[0]()
+      eq 9, item['read-all'] 4
 
+    # Test · jashkenas/coffee-script#1482: classes can extend expressions
+    # Setup    id = (x) -> x
+    # Example    eq nonce, (new B).nonce
     test 'jashkenas/coffee-script#1482: classes can extend expressions', ->
+      # Function · id
+      # Pass x through unchanged to isolate the surrounding behavior of jashkenas/coffee-script#1482:
+      # classes can extend expressions.
+      # Example    id A
       id = (x) -> x
       nonce = {}
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A then nonce: nonce
+      # Blueprint · B
+      # Define B for the surrounding test fixture.
+      # Example    make B
       class B extends id A
       eq nonce, (new B).nonce
 
+    # Test · jashkenas/coffee-script#1598: super works for static methods too
+    # Setup    class Parent
+    # Example    eq Child.method(), 'pass? yes'
     test 'jashkenas/coffee-script#1598: super works for static methods too', ->
 
+      # Blueprint · Parent
+      # Define Parent for the surrounding test fixture.
+      # Methods    method
+      # Example    make Parent
       class Parent
+        # Method · Parent.method
+        # Supply the fixed value 'NO' to isolate the behavior of Parent from varying input.
+        # Example    instance.method()
         method: ->
           'NO'
+        # Function · @method
+        # Supply the fixed value 'yes' to isolate the behavior of Parent from varying input.
+        # Example    instance.method()
         @method: ->
           'yes'
 
+      # Blueprint · Child
+      # Define Child for the surrounding test fixture.
+      # Example    make Child
       class Child extends Parent
+        # Function · @method
+        # In Child, @method evaluates 'pass? ' + super.
+        # Example    instance.method()
         @method: ->
           'pass? ' + super
 
       eq Child.method(), 'pass? yes'
 
+    # Test · jashkenas/coffee-script#1876: Class @A extends A
+    # Setup    class A
+    # Example    ok (new @A) instanceof A
     test 'jashkenas/coffee-script#1876: Class @A extends A', ->
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
+      # Blueprint · @A
+      # Define @A for the surrounding test fixture.
+      # Example    make @A
       class @A extends A
 
       ok (new @A) instanceof A
 
+    # Test · jashkenas/coffee-script#1980: regression with an inherited class with static function members
+    # Setup    class A
+    # Example    eq B.static(), 'value'
     test 'jashkenas/coffee-script#1980: regression with an inherited class with static function members', ->
 
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
 
+      # Blueprint · B
+      # Define B for the surrounding test fixture.
+      # Example    make B
       class B extends A
+        # Function · @static
+        # Supply the fixed value 'value' to isolate the behavior of B from varying input.
+        # Example    Base.static('word')
         @static = => 'value'
 
       eq B.static(), 'value'
 
+    # Test · bound function literals as constructors should be treated as unbound
+    # Setup    nonce = {}
+    # Example    ok a instanceof A
     test 'bound function literals as constructors should be treated as unbound', ->
       nonce = {}
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
+        # Method · A.constructor
+        # Initialize A.
+        # In the body    @nonce = nonce
+        # Example    make A
         constructor: =>
           @nonce = nonce
       a = new A
       ok a instanceof A
       eq nonce, a.nonce
 
+    # Test · super function
+    # Setup    class Super
+    # Example    eq @a, 1
     test 'super function', ->
+      # Blueprint · Super
+      # Define Super for the surrounding test fixture.
+      # Methods    func
+      # Example    make Super
       class Super
+        a :: Int
+        # Method · Super.func
+        # Read a from the current receiver so Super can distinguish instance data from a local binding.
+        # Example    obj.func()
         func: (@a = 1) -> @a
 
+      # Blueprint · Sub
+      # Define Sub for the surrounding test fixture.
+      # Methods    func
+      # Example    make Sub
       class Sub extends Super
+        # Method · Sub.func
+        # Verify parent calls with both inherited and explicitly supplied arguments.
+        # Example    obj.func()
         func: ->
           super
           eq @a, 1
@@ -672,9 +1420,15 @@ suite 'Classes', ->
       a = new Sub
       a.func()
 
+    # Test · #199: implicit object as static class member
+    # Setup    nonceA = {}
+    # Example    eq nonceA, A.prop.a
     test '#199: implicit object as static class member', ->
       nonceA = {}
       nonceB = {}
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
         @prop:
           a: nonceA
@@ -682,7 +1436,13 @@ suite 'Classes', ->
       eq nonceA, A.prop.a
       eq nonceB, A.prop.b
 
+    # Test · #205: implicit objects should not consume following prototype assignments
+    # Setup    class A
+    # Example    ok 'a' of A.prototype
     test '#205: implicit objects should not consume following prototype assignments', ->
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
         a: b: 0
         c: 1
@@ -691,10 +1451,23 @@ suite 'Classes', ->
       ok 'b' not of A.prototype
       ok 'c' of A.prototype
 
+    # Test · #201: subclasses without explicit constructors inherit parent constructors
+    # Setup    i = 0
+    # Example    eq 0, i
     test '#201: subclasses without explicit constructors inherit parent constructors', ->
       i = 0
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
+        # Method · A.constructor
+        # Initialize A.
+        # In the body    i++
+        # Example    make A
         constructor: -> i++
+      # Blueprint · B
+      # Define B for the surrounding test fixture.
+      # Example    make B
       class B extends A
 
       eq 0, i

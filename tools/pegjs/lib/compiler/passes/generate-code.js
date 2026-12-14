@@ -733,6 +733,8 @@ module.exports = function(ast, options) {
           ]
         };
 
+    // Let a host specialize emission after register allocation, before template compilation.
+    if (options.configureTemplates) options.configureTemplates(sources, ast);
     for (name in sources) {
       templates[name] = Codie.template(sources[name].join('\n'));
     }

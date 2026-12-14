@@ -1,3 +1,7 @@
+# MambaScript · javascript-regex.spec.mamba
+# Exercise javascript regex through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/course/javascript-regex.spec.mamba
+
 # Course corpus: javascript/regex.js from the Super Coder prep library, in MambaScript 2.0.
 # JS REGEX — the 20% you use 80% of the time
 # FLAGS   : g global, i ignore case, m multiline (^$ per line), s dotAll, u unicode, y sticky
@@ -13,7 +17,13 @@
 # SAY     : "greedy vs lazy", "capture group", "backreference", "lookaround",
 #           "anchored", "ReDoS / catastrophic backtracking"
 
+# Suite · course: javascript/regex
+# Includes 1. test / match / matchAll, 2. replace with string patterns and functions.
+# Example    npm test -- --runInBand tdd/course/javascript-regex.spec.mamba
 describe 'course: javascript/regex', ->
+  # Test · 1. test / match / matchAll
+  # Require yes as the exact result of /^\d{3}-\d{4}$/.test '555-1234'.
+  # Example    expect(/^\d{3}-\d{4}$/.test '555-1234').toBe yes
   it '1. test / match / matchAll', ->
     expect(/^\d{3}-\d{4}$/.test '555-1234').toBe yes
     expect('x=1, y=22'.match /\d+/g).toEqual ['1', '22']        # /g -> all matches, no groups
@@ -23,40 +33,79 @@ describe 'course: javascript/regex', ->
     expect([m[1], m[2], m.index]).toEqual ['key', 'value', 0]
     named = '2024-01-31'.match(/(?<y>\d{4})-(?<mo>\d{2})-(?<d>\d{2})/).groups
     expect({named...}).toEqual {y: '2024', mo: '01', d: '31'}   # .groups has a null prototype — spread it before toEqual
+    # Callback · Array.from('a=1;b=2'.matchAll /(\w)=(\d)/g).map
+    # In 1. test / match / matchAll, the callback evaluates [x[1], Number x[2]].
+    # Example    [x[1], Number x[2]]
     all = Array.from('a=1;b=2'.matchAll /(\w)=(\d)/g).map (x) -> [x[1], Number x[2]]   # matchAll needs /g
     expect(all).toEqual [['a', 1], ['b', 2]]
 
+  # Test · 2. replace with string patterns and functions
+  # Require 'a-b-c' as the exact result of 'a.b.c'.replace /\./g, '-'.
+  # Example    expect('a.b.c'.replace /\./g, '-').toBe 'a-b-c'
   it '2. replace with string patterns and functions', ->
     expect('a.b.c'.replace /\./g, '-').toBe 'a-b-c'
     expect('John Smith'.replace /(\w+) (\w+)/, '$2, $1').toBe 'Smith, John'
     expect('2024-01-31'.replace /(?<y>\d+)-(?<m>\d+)-(?<d>\d+)/, '$<d>/$<m>/$<y>').toBe '31/01/2024'
+    # Callback · 'a1b22'.replace
+    # Supply the fixed value "[#{d.length}]" to isolate the behavior of 2. replace with string patterns
+    # and functions from varying input.
+    # Example    "[#{d.length}]"
     expect('a1b22'.replace /\d+/g, (d) -> "[#{d.length}]").toBe 'a[1]b[2]'
+    # Callback · 'hello world'.replace
+    # In 2. replace with string patterns and functions, the callback evaluates c.toUpperCase().
+    # Example    c.toUpperCase()
     expect('hello world'.replace /\b\w/g, (c) -> c.toUpperCase()).toBe 'Hello World'
+    # Callback · 'snake_case_name'.replace
+    # In 2. replace with string patterns and functions, the callback evaluates c.toUpperCase().
+    # Example    c.toUpperCase()
     expect('snake_case_name'.replace /_(\w)/g, (_, c) -> c.toUpperCase()).toBe 'snakeCaseName'
+    # Callback · 'camelCaseName'.replace
+    # Supply the fixed value "_#{c.toLowerCase()}" to isolate the behavior of 2. replace with string
+    # patterns and functions from varying input.
+    # Example    "_#{c.toLowerCase()}"
     expect('camelCaseName'.replace /[A-Z]/g, (c) -> "_#{c.toLowerCase()}").toBe 'camel_case_name'
     expect('  a   b  '.trim().replace /\s+/g, ' ').toBe 'a b'
 
+  # Test · 3. Greedy vs lazy
+  # Contrast greedy and lazy matches across adjacent tags to check where the first match ends.
+  # Example    expect('<b>x</b><b>y</b>'.match(/<b>.*?<\/b>/)[0]).toBe '<b>x</b>'          # lazy stops early
   it '3. Greedy vs lazy', ->
     expect('<b>x</b><b>y</b>'.match(/<b>.*<\/b>/)[0]).toBe '<b>x</b><b>y</b>'    # greedy eats everything
     expect('<b>x</b><b>y</b>'.match(/<b>.*?<\/b>/)[0]).toBe '<b>x</b>'          # lazy stops early
 
+  # Test · 4. Lookaround
+  # Check the matched text as well as the surrounding condition because lookaround consumes no characters.
+  # Example    npm test -- --runInBand tdd/course/javascript-regex.spec.mamba
   it '4. Lookaround', ->
     expect('price: $42, cost: $7'.match /(?<=\$)\d+/g).toEqual ['42', '7']       # lookbehind: digits after $
     expect('a1 b2 c'.match /[a-z](?=\d)/g).toEqual ['a', 'b']                    # letters followed by digit
     expect(/^(?=.*\d)(?=.*[a-z])(?=.*[A-Z]).{8,}$/.test 'Passw0rdX').toBe yes    # password policy via lookaheads
     expect('1234567'.replace /\B(?=(\d{3})+(?!\d))/g, ',').toBe '1,234,567'      # thousands separator
 
+  # Test · 5. Backreferences
+  # Match a repeated captured character so two different word characters cannot satisfy the pattern.
+  # Example    expect(/(\w)\1/.test 'hello').toBe yes                                       # doubled letter
   it '5. Backreferences', ->
     expect(/(\w)\1/.test 'hello').toBe yes                                       # doubled letter
     expect('aaabcc'.replace /(.)\1+/g, '$1').toBe 'abc'                          # collapse runs
     expect(/^(['"]).*\1$/.test '"quoted"').toBe yes                              # matching quotes
 
+  # Test · 6. Split
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect('a1b2c3'.split /\d/).toEqual ['a', 'b', 'c', '']
   it '6. Split', ->
     expect('a1b2c3'.split /\d/).toEqual ['a', 'b', 'c', '']
     expect('a1b2c3'.split /(\d)/).toEqual ['a', '1', 'b', '2', 'c', '3', '']     # capture group keeps separators
     expect('one, two;three'.split /[,;]\s*/).toEqual ['one', 'two', 'three']
 
+  # Test · 7. Escaping user input into a regex
+  # Setup    escapeRe = (s) -> s.replace /[.*+?^${}()|[\]\\]/g, '\\$&'
+  # Example    expect(new RegExp(escapeRe 'a.b').test 'axb').toBe no
   it '7. Escaping user input into a regex', ->
+    # Function · escapeRe
+    # Escape re.
+    # In the body    s.replace /[.*+?^${}()|[\]\\]/g, '\\$&'
+    # Example    escapeRe 'a.b'
     escapeRe = (s) -> s.replace /[.*+?^${}()|[\]\\]/g, '\\$&'
     expect(new RegExp(escapeRe 'a.b').test 'axb').toBe no
     expect(new RegExp(escapeRe 'a.b').test 'a.b').toBe yes
@@ -64,6 +113,9 @@ describe 'course: javascript/regex', ->
     re = new RegExp '\\d+', 'g'                                                  # string form: double the backslashes
     return
 
+  # Test · 8. The /g lastIndex trap
+  # Setup    g = /a/g
+  # Example    expect(g.test 'a').toBe yes
   it '8. The /g lastIndex trap', ->
     g = /a/g
     expect(g.test 'a').toBe yes
@@ -72,6 +124,9 @@ describe 'course: javascript/regex', ->
     expect(g.test 'a').toBe yes
     # Rule: don't reuse a /g regex object across test() calls; or reset lastIndex; or use match()/matchAll().
 
+  # Test · 9. Flags
+  # Require yes as the exact result of /HELLO/i.test 'hello'.
+  # Example    expect(/HELLO/i.test 'hello').toBe yes
   it '9. Flags', ->
     expect(/HELLO/i.test 'hello').toBe yes
     expect('a\nb'.match /^\w$/gm).toEqual ['a', 'b']                             # m: ^$ per line
@@ -81,19 +136,51 @@ describe 'course: javascript/regex', ->
     expect(new RegExp('^.$', 'u').test '😀').toBe yes                            # u: code points
     expect(new RegExp('\\p{L}+', 'u').test 'héllo').toBe yes                     # unicode property escapes
 
+  # Test · 10. Common validators (good enough for interviews; say "RFC-complete email regex doesn\'t exist")
+  # Exercise representative accepted and rejected strings without treating these patterns as universal validators.
+  # Example    isEmail = (s) -> /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test s
   it '10. Common validators (good enough for interviews; say "RFC-complete email regex doesn\'t exist")', ->
+    # Function · isEmail
+    # In 10. Common validators (good enough for interviews; say "RFC-complete email regex doesn\'t
+    # exist"), isEmail evaluates /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test s.
+    # Example    isEmail('a@b.co')
     isEmail = (s) -> /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test s
+    # Function · isHex
+    # In 10. Common validators (good enough for interviews; say "RFC-complete email regex doesn\'t
+    # exist"), isHex evaluates /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test s.
+    # Example    isHex('#fff')
     isHex = (s) -> /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test s
+    # Function · isIPv4
+    # In 10. Common validators (good enough for interviews; say "RFC-complete email regex doesn\'t
+    # exist"), isIPv4 evaluates /^((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)$/.test s.
+    # Example    isIPv4('192.168.1.1')
     isIPv4 = (s) -> /^((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)$/.test s
+    # Function · isInt
+    # In 10. Common validators (good enough for interviews; say "RFC-complete email regex doesn\'t
+    # exist"), isInt evaluates /^-?\d+$/.test s.
+    # Example    isInt('-42')
     isInt = (s) -> /^-?\d+$/.test s
+    # Function · isSlug
+    # In 10. Common validators (good enough for interviews; say "RFC-complete email regex doesn\'t
+    # exist"), isSlug evaluates /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test s.
+    # Example    isSlug('my-post-1')
     isSlug = (s) -> /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test s
     expect(isEmail('a@b.co') and not isEmail('a@b') and isHex('#fff') and isIPv4('192.168.1.1') and not isIPv4 '256.1.1.1').toBe yes
     expect(isInt('-42') and not isInt('4.2') and isSlug('my-post-1') and not isSlug 'My Post').toBe yes
 
+  # Test · 11. Tokenizing (regex + sticky or matchAll)
+  # Setup    tokens = Array.from('3 + 42 * (x-1)'.matchAll /\d+|[a-z]+|[-+*\/()]/g).map (t) -> t[0]
+  # Example    expect(tokens).toEqual ['3', '+', '42', '*', '(', 'x', '-', '1', ')']
   it '11. Tokenizing (regex + sticky or matchAll)', ->
+    # Callback · tokens
+    # In 11. Tokenizing (regex + sticky or matchAll), the callback evaluates t[0].
+    # Example    t[0]
     tokens = Array.from('3 + 42 * (x-1)'.matchAll /\d+|[a-z]+|[-+*\/()]/g).map (t) -> t[0]
     expect(tokens).toEqual ['3', '+', '42', '*', '(', 'x', '-', '1', ')']
 
+  # Test · 12. ReDoS smell: nested quantifiers on overlapping classes, e.g. /(a+)+$/ — avoid; anchor and keep classes disjoint.
+  # Setup    re = new RegExp '\\d+', 'g'
+  # Example    expect(typeof re.exec).toBe 'function'
   it '12. ReDoS smell: nested quantifiers on overlapping classes, e.g. /(a+)+$/ — avoid; anchor and keep classes disjoint.', ->
     re = new RegExp '\\d+', 'g'
     expect(typeof re.exec).toBe 'function'

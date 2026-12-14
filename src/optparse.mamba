@@ -1,3 +1,8 @@
+# MambaScript · optparse.mamba
+# Turn command-line tokens into options and script arguments. Preserve literal arguments after the
+# program name.
+# Entry points and helpers    buildRules, buildRule
+
 # A simple **OptionParser** class to parse option flags from the command-line.
 # Use it like so:
 #
@@ -6,6 +11,10 @@
 #
 # The first non-option is considered to be the start of the file (and file
 # option) list, and all subsequent arguments are left unparsed.
+# Blueprint · OptionParser
+# Interpret command-line switches and their arguments from the same declarations used for help output.
+# Methods    parse, help
+# Example    make OptionParser rules, banner
 exports.OptionParser = class OptionParser
 
   # Initialize with a list of valid options, in the form:
@@ -13,6 +22,9 @@ exports.OptionParser = class OptionParser
   #     [short-flag, long-flag, description]
   #
   # Along with an an optional banner for the usage help.
+  # Method · OptionParser.constructor
+  # Initialize OptionParser with rules, banner.
+  # Example    make OptionParser rules, banner
   constructor: (rules, @banner) ->
     @rules = buildRules rules
 
@@ -26,9 +38,12 @@ exports.OptionParser = class OptionParser
   # With `interleaved: yes`, options may appear after positional arguments
   # (`mamba -c a.mamba b.mamba -o lib`); otherwise parsing stops at the first
   # positional and the rest is handed to the script untouched.
+  # Method · OptionParser.parse
+  # Split switches and positional arguments according to the caller's interleaving policy.
+  # Example    @parse args, {interleaved}
   parse: (args, {interleaved} = {}) ->
     options = arguments: [], literals: []
-    args    = normalizeArguments args
+    args    = args.slice 0
     i = -1
     # (a while loop, so a flag can consume the following argument)
     while ++i < args.length
@@ -36,6 +51,14 @@ exports.OptionParser = class OptionParser
       if arg is '--'
         options.literals = args[(i + 1)..]
         break
+      # Expand flags only while parsing options. Never change a value or script argument.
+      if group = arg.match MULTI_FLAG
+        # Callback · group[1].split('').map
+        # Expand a short-option group into individual flags in command-line order.
+        # Example    '-' + letter
+        flags = group[1].split('').map (letter) -> '-' + letter
+        args.splice i, 1, flags...
+        arg = args[i]
       isOption = !!(arg.match(LONG_FLAG) or arg.match(SHORT_FLAG))
       matchedRule = no
       # `--no-foo` turns a boolean `--foo` off
@@ -47,6 +70,8 @@ exports.OptionParser = class OptionParser
         continue if matchedRule
       for rule in @rules
         if rule.shortFlag is arg or rule.longFlag is arg
+          if rule.hasArgument and i + 1 >= args.length
+            panic make Error "#{arg} requires a value"
           value = if rule.hasArgument then args[i += 1] else true
           options[rule.name] = if rule.isList then (options[rule.name] or []).concat value else value
           matchedRule = yes
@@ -60,8 +85,10 @@ exports.OptionParser = class OptionParser
           break
     options
 
-  # Return the help text for this **OptionParser**, listing and describing all
-  # of the valid options, for `--help` and such.
+  # Method · OptionParser.help
+  # Return the help text for this **OptionParser**, listing and describing all of the valid options, for
+  # `--help` and such.
+  # Example    @help()
   help: ->
     lines = []
     lines.unshift "#{@banner}\n" if @banner
@@ -79,18 +106,22 @@ exports.OptionParser = class OptionParser
 LONG_FLAG  = /^(--\w[\w\-]+)/
 NEGATED_FLAG = /^--no-(\w[\w\-]*)$/
 SHORT_FLAG = /^(-\w)/
-MULTI_FLAG = /^-(\w{2,})/
+MULTI_FLAG = /^-(\w{2,})$/
 OPTIONAL   = /\[(\w+(\*?))\]/
 
-# Build and return the list of option rules. If the optional *short-flag* is
-# unspecified, leave it out by padding with `null`.
+# Function · buildRules
+# Build and return the list of option rules. If the optional *short-flag* is unspecified, leave it out
+# by padding with `null`.
+# Example    buildRules rules
 buildRules = (rules) ->
   for tuple in rules
     tuple.unshift null if tuple.length < 3
     buildRule tuple...
 
-# Build a rule from a `-o` short flag, a `--output [DIR]` long flag, and the
-# description of what the option does.
+# Function · buildRule
+# Build a rule from a `-o` short flag, a `--output [DIR]` long flag, and the description of what the
+# option does.
+# Example    buildRule tuple...
 buildRule = (shortFlag, longFlag, description, options = {}) ->
   match     = longFlag.match(OPTIONAL)
   longFlag  = longFlag.match(LONG_FLAG)[1]
@@ -102,15 +133,3 @@ buildRule = (shortFlag, longFlag, description, options = {}) ->
     hasArgument:  !!(match and match[1])
     isList:       !!(match and match[2])
   }
-
-# Normalize arguments by expanding merged flags into multiple flags. This allows
-# you to have `-wl` be the same as `--watch --lint`.
-normalizeArguments = (args) ->
-  args = args.slice 0
-  result = []
-  for arg in args
-    if match = arg.match MULTI_FLAG
-      result.push '-' + l for l in match[1].split ''
-    else
-      result.push arg
-  result

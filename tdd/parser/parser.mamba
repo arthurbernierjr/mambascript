@@ -1,27 +1,65 @@
+# Historical parser fixtures. The active Jest suite is parse.spec.mamba.
+
+# Suite · Parser
+# Preserve the original parser expectations for comparison with the active dual-parser tests.
+# Example    npm test -- --runInBand tdd/parser/parse.spec.mamba
 suite 'Parser', ->
 
+  # Fixture · setup
+  # Bind helpers to each example so success and rejection checks are explicit.
+  # Example    @shouldParse '0'
   setup ->
+    # Function · shouldParse
+    # Require the parser to consume valid source without throwing.
+    # Example    @shouldParse '1'
     @shouldParse = (input) -> doesNotThrow -> parse input
+    # Function · shouldNotParse
+    # Require an incomplete expression to fail during parsing.
+    # Example    @shouldNotParse '1+'
     @shouldNotParse = (input) -> throws -> parse input
 
 
+  # Test · empty program
+  # An empty file is a valid compilation unit.
+  # Example    @shouldParse ''
   test 'empty program', -> @shouldParse ''
+  # Test · simple number
+  # One digit is sufficient for an expression.
+  # Example    @shouldParse '0'
   test 'simple number', -> @shouldParse '0'
 
+  # Test · simple error
+  # An infix operator needs a right operand.
+  # Example    @shouldNotParse '0+'
   test 'simple error', -> @shouldNotParse '0+'
 
+  # Test · jashkenas/coffee-script#1601
+  # A receiver can stand alone without a property.
+  # Example    @shouldParse '@'
   test 'jashkenas/coffee-script#1601', -> @shouldParse '@'
 
+  # Test · #242: a very specifically spaced division, by itself
+  # A slash following a bracketed index starts division.
+  # Example    @shouldParse 'a[1]/ 1'
   test '#242: a very specifically spaced division, by itself', ->
     @shouldParse 'a[1]/ 1'
 
+  # Test · more oddly-spaced division
+  # Do not treat the divisor as a regular expression.
+  # Example    @shouldParse 'f(a /b)'
   test 'more oddly-spaced division', ->
     @shouldParse 'f(a /b)'
 
+  # Test · deeply nested expressions
+  # Nested groups and repeated prefixes exercise parser recursion.
+  # Example    @shouldParse '(((0)))'
   test 'deeply nested expressions', ->
     @shouldParse '((((((((((((((((((((0))))))))))))))))))))'
     @shouldParse '++++++++++++++++++++0'
 
+  # Test · #142 inconsistently indented object literal
+  # Unequal indentation widths still identify nested fields.
+  # Example    inconsistently.indented.object.literal is yes
   test '#142 inconsistently indented object literal', ->
     inconsistently =
       indented:
@@ -29,10 +67,16 @@ suite 'Parser', ->
                 literal: yes
     eq inconsistently.indented.object.literal, yes
 
+  # Test · inconsistently indented if statement
+  # Different indentation widths on separate branches must preserve the branch result.
+  # Example    eq nonceB, fn 0
   test 'inconsistently indented if statement', ->
     nonceA = {}
     nonceB = {}
 
+    # Function · fn
+    # Select the nonce in the correct indented branch.
+    # Example    fn yes returns nonceA
     fn = (b) ->
       if b
         nonceA
@@ -42,6 +86,9 @@ suite 'Parser', ->
     eq nonceA, fn 1
     eq nonceB, fn 0
 
+  # Test · inconsistent object literal dedent
+  # A dedent must end at an established level.
+  # Example    Reject a field halfway between two indentation levels.
   test 'inconsistent object literal dedent', ->
     @shouldNotParse '''
       obj =
@@ -49,6 +96,9 @@ suite 'Parser', ->
         bar: 6
     '''
 
+  # Test · inconsistent if statement dedent
+  # An else branch must line up with its conditional.
+  # Example    Reject a dedent between the function and conditional.
   test 'inconsistent if statement dedent', ->
     @shouldNotParse '''
       f = ->
@@ -58,9 +108,15 @@ suite 'Parser', ->
           'nope'
     '''
 
+  # Test · windows line endings
+  # CRLF must count as one newline even beside an empty line.
+  # Example    @shouldParse 'a\r\nb'
   test 'windows line endings', ->
     @shouldParse 'if test\r\n  fn a\r\n\r\n  fn b'
 
+  # Test · strip leading spaces in heredocs
+  # Remove common heredoc indentation while retaining relative indentation.
+  # Example    The middle line keeps two extra spaces.
   test 'strip leading spaces in heredocs', ->
     eq 'a\n  b\nc', '''
       a
@@ -104,6 +160,9 @@ suite 'Parser', ->
       c
       """
 
+  # Test · strip leading spaces in heredocs with interpolations
+  # Remove common indentation without moving interpolated values.
+  # Example    The interpolated middle line aligns with its neighbors.
   test 'strip leading spaces in heredocs with interpolations', ->
     a = 'd'
     b = 'e'
@@ -151,8 +210,14 @@ suite 'Parser', ->
       c
       """
 
+  # Suite · Raw value preservation
+  # Keep the authored spelling attached to the tree for formatting tools.
+  # Example    parse '0x0', raw: yes
   suite 'raw value preservation', ->
 
+    # Test · basic indentation
+    # Raw text must omit generated indentation markers.
+    # Example    eq 'fn = ->\n  body', ast.raw
     test 'basic indentation', ->
       ast = parse '''
       fn = ->
@@ -160,16 +225,25 @@ suite 'Parser', ->
       ''', raw: yes
       eq 'fn = ->\n  body', ast.raw
 
+    # Test · numbers
+    # Keep the literal radix in addition to the numeric value.
+    # Example    eq '0x0', ast.body.statements[0].raw
     test 'numbers', ->
       ast = parse '0x0', raw: yes
       eq '0x0', ast.body.statements[0].raw
 
+  # Suite · Source position preservation
+  # Check source locations against the original input before indentation markers were added.
+  # Example    An indented body starts in column three.
   suite 'position/offset preservation', ->
 
+    # Test · basic indentation
+    # Offsets count source characters and columns begin at one.
+    # Example    The first character of body has offset ten.
     test 'basic indentation', ->
       ast = parse '''
       fn = ->
         body
       ''', raw: yes
       eq 3, ast.body.statements[0].expression.body.statements[0].column
-      eq 11, ast.body.statements[0].expression.body.statements[0].offset
+      eq 10, ast.body.statements[0].expression.body.statements[0].offset

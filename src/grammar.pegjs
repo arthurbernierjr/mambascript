@@ -1,5 +1,13 @@
+// MambaScript PEG grammar. The build generates lib/parser.js from this file.
+// It is both the fallback parser and an independent oracle for the fast parser.
+// Edit the rules here and run the parser parity suite after regenerating.
 {
-var CS = require("./nodes"),
+// GrammarError captures the parser's own error type before the actions run.
+// Native SyntaxError discards positional arguments. A bad escape on line two
+// must reach the diagnostic formatter with its original offset, line and column.
+var GrammarError = this.SyntaxError,
+  CS = require("./nodes"),
+  chainBreak = require("./helpers").chainBreak,
 
   constructorLookup =
     { '||': CS.LogicalOrOp
@@ -59,6 +67,7 @@ var CS = require("./nodes"),
     , ['**']
     ],
 
+  // precedenceTable indexes operator spellings once so folding can compare binding strengths. In a + b * c the product binds first.
   precedenceTable = (function(){
     var table = {}, ops, op;
     for(var level = 0, l = precedenceHierarchy.length; level < l; ++level) {
@@ -74,6 +83,7 @@ var CS = require("./nodes"),
   RIGHT_ASSOCIATIVE = {},
   LEFT_ASSOCIATIVE = {},
 
+  // associativities resolves ties. Subtraction groups from the left while a ** b ** c groups from the right.
   associativities = (function(){
     var result = {};
     for(var op in precedenceTable) {
@@ -87,7 +97,9 @@ var CS = require("./nodes"),
   }());
 
   for(var i = 0, l = negatableOps.length; i < l; ++i) {
+    // Capture one comparison per closure so not in and not of keep their respective membership tests.
     (function(op){
+      // Negate the completed comparison, preserving both operands. Example: x not in list.
       var fn = function(a, b){ return new CS.LogicalNotOp(new constructorLookup[op](a, b)); };
       fn.prototype = constructorLookup[op].prototype;
       var negatedOp = 'not ' + op;
@@ -126,11 +138,13 @@ var CS = require("./nodes"),
     , 'exists': CS.UnaryExistsOp
     },
 
+  // foldl threads an accumulator through a list in source order. For a.b.c, build a.b before appending .c.
   foldl = function(fn, memo, list){
     for(var i = 0, l = list.length; i < l; ++i)
       memo = fn(memo, list[i]);
     return memo;
   },
+  // foldr walks backwards so the nearest prefix binds first. For not -x, construct -x before its negation.
   foldr = function(fn, memo, list){
     for(var i = list.length; i--;)
       memo = fn(memo, list[i]);
@@ -138,6 +152,7 @@ var CS = require("./nodes"),
   },
 
   // TODO: clean up and use a functional approach; stack === recursion
+  // foldBinaryExpr groups alternating operands and operators by precedence. A chain like a < b < c retains its shared middle operand.
   foldBinaryExpr = function(parts, ignoreChains) {
     var stack, chainStack, nextPrec, nextOp, className, ctor, prec, rightOperand, leftOperand, operator, i, expr;
     if(parts.length < 3) return parts[0]; // should never happen
@@ -198,14 +213,16 @@ var CS = require("./nodes"),
     return expr;
   },
 
+  // createInterpolation joins literal and computed segments. Starting with a string makes adjacent numbers concatenate as text.
   createInterpolation = function(es){
     var init = new CS.String('').g();
+    // Merge adjacent text nodes to avoid runtime work. Keep an expression between two strings in source order.
     return foldl(function(memo, s){
       if(s instanceof CS.String) {
         var left = memo;
         while(left)
           if(left instanceof CS.String) {
-            if(left === init) {
+            if(left === init && left.generated) {
               c(left, s);
               delete left.generated;
             }
@@ -221,6 +238,7 @@ var CS = require("./nodes"),
     }, init, es);
   },
 
+  // templateParts separates the literal and expression arrays for a tag. A leading placeholder needs an empty first string.
   templateParts = function(pieces){
     var quasis = [], expressions = [], current = null;
     for(var i = 0; i < pieces.length; ++i){
@@ -237,8 +255,11 @@ var CS = require("./nodes"),
     return [quasis, expressions];
   },
 
+  // createMemberExpression applies recorded access operations from left to right, so obj.a[b] indexes the member rather than obj.
   createMemberExpression = function(e, accesses){
+    // Build one access using the previous result as its receiver. Keep the source start of the original receiver.
     return foldl(function(left, access){
+      // F allocates an instance with the operator prototype before apply supplies the variable argument list.
       var F = function(){};
       F.prototype = access.op.prototype;
       var o = new F;
@@ -248,6 +269,7 @@ var CS = require("./nodes"),
     }, e, accesses);
   },
 
+  // isValidRegExpFlags sorts the parsed flag characters to find duplicates. A second g in /x/gg must fail here.
   isValidRegExpFlags = function(flags) {
     if(!flags) return true;
     if(flags.length > 8) return false;
@@ -260,6 +282,7 @@ var CS = require("./nodes"),
   },
 
   // TODO: refactor this
+  // stripLeadingWhitespace removes common indentation from a block string so an indented paragraph preserves its relative layout.
   stripLeadingWhitespace = function(str){
     str = str.replace(/\s+$/, '');
     var attempt, match, matchStr = str, indent = null;
@@ -275,6 +298,7 @@ var CS = require("./nodes"),
   },
 
   // TODO: remove mutation?
+  // stripLeadingWhitespaceInterpolation trims literal fragments in place. A placeholder on the next line must retain its expression.
   stripLeadingWhitespaceInterpolation = function(pieces){
     var indent = null, piece, match, i, l, attempt, matchStr;
     for(i = 0, l = pieces.length; i < l; ++i) {
@@ -304,22 +328,27 @@ var CS = require("./nodes"),
   },
 
   // the identity function
+  // id returns its argument unchanged. In normal mode p(node) can skip position tracking without a branch in every action.
   id = function(x){ return x; },
   // store raw parse information
+  // r stores the matched text without synthetic indentation markers. For x + y, keep the spaces around the operator.
   r = options.raw ? function(node){
     node.raw = text().replace(/[\uEFEF\uEFFE\uEFFF]/g, '');
     return node;
   } : id,
   // store position information
+  // p records source coordinates for diagnostics. A token following an indentation marker keeps its visible column.
   p = options.raw ? function(node){
     node.line = line();
     node.column = column();
-    node.offset = offset();
+    node.offset = posOffset[offset()];
     return node;
   } : id,
   // composition of r and p
+  // rp attaches both text and position to the same node. Example: rp(new CS.Int(2)).
   rp = options.raw ? function(node){ return r(p(node)); } : id,
   // copy position information
+  // c transfers source coordinates to a replacement node. Example: c(access, receiver) anchors a chain at the receiver.
   c = options.raw ? function(to, from){
     to.line = from.line;
     to.column = from.column;
@@ -334,12 +363,15 @@ var CS = require("./nodes"),
   // column tables once per parse and answer in O(1). Semantics are identical
   // to the PEGjs walk, including the CR/LF handling and the preprocessor's
   // control characters (\uEFEF \uEFFE \uEFFF) not counting as columns (see #117).
-  var posLine = null, posColumn = null, posDetails = { line: 1, column: 1 };
+  var posOffset = null, posLine = null, posColumn = null, posDetails = { line: 1, column: 1 };
+  // buildPosTables indexes each offset only once. CRLF advances the line by one even when an alternative backtracks.
   function buildPosTables() {
-    var n = input.length, i, ch, line = 1, column = 1, seenCR = false;
+    var n = input.length, i, ch, markers = 0, line = 1, column = 1, seenCR = false;
+    posOffset = new Int32Array(n + 1);
     posLine = new Int32Array(n + 1);
     posColumn = new Int32Array(n + 1);
     for (i = 0; i < n; i++) {
+      posOffset[i] = i - markers;
       posLine[i] = line;
       posColumn[i] = column;
       ch = input.charCodeAt(i);
@@ -354,11 +386,15 @@ var CS = require("./nodes"),
       } else if (ch !== 0xEFEF && ch !== 0xEFFE && ch !== 0xEFFF) {
         column++;
         seenCR = false;
+      } else {
+        markers++;
       }
     }
+    posOffset[n] = n - markers;
     posLine[n] = line;
     posColumn[n] = column;
   }
+  // computeReportedPosDetails looks up the action start for line() and column(). A failed alternative can move that start backwards.
   function computeReportedPosDetails() {
     if (posLine === null) { buildPosTables(); }
     posDetails.line = posLine[reportedPos];
@@ -369,7 +405,7 @@ var CS = require("./nodes"),
 
 
 program
-  = leader:TERMINATOR? _ b:toplevelBlock? {
+  = leader:TERMINATOR? _ b:toplevelBlock? _ {
       return rp(new CS.Program(b || null));
     }
 
@@ -652,13 +688,14 @@ leftHandSideExpressionNoImplicitObjectCall = callExpressionNoImplicitObjectCall 
     = spreadNoImplicitObjectCall
     / secondaryExpressionNoImplicitObjectCall
 
+superInvocation
+  = SUPER args:argumentList { return rp(new CS.Super(args.operands[0])); }
+  / SUPER !("." / "[" / "::") args:secondaryArgumentList? { return rp(new CS.Super(args || [])); }
 callExpression
-  = SUPER accesses:callExpressionAccesses? secondaryArgs:secondaryArgumentList?{
-      if(accesses)
-        return rp(new CS.Super(accesses[0].operands[0]));
-      return rp(new CS.Super(secondaryArgs || [] ));
-    }
+  = base:superInvocation tail:callExpressionAccesses? { return createMemberExpression(base, tail || []); }
   / fn:memberExpression accesses:callExpressionAccesses? secondaryArgs:("?"? secondaryArgumentList)? {
+      if(secondaryArgs && (!accesses || !accesses.length) && fn instanceof CS.Identifier && /^(await|async)$/.test(fn.data))
+        throw new GrammarError(['MambaScript expression'], fn.data, offset(), line(), column());
       if(accesses) fn = createMemberExpression(fn, accesses);
       var soaked, secondaryCtor;
       if(secondaryArgs) {
@@ -668,16 +705,35 @@ callExpression
       }
       return fn;
     }
+  indentedChain
+    = TERMINDENT head:chainLine rest:(TERMINATOR _ chainLine)* DEDENT {
+        return rest.reduce(function(all, part){
+          if(options.raw) part[2][0].raw = (part[0] + (part[1] || '')).replace(/[\uEFEF\uEFFE\uEFFF]/g, '') + part[2][0].raw;
+          return all.concat(part[2]);
+        }, head);
+      }
   callExpressionAccesses
-    = TERMINDENT as:callExpressionAccesses DEDENT { return as; }
+    = indentedChain
+    / TERMINDENT as:callExpressionAccesses DEDENT { return as; }
     / as:(argumentList / MemberAccessOps / taggedTemplate)+ bs:callExpressionAccesses? { return as.concat(bs || []); }
+  chainLine
+    = &"." accesses:(argumentList / MemberAccessOps / taggedTemplate)+ args:chainArguments? nested:indentedChain? {
+        return accesses.concat(args ? [args] : [], nested || []);
+      }
+  chainArguments
+    = soaked:"?"? args:secondaryArgumentList {
+        return rp({op: soaked ? CS.SoakedFunctionApplication : CS.FunctionApplication, operands: [args]});
+      }
+  // A line beginning with a dot owns its arguments up to the next dot line.
+  continuationBreak
+    = &(TERMINATOR _ ".") &{
+        return chainBreak(input, offset());
+      }
 callExpressionNoImplicitObjectCall
-  = SUPER accesses:callExpressionAccesses? secondaryArgs:secondaryArgumentList?{
-      if(accesses)
-        return rp(new CS.Super(accesses[0].operands[0]));
-      return rp(new CS.Super(secondaryArgs || [] ));
-    }
+  = base:superInvocation tail:callExpressionAccesses? { return createMemberExpression(base, tail || []); }
   / fn:memberExpressionNoImplicitObjectCall accesses:(argumentList / MemberAccessOps / taggedTemplate)* secondaryArgs:("?"? secondaryArgumentListNoImplicitObjectCall)? {
+      if(secondaryArgs && (!accesses || !accesses.length) && fn instanceof CS.Identifier && /^(await|async)$/.test(fn.data))
+        throw new GrammarError(['MambaScript expression'], fn.data, offset(), line(), column());
       if(accesses) fn = createMemberExpression(fn, accesses);
       var soaked, secondaryCtor;
       if(secondaryArgs) {
@@ -699,10 +755,19 @@ newExpressionNoImplicitObjectCall
       return rp(new CS.NewOp(e, []));
     }
 
+// Parentheses delimit the constructor. Accesses following it read the instance.
+groupedConstructor
+  = NEW _ &"(" ctor:primaryExpression types:symbolTypeArguments? args:(!"?" a:argumentList { return a.operands[0]; } / secondaryArgumentList)? {
+      var result = rp(new CS.NewOp(ctor, args || []));
+      result.typeArguments = types || null;
+      return result;
+    }
+
 memberExpression
   = e:
     (
-      e:primaryExpression typeArgs:symbolTypeArguments? {
+      groupedConstructor
+      / e:primaryExpression typeArgs:symbolTypeArguments? {
         e.typeArguments = typeArgs || null;
         return e;
       }
@@ -733,8 +798,7 @@ memberExpression
   MemberNames
     = identifierName
   MemberAccessOps
-    = TERMINDENT "." _ e:MemberNames MemberAccessOps* DEDENT { return rp({op: CS.MemberAccessOp, operands: [e]}); }
-    / TERMINATOR? _ "." TERMINATOR? _ e:MemberNames { return rp({op: CS.MemberAccessOp, operands: [e]}); }
+    = !continuationBreak TERMINATOR? _ "." TERMINATOR? _ e:MemberNames { return rp({op: CS.MemberAccessOp, operands: [e]}); }
     / "?." _ e:MemberNames { return rp({op: CS.SoakedMemberAccessOp, operands: [e]}); }
     / "[" _ e:expression _ "]" { return rp({op: CS.DynamicMemberAccessOp, operands: [e]}); }
     / "?[" _ e:expression _ "]" { return rp({op: CS.SoakedDynamicMemberAccessOp, operands: [e]}); }
@@ -747,7 +811,7 @@ memberExpression
       }
 memberExpressionNoImplicitObjectCall
   = e:
-    ( primaryExpression
+    ( groupedConstructor / primaryExpression
     / NEW __ e:memberExpressionNoImplicitObjectCall args:argumentList { return rp(new CS.NewOp(e, args.operands[0])); }
     ) accesses:MemberAccessOps* {
       return createMemberExpression(e, accesses || []);
@@ -765,7 +829,7 @@ primaryExpression
   / undefined
   / contextVar
   / (THIS / "@") { return rp(new CS.This); }
-  / identifier
+  / i:identifier !{ return /^__[A-Z][A-Z0-9_]*__$/.test(i.data); } { return i; }
   / range
   / arrayLiteral
   / objectLiteral
@@ -789,7 +853,7 @@ spreadNoImplicitObjectCall
 
 
 conditional
-  = kw:(IF / UNLESS) _ cond:assignmentExpressionNoImplicitObjectCall body:conditionalBody elseClause:elseClause? {
+  = kw:(IF / UNLESS) _ cond:(functionLiteral / assignmentExpressionNoImplicitObjectCall) body:conditionalBody elseClause:elseClause? {
       var constructor = 'unless' === kw ? CS.NegatedConditional : CS.Conditional;
       if('unless' === kw) cond = new CS.LogicalNotOp(cond).g();
       return rp(new constructor(cond, body.block, elseClause || null));
@@ -1007,10 +1071,15 @@ functionLiteral
     = _ TERMINDENT b:block DEDENT { return b; }
     / _ s:statement { return s; }
   parameter
-    = param:Assignable _ "=" _ default_:secondaryExpression {
+    // A reversed typed rest must not backtrack into a range followed by
+    // an implicit call to an arrow function. Reject it at the misplaced ::.
+    = Assignable "..." __ (&("::" _ typeExpr _ ")" _ ("->" / "=>")) {
+        throw new GrammarError(['type before the rest marker'], '::', offset(), line(), column());
+      })
+    / param:Assignable _ "=" _ default_:secondaryExpression {
         return rp(new CS.DefaultParam(param, default_));
       }
-    / rest
+    / a:rest { return rp(CS.parameter(a)); }
     rest
       = a:Assignable rest:"..."? {
           return rp(rest ? new CS.Rest(a) : a);
@@ -1045,7 +1114,7 @@ arrayLiteral
     / TERMINDENT o:implicitObjectLiteral DEDENT { return o; }
   arrayLiteralMemberSeparator
     = $(TERMINATOR _ ","?)
-    / $("," TERMINATOR? _)
+    / $("," (TERMINATOR !INDENT)? _)
     // TODO: fix this:
     // $(DEDENT "," TERMINDENT)
 
@@ -1092,7 +1161,7 @@ implicitObjectLiteral
         return [e].concat(es.map(function(e){ return e[1]; }));
       }
   implicitObjectLiteralMemberSeparator
-    = TERMINATOR ","? _
+    = TERMINATOR _ ","? _
     / _ "," TERMINATOR? _
   implicitObjectLiteralMember
     = key:ObjectInitialiserKeys _ ":" _ val:implicitObjectLiteralMemberValue {
@@ -1136,8 +1205,10 @@ Numbers
   / "0b" bs:$(bit (bit / "_" &bit)*) { return rp(new CS.Int(parseInt(bs.replace(/_/g, ''), 2))); }
   / "0o" os:$(octalDigit (octalDigit / "_" &octalDigit)*) { return rp(new CS.Int(parseInt(os.replace(/_/g, ''), 8))); }
   / "0x" hs:$(hexDigit (hexDigit / "_" &hexDigit)*) { return rp(new CS.Int(parseInt(hs.replace(/_/g, ''), 16))); }
-  / base:decimal e:[eE] sign:[+-]? exponent:decimal {
-      return rp(new CS.Float(parseFloat('' + base.data + e + sign + exponent.data, 10)));
+  // Keep the original digits until the complete literal is available. Converting
+  // the mantissa first can introduce an extra exponent or lose precision.
+  / literal:$(integer ("." decimalDigits)? [eE] [+-]? decimalDigits) {
+      return rp(new CS.Float(Number(literal.replace(/_/g, ''))));
     }
   / decimal
 
@@ -1153,6 +1224,7 @@ integer
   = "0"
   / $([1-9] (decimalDigit / "_" &decimalDigit)*)
 
+decimalDigits = decimalDigit (decimalDigit / "_" &decimalDigit)*
 decimalDigit = [0-9]
 hexDigit = [0-9a-fA-F]
 octalDigit = [0-7]
@@ -1171,9 +1243,10 @@ string
   stringData
     = [^"'\\#]
     / UnicodeEscapeSequence
+    / "\\" "\r"? "\n" { return ''; }
     / "\\x" h:$(hexDigit hexDigit) { return String.fromCharCode(parseInt(h, 16)); }
     / "\\0" !decimalDigit { return '\0'; }
-    / "\\0" &decimalDigit { throw new SyntaxError(['string data'], 'octal escape sequence', offset(), line(), column()); }
+    / "\\0" &decimalDigit { throw new GrammarError(['string data'], 'octal escape sequence', offset(), line(), column()); }
     / "\\b" { return '\b'; }
     / "\\t" { return '\t'; }
     / "\\n" { return '\n'; }
@@ -1218,10 +1291,11 @@ regexp
   = "///" es:
     ( [ \r\n]+ { return [rp(new CS.String('').g())]; }
     / s:[^\\/#[ \r\n]+ { return [rp(new CS.String(s.join('')).g())]; }
+    / "#" !"{" [^\n]* { return []; }
     / hereregexpData
-    )+ "///" flags:[dgimsuvy]* {
+    )* "///" flags:[dgimsuvy]* {
       if(!isValidRegExpFlags(flags))
-        throw new SyntaxError(['regular expression flags'], 'regular expression flags', offset(), line(), column());
+        throw new GrammarError(['regular expression flags'], 'regular expression flags', offset(), line(), column());
       if(!flags) flags = [];
       var interp = createInterpolation(foldl(function(memo, e){ return memo.concat(e); }, [], es));
       if(interp instanceof CS.String) return p(new CS.RegExp(interp.data, flags));
@@ -1229,18 +1303,18 @@ regexp
     }
   / "/" d:(regexpData / d:[^/\\[\n]+ { return d.join(''); })+ "/" flags:[dgimsuvy]* {
       if(!isValidRegExpFlags(flags))
-        throw new SyntaxError(['regular expression flags'], 'regular expression flags', offset(), line(), column());
+        throw new GrammarError(['regular expression flags'], 'regular expression flags', offset(), line(), column());
       return rp(new CS.RegExp(d.join(''), flags));
     }
   regexpData
     = "[" d:([^\\\]\n] / regexpData)* "]" { return '[' + d.join('') + ']'; }
     / $("\\" .)
   hereregexpData
-    = "[" d:
+    = open:("[" { return p(new CS.String("[")); }) d:
       ( h:hereregexpData { return h[0]; }
       / s:[^\\/\]] { return p(new CS.String(s)); }
-      )* "]" {
-        return [p(new CS.String("["))].concat(d || []).concat([p(new CS.String("]"))]);
+      )* close:("]" { return p(new CS.String("]")); }) {
+        return [open].concat(d || []).concat([close]);
       }
     / d:$("\\" .) { return [rp(new CS.String(d))]; }
     / s:$("/" "/"? !"/") { return [rp(new CS.String(s))]; }
@@ -1296,7 +1370,7 @@ share
       if(source && !src) return null;
       var exportsRef = function(){ return c(new CS.MemberAccessOp(c(new CS.Identifier('module'), e), 'exports'), e); };
       var n = rp(new CS.Share(false, e, src));
-      if(e instanceof CS.ObjectInitialiser && e.members.length && e.members.every(function(m){ return m.key instanceof CS.Identifier || m.key instanceof CS.String; })) {
+      if(CS.isNamedShare(e)) {
         var assigns = e.members.map(function(m){
           var name = m.key.data;
           var value = m.expression;
@@ -1320,14 +1394,25 @@ undefined = UNDEFINED { return rp(new CS.Undefined); }
 null = NULL { return rp(new CS.Null); }
 
 unassignable = ("arguments" / "eval") !identifierPart
+// Only consume a group here when followed by an assignment, never an arrow or call.
+groupedTarget
+  = "(" _ target:CompoundAssignable _ ")" &(_ ("?=" / CompoundAssignmentOperators "=" / "=" ![=>])) { return rp(target); }
 CompoundAssignable
-  = m:memberAccess !{ return m instanceof CS.Slice; } { return m; }
+  = groupedTarget
+  / m:memberAccess !{ return m instanceof CS.Slice; } { return m; }
   / !unassignable i:identifier { return i; }
 ExistsAssignable = CompoundAssignable
 Assignable
   // `(@name :: String) ->`: a typed @ parameter; any other member keeps its :: for the rules after it
-  = m:memberAccess &{ return m instanceof CS.MemberAccessOp && m.expression instanceof CS.This; } _ ann:typeAnnotation { m.typeAnnotation = ann; return m; }
+  = groupedTarget
+  / m:memberAccess &{ return m instanceof CS.MemberAccessOp && m.expression instanceof CS.This; } _ ann:typeAnnotation { m.typeAnnotation = ann; return rp(m); }
   / m:memberAccess !{ return m instanceof CS.Slice; } { return m; }
+  // Bind type parameters to a generic declaration before considering a call.
+  / !unassignable i:identifier params:symbolTypeArguments __ ann:typeAnnotation &(_ "=" ![=>]) {
+      i.typeArguments = params;
+      i.typeAnnotation = ann;
+      return rp(i);
+    }
   / !unassignable i:identifier _ typeAnnotation:typeAnnotation? { i.typeAnnotation = typeAnnotation || null; return rp(i); }
   / positionalDestructuring
   / namedDestructuring
@@ -1340,7 +1425,7 @@ positionalDestructuring
     = TERMINDENT members:positionalDestructuringMemberList DEDENT { return members; }
     / _ members:positionalDestructuringMemberList? { return members || []; }
   positionalDestructuringMemberList
-    = e:positionalDestructuringMember es:(_ "," _ positionalDestructuringMember)* {
+    = e:positionalDestructuringMember es:(_ patternSeparator _ positionalDestructuringMember)* {
         return [e].concat(es.map(function(e){ return e[3]; }));
       }
   positionalDestructuringMember
@@ -1354,20 +1439,25 @@ namedDestructuring
   namedDestructuringBody
     = TERMINDENT members:namedDestructuringMemberList DEDENT { return members; }
     / _ members:namedDestructuringMemberList? { return members || []; }
+  // Consume a bare line break once. An optional greedy TERMINATOR here
+  // used to take the only separator before the next member.
+  patternSeparator = "," TERMINATOR? / TERMINATOR _ ","?
   namedDestructuringMemberList
-    = e:namedDestructuringMember es:(TERMINATOR? _ ("," / TERMINATOR) TERMINATOR? _ namedDestructuringMember)* {
-        return [e].concat(es.map(function(e){ return e[5]; }));
+    = e:namedDestructuringMember es:(_ patternSeparator _ namedDestructuringMember)* {
+        return [e].concat(es.map(function(e){ return e[3]; }));
       }
+  destructuringDefault
+    = a:Assignable _ "=" !"=" _ d:secondaryExpression { return rp(new CS.DefaultParam(a, d)); }
   namedDestructuringMember
-    = "[" _ k:expression _ "]" _ ":" _ a:Assignable _ "=" !"=" _ d:secondaryExpression {
-        var m = rp(new CS.ObjectInitialiserMember(k, rp(new CS.DefaultParam(a, d)))); m.computed = true; return m;
+    = "[" _ k:expression _ "]" _ ":" _ value:destructuringDefault {
+        var m = rp(new CS.ObjectInitialiserMember(k, value)); m.computed = true; return m;
       }
     / "[" _ k:expression _ "]" _ ":" _ a:Assignable {
         var m = rp(new CS.ObjectInitialiserMember(k, a)); m.computed = true; return m;
       }
     / a:Assignable "..." { return rp(new CS.Rest(a)); }
-    / key:ObjectInitialiserKeys _ ":" _ a:Assignable _ "=" !"=" _ d:secondaryExpression {
-        return rp(new CS.ObjectInitialiserMember(key, rp(new CS.DefaultParam(a, d))));
+    / key:ObjectInitialiserKeys _ ":" _ value:destructuringDefault {
+        return rp(new CS.ObjectInitialiserMember(key, value));
       }
     / key:ObjectInitialiserKeys _ ":" _ val:Assignable {
         return rp(new CS.ObjectInitialiserMember(key, val));
@@ -1555,8 +1645,8 @@ vardef = !expressionworthy isStatic:'@'? name:typeIdentifier __ '::' _ expr: typ
 
 typeExpr
   //= "(" _ typeFunction _ ")"
-  = primaryTypeFunction
-  / typeFunction
+  = typeFunction
+  / primaryTypeFunction
   / typeBlock
   / typeIdentifier
 
@@ -1564,7 +1654,7 @@ typeBlock
   = "{" members:typeBlockBody TERMINATOR? _ "}" {
     return {properties:members, nodeType: 'members'};
   }
-  / !typeIdentifier !"(" members:typeBlockBody {
+  / !typeIdentifier !"(" members:typeBlockBody &{ return members.length > 0; } {
     return {properties:members, nodeType: 'members'};
   }
   typeBlockBody
@@ -1602,12 +1692,7 @@ typeIdentifier
     node.nodeType = 'identifier';
     return rp(node);
   }
-  / "(" _ ret: _typeIdentifier _ ")" {
-    var node = new CS.Int(0);
-    node.identifier = v;
-    node.nodeType = 'identifier';
-    return rp(node);
-  }
+  / "(" _ ret:typeIdentifier _ ")" { return rp(ret); }
   / t:_typeIdentifier {
     var node = new CS.Int(0);
     node.identifier = t;
@@ -1643,7 +1728,7 @@ primaryTypeFunction
     // return {arguments: args, returnType: returnType, nodeType: 'functionType'};
 
 typeFunctionArguments
-  = e:typeIdentifier _ es:("*" _ returnTypeExpr _)* {
+  = e:(typeIdentifier / primaryTypeFunction) _ es:("*" _ returnTypeExpr _)* {
     return [e].concat(es.map(function(e){return e[2]}));
   }
   / "(" _ e:typeIdentifier _ es:("," _ returnTypeExpr _)* _ ")" {

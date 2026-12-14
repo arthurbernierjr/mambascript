@@ -1,6 +1,16 @@
+# MambaScript · test.spec.mamba
+# Exercise capitalize through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/capitalize/test.spec.mamba
+
 capitalize = require './index'
 
+# Suite · capitalize
+# Includes capitalizes a string.
+# Example    npm test -- --runInBand tdd/capitalize/test.spec.mamba
 describe 'capitalize', ->
+  # Test · capitalizes a string
+  # Check the full result for “capitalizes a string”, including the contents of any nested values.
+  # Example    expect(capitalize 'arthur is cool').toEqual('Arthur Is Cool')
   test 'capitalizes a string', ->
     expect(capitalize 'arthur is cool').toEqual('Arthur Is Cool')
     return

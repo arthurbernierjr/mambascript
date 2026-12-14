@@ -607,8 +607,7 @@ operators, `is`/`==`, `in`/`of`, chained comparison, `extends`, `until` (referen
   "variously spaced divisions following a dynamic member access" (`o[1]/1`, `o[p] /1`, `o[1]/ p`,
   `o[p] / p`: sixteen spellings, all division, none a regex: the lexer's regex-versus-division rule
   after `]`), `#2026` "exponentiation operator via `**`" (value, precedence over `*`, right
-  associativity, `**=`). `**` compiles to `Math.pow` (reference "Operators"), which is why
-  `tdd/lang/numbers.spec.mamba` and `todos.md` record that BigInt exponents are unsupported.
+  associativity, `**=`). The 2.0.2 candidate tests native BigInt powers too.
 
 *Existential Operator (Binary)*: "binary existential operator" (`a ? nonce` when `a` is undeclared,
 `null`, `false`, `0`: only `null`/`undefined` fall through), "... conditionally evaluates second

@@ -77,8 +77,7 @@ tests compiled by the default parser.
 - `rejects broken input`: `0+`, an object literal whose second key dedents to between two levels, an
   `else` dedented below its `if` (strict indentation; see tdd/parser/errors below).
 - `keeps raw text and positions`: `raw` of the program and of `0x0`; line 2, column 3 for the body;
-  offset 10 **or** 11 (the PEG measured offsets in the preprocessed text, one marker character
-  further; the fast parser measures the original source).
+  offset 10 in the original file for both parsers.
 - `parses every 2.0 keyword form`: one program that uses `grab … from`, `nothing`, `missing`, `has`,
   `exists`, `orElse`, `aint`, `consider`/`when`/`otherwise`, `forEvery`, `keepGoing`, `bail`, `make`,
   `attempt`/`onFail`/`regardless`, `panic`, `complain`, `waitForIt`, `waitForAll`, `share`.
@@ -97,9 +96,7 @@ never runs. Every test of the original has a counterpart, with two reductions:
   parsers**. Nothing in the commit says why they were dropped; it looks like brevity. They are cheap
   and they pin the heredoc rule (the least-indented content line sets the margin) that reference
   "Strings, ranges and regular expressions" states; restore them.
-- The original's offset check was exactly 11 (the PEG's preprocessed offset); the port accepts 10 or
-  11 for both parsers, and `positions.spec` pins 10 for the fast parser. That is a deliberate
-  loosening (the parity harness ignores offsets: `KNOWN.offsetsDiffer`).
+- Both parsers measure offsets in the original source, excluding internal indentation markers.
 
 `tdd/parser/parser.mamba` itself should be deleted: it is dead, it reads as if it were a suite, and
 its content is in parse.spec.
@@ -136,44 +133,21 @@ parsers run from the same compiler directory, so it compares parsers, not compil
 files` (no mismatches; more than 40 files) and `rejects every error fixture at the recorded line and
 column` (the 15 files in `tdd/parser/errors`). The jest spec does **not** include `tdd/`; the CI step
 "Parser parity (repo corpus and error fixtures)" does, and so does the build's differential step.
-Run by hand for this page: `[parity] 318 checks: 260 identical, 0 mismatches, 51 rejected by both, 0
-peg-bug, 1 skipped (ESM)`, with 7 files resolved by the exceptions list.
+The gate compares original source offsets, including positions inside interpolated regular expressions.
 
-**Accepted differences (`KNOWN`)**, each a recorded PEG defect, not a fast-parser leniency:
+**Other comparison rules**
 
-- `offsetsDiffer`: PEG offsets count the preprocessor's marker characters.
 - `trimPegRaw`: PEG's cached identifier nodes keep trailing whitespace in `raw`.
 - `rawClasses`: raw text is compared only for the node classes the compiler and reporter read.
-- `pegCrashIsBug`: a PEG failure that is not a syntax error (a `ReferenceError` from a grammar bug)
-  counts as a PEG bug and the file passes if the fast parser accepts it. Today there are 0 such
-  files, but the rule means a future PEG crash on valid code would be reported as a note, not a
-  failure.
-- A whitespace-only last line without a final newline: the PEG rejects, the fast parser accepts
-  (todos.md; lang.md indentation).
-- Inside a heregex, String pieces of a character class with an interpolation: positions not compared
-  (grammar.pegjs:1173-1177).
+- Unexpected parser exceptions fail the comparison. Both parsers accept trailing whitespace without a final newline.
+
 - Files using `__DATETIMEMS__`, `__TIME__` or `__DATE__` skip the data and JavaScript comparison
   (the clock moves between the two compiles).
 - Files starting with `import`/`export` are skipped as not MambaScript.
 - Both parsers rejecting a file is agreement, and positions are not compared (the PEG reports where
   it stopped, not what is wrong); `tdd/parser/errors` pins the fast parser's positions instead.
 
-**`tdd/parser/parity-exceptions.txt`**, the per-file list (a matching file's failures are reported as
-`known`):
-
-| Entry | Reason given | Status today |
-|---|---|---|
-| `tdd/classes/test.spec.mamba` | "grammar.pegjs:630 `super(...).length`: PEG keeps only the first access after super" | hit |
-| `tdd/legacy/classes.spec.mamba` | "same super(...).length grammar bug (legacy suite, line 521)" | hit |
-| `src/preprocessor.mamba` | heregex String piece position; one source-map column | hit |
-| `tdd/parser/fixtures/backslash-newline.mamba` | the preprocessor deletes a backslash-newline, PEG lines one too low | hit |
-| `tdd/errors/type-missing.mamba` | "grammar.pegjs accepts `name :: )` (an empty type after ::); the fast parser rejects it" | hit |
-| `tdd/errors/unknown-macro.mamba` | the PEG reads `__NAME__` as an identifier | hit |
-| `tdd/errors/tagged-backtick.mamba` | "the PEG grammar reads an implicit call with a JavaScript literal" | **not hit: stale.** The PEG now rejects `` tag`abc` `` (`unexpected "`"`), so the file is "rejected by both". The entry can go. |
-| `tdd/ydkjs/types-grammar.spec.mamba` | a comment line after a nested block is included in the PEG's raw text of the previous function | hit |
-
-Every entry is a PEG defect; none excuses a fast-parser error. The list shrinks to nothing when the
-PEG parser is retired.
+The 2.0.2 candidate has no per-file exemptions in `tdd/parser/parity-exceptions.txt`.
 
 **The error fixtures, `tdd/parser/errors/*.mamba` (15).** Each starts with `# expect: line:col`, the
 position the fast parser must report; the PEG need only reject the file. `ambiguous-dedent` (4:3,

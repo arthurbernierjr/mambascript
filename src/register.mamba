@@ -1,3 +1,8 @@
+# MambaScript · register.mamba
+# Install CommonJS loaders and child-process support so a Node program can load MambaScript sources
+# directly.
+# Entry points and helpers    typeCheckMode, compile, require.extensions['.litcoffee']
+
 # Registers `require` hooks so `.mamba` files (and the legacy CoffeeScript
 # extensions) compile on load. Type checking mode comes from MAMBA_TYPECHECK
 # ('off' | 'warn' | 'error'); default is 'warn'.
@@ -10,34 +15,54 @@ MambaScript = require './module'
 
 module.exports = not require.extensions['.mamba']?
 
+# Function · typeCheckMode
+# Read the type policy for each required file. Without an override, an annotation
+# mismatch reports a warning and loading can continue.
+# Example    typeCheckMode()
 typeCheckMode = -> process.env.MAMBA_TYPECHECK or 'warn'
 
-compile = (module, filename, opts = {}) ->
+# Function · compile
+# Read a source file, parse it with the selected type policy and execute the emitted code as a Node module.
+# Example    MambaScript.compile csAst, stdlibPath: MambaScript.stdlibPath
+compile = (module, filename, literate = no) ->
   input = fs.readFileSync filename, 'utf8'
-  opts.raw ?= yes
-  opts.filename ?= filename
-  opts.inputSource ?= filename
-  opts.typeCheck ?= typeCheckMode()
-  csAst = MambaScript.parse input, opts
+  csAst = MambaScript.parse input,
+    raw: yes
+    filename: filename
+    inputSource: filename
+    typeCheck: typeCheckMode()
+    literate: literate
   jsAst = MambaScript.compile csAst, stdlibPath: MambaScript.stdlibPath
   js = MambaScript.js jsAst
   runModule module, js, jsAst, filename
 
 for ext in ['.mamba', '.kofu', '.coffee', '.tcoffee', '.typed.coffee']
+  # Callback · do
+  # Capture the extension for this iteration before installing its module loader.
+  # Example    require.extensions[ext] = (module, filename) -> compile module, filename
   do (ext) ->
+    # Function · require.extensions[ext]
+    # Compile the requested file through Node's CommonJS loader and retain the module's original filename.
+    # Example    require.extensions[ext] module, filename
     require.extensions[ext] = (module, filename) -> compile module, filename
 
+# Function · require.extensions['.litcoffee']
+# Treat unindented text as prose before passing literate input through the CommonJS compiler.
+# Example    require.extensions['.litcoffee'] module, filename
 require.extensions['.litcoffee'] = (module, filename) ->
-  compile module, filename, literate: yes
+  compile module, filename, yes
 
 # patch child_process.fork to default to the mamba binary for .mamba files
 {fork} = child_process
 unless fork.mambaPatched
   mambaBinary = path.join __dirname, '..', 'bin', 'mamba'
+  # Function · child_process.fork
+  # Delegate ordinary JavaScript children to Node and select the MambaScript executable for source files.
+  # Example    fork file, args, options
   child_process.fork = (file, args = [], options = {}) ->
     if (path.extname file) in ['.mamba', '.kofu', '.coffee', '.litcoffee', '.tcoffee', '.typed.coffee']
       if not Array.isArray args
-        options = args or {}
+        options = args
         args = []
       options.execPath or= mambaBinary
     fork file, args, options

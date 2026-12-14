@@ -1,60 +1,46 @@
-# struct Node
-#   nodeType :: String
-#
-# struct MemberAccess extends Node
-#   left  :: TypeRef
-#   right :: TypeRef
-#
-# type TypeRef = String | MemberAccess
-#
-# type Struct exnteds Node
-#   identifier :: TypeIdentifier
-#   members  :: PropertyTypeAnnotaiton
-#
-# struct TypeIdentifier
-#   typeRef :: TypeRef
-#   isArray :: Boolean?
-#   typeArguments :: TypeRef[]?
-#
-# struct TypeAnnotation extends Node
-#   implicit :: Boolean?
-#
-# struct IdentifierTypeAnnotation implements TypeAnnotation
-#   identifier :: TypeIdentifier
-#
-# struct PropertyTypeAnnotation implements TypeAnnotation
-#   properties :: TypeIdentifier[]
-#   nullable :: Boolean
-#   isArray :: Boolean
+# MambaScript · type-checker.mamba
+# Compare inferred and declared types. Produce actionable errors for incompatible assignments,
+# arguments and returns.
+# Entry points and helpers    correctExtends, isAcceptableExtends, depthOf, elementOf, arrayOf, isAcceptablePrimitiveSymbol
 
-{debug} = require './helpers'
-util = require 'util'
 reporter = require './reporter'
-CS = require './nodes'
 _ = require './underscore'
 {ImplicitAny} = require './types'
 
 # correctExtends :: Scope * TypeAnnotation -> TypeAnnotation[]
+# Function · correctExtends
+# Resolve the ancestry of a declared type before checking assignability.
+# Example    correctExtends(scope, left)
 correctExtends = (scope, annotation) ->
   extendList = [annotation]
   cur = annotation
   while cur?.heritages?.extend?
     next = scope.getTypeByNode cur.heritages.extend
-    if next
-      extendList.push next
-      cur = next
-    else
-      break
+    # Malformed external hierarchies may be incomplete or cyclic. Visit each ancestor once.
+    break unless next and next not in extendList
+    extendList.push next
+    cur = next
   extendList
 
+# Function · isAcceptableExtends
+# Look for a compatible inherited type when the two annotations differ.
+# Example    isAcceptableExtends(scope, left, right)
 isAcceptableExtends = (scope, left, right) ->
+  # Callback · correctExtends(scope, left).map
+  # Compare each resolved ancestor with the required annotation.
+  # Example    _.some correctExtends(scope, left).map (le) -> …
   _.some correctExtends(scope, left).map (le) ->
     le.identifier.typeRef is right.identifier.typeRef
 
-# isAcceptablePrimitiveSymbol :: Scope * TypeAnnotation * TypeAnnotation -> Boolean
-# arrays nest: `T[]` has depth 1, `T[][]` depth 2 (identifier.arrayDepth; absent means 1)
+# Function · depthOf
+# Read the rank of a type. Scalars have rank zero and a single array dimension
+# is encoded by the array flag alone. Shared with generic substitution.
+# Example    depthOf {isArray:yes,arrayDepth:2} returns 2.
 depthOf = (id) -> if id?.isArray then (id.arrayDepth ? 1) else 0
 # the element type of an array type (one level down), as a fresh annotation
+# Function · elementOf
+# Recover the element type for indexing or iteration without losing any remaining array dimensions.
+# Example    elementOf leftAnnotation
 elementOf = (ann) ->
   e = _.cloneDeep ann
   return e unless e?.identifier?
@@ -66,6 +52,9 @@ elementOf = (ann) ->
   delete e.memberTypes
   e
 # an array of the given element type (one level up)
+# Function · arrayOf
+# Construct the array form of an element annotation for collection inference.
+# Example    arrayOf ann
 arrayOf = (ann) ->
   a = _.cloneDeep ann
   a.identifier ?= {typeRef: 'Any'}
@@ -74,43 +63,52 @@ arrayOf = (ann) ->
   if d > 1 then a.identifier.arrayDepth = d else delete a.identifier.arrayDepth
   a
 
-isAcceptablePrimitiveSymbol = (scope, left, right, nullable = false, isArray = false) ->
-  if left.nodeType isnt 'primitiveIdentifier'
-    throw 'left is not primitive'
+# Function · isAcceptablePrimitiveSymbol
+# Check compatibility of the primitive type names in the current scope.
+# Both operands are resolved primitives. A nullable target also admits a nullish scalar.
+# Example    isAcceptablePrimitiveSymbol scope, number, int, no
+isAcceptablePrimitiveSymbol = (scope, left, right, nullable) ->
+  unless isAcceptableExtends scope, left, right
+    return nullable and right.identifier.typeRef in ['Null', 'Undefined']
+  depthOf(left.identifier) is depthOf(right.identifier)
 
-  return true if left.identifier.typeRef is 'Any'
-  unless isAcceptableExtends(scope, left, right)
-    if nullable and right.identifier.typeRef in ['Null', 'Undefined'] # nullable
-      return true
-    return false
-  # array check: the same nesting depth on both sides
-  return false unless depthOf(left.identifier) is depthOf(right?.identifier)
-  # TODO: typeArgument check
-  true
-
-# isAcceptableStruct :: Scope * TypeAnnotation * TypeAnnotation -> Boolean
-isAcceptableStruct = (scope, left, right) ->
+# Function · isAcceptableStruct
+# Compare the required record members with those supplied by the assigned value.
+# Example    isAcceptableStruct scope, leftAnnotation, rightAnnotation
+isAcceptableStruct = (scope, left, right, pairs) ->
+  # Callback · left.properties.map
+  # Require the supplied record to satisfy every property in the target annotation.
+  # Example    _.every left.properties.map (lprop, n) => …
   _.every left.properties.map (lprop, n) =>
+    # Callback · _.find
+    # Match a supplied field by identifier rather than by its position in the record.
+    # Example    rprop = _.find right.properties, (rp) -> …
     rprop = _.find right.properties, (rp) ->
       rp.identifier?.typeRef is lprop.identifier?.typeRef
     unless rprop?
       # `name :: T?` and `name :: T[]?` members may be missing (so may a pattern member with a default)
       id = lprop.typeAnnotation?.identifier
       return !!(id?.nullable or id?.wholeNullable)
-    return isAcceptable scope, lprop.typeAnnotation, rprop.typeAnnotation
+    return isAcceptable scope, lprop.typeAnnotation, rprop.typeAnnotation, pairs
 
 # isAcceptableFunction :: Scope * TypeAnnotation * TypeAnnotation -> Boolean
-isAcceptableFunctionType = (scope, left, right) ->
+# Function · isAcceptableFunctionType
+# Compare callable signatures using both the parameter types and the result type.
+# Example    isAcceptableFunctionType scope, leftAnnotation, rightAnnotation
+isAcceptableFunctionType = (scope, left, right, pairs) ->
   left.returnType ?= ImplicitAny
   right.returnType ?= ImplicitAny
 
   # debug 'isAcceptable functionType l', left
   # debug 'isAcceptable functionType r', right
 
+  # Callback · left.arguments.map
+  # Compare parameter annotations at corresponding positions in the two signatures.
+  # Example    passArgs = _.every left.arguments.map (leftArg, n) -> …
   passArgs = _.every left.arguments.map (leftArg, n) ->
     leftArg = leftArg ? ImplicitAny
     rightArg = right.arguments[n] ? ImplicitAny
-    isAcceptable scope, leftArg, rightArg
+    isAcceptable scope, leftArg, rightArg, pairs
 
   return false unless passArgs
 
@@ -118,62 +116,76 @@ isAcceptableFunctionType = (scope, left, right) ->
     return true
   if left.returnType?.identifier?.typeRef is 'Void'
     return true
-  isAcceptable(scope, left.returnType, right.returnType)
+  isAcceptable scope, left.returnType, right.returnType, pairs
 
-# isAcceptable :: Types.Scope * TypeAnnotation * TypeAnnotaion -> Boolean
-# A type may refer to itself (a blueprint whose method returns the blueprint, a struct with a member
-# of its own type): a comparison already in progress for the same pair is taken as compatible.
-comparing = []
-isAcceptable = (scope, left, right) ->
-  return true if not left? or not right?
-  for pair in comparing when pair[0] is left and pair[1] is right
-    return true
-  comparing.push [left, right]
-  try
-    isAcceptableNow scope, left, right
-  finally
-    comparing.pop()
+# Function · isAcceptable
+# Compare a pair once per top-level check. A recursive edge provisionally agrees
+# until the enclosing comparison finishes checking its other fields. Reuse the
+# completed result for sibling methods that lead to the same pair. Direction matters,
+# and a later check in a different scope must start with an empty table.
+# Example    isAcceptable scope, expectedAccount, savings
+isAcceptable = (scope, left, right, pairs) ->
+  return yes if left is right and left?.mixed
+  return yes unless left? and right?
+  pairs or= make Map()
+  matches = pairs.get left
+  unless matches
+    matches = make Map()
+    pairs.set left, matches
+  return matches.get(right) if matches.has right
+  matches.set right, yes
+  result = isAcceptableNow scope, left, right, pairs
+  matches.set right, result
+  result
 
-isAcceptableNow = (scope, left, right) ->
-  # debug 'acc left', left
-  # debug 'acc right', right
-  # FIXME
-  return true if not left? or not right?
-  [leftAnnotation, rightAnnotation] = [left, right].map (node) =>
-    {resolveType} = require './type-resolver'
-    resolveType(scope, node)
+# Function · isAcceptableNow
+# Dispatch a compatibility check based on the resolved forms of both annotations.
+# Example    isAcceptableNow scope, left, right
+isAcceptableNow = (scope, left, right, pairs) ->
+  {resolveType} = require './type-resolver'
+  leftAnnotation = resolveType scope, left
+  rightAnnotation = resolveType scope, right
 
-  # debug 'left', leftAnnotation
-  # debug 'right', rightAnnotation
-
-  # Grasp if left is any
-  return true if not leftAnnotation? or not rightAnnotation? # FIXME
-  # Gradual typing: `Any` on either side is always acceptable. An untyped value
-  # (implicit Any) flowing into a typed slot is the whole point of optional types.
+  # Function · isAny
+  # Gradual typing: `Any` on either side is always acceptable. An untyped value (implicit Any) flowing
+  # into a typed slot is the whole point of optional types.
+  # Example    isAny(leftAnnotation)
   isAny = (ann) -> ann?.identifier?.typeRef is 'Any' and not ann.identifier.isArray
   return true if isAny(leftAnnotation) or isAny(rightAnnotation)
   # ...and an array of untyped values fits any array type (a comprehension over
   # untyped data assigned to a `String[]`, say), and the other way round
+  # Function · isAnyArray
+  # Recognize an array whose element type imposes no more specific constraint.
+  # Example    isAnyArray(leftAnnotation)
   isAnyArray = (ann) -> ann?.identifier?.typeRef is 'Any' and !!ann.identifier.isArray
   if isAnyArray(leftAnnotation) or isAnyArray(rightAnnotation)
     return true if !!leftAnnotation.identifier?.isArray and !!rightAnnotation.identifier?.isArray
   # a list literal whose members share no single type: every member must fit the element type
   if rightAnnotation.mixed and rightAnnotation.memberTypes? and leftAnnotation.identifier?.isArray
     elementType = elementOf leftAnnotation
-    return _.every rightAnnotation.memberTypes, (t) -> isAcceptable scope, elementType, t
+    # Callback · _.every
+    # Require every alternative in the supplied union to fit the destination type.
+    # Example    isAcceptable scope, elementType, t
+    return _.every rightAnnotation.memberTypes, (t) -> isAcceptable scope, elementType, t, pairs
   # an object literal (members) satisfies the plain `Object` type
   if leftAnnotation.identifier?.typeRef is 'Object' and not leftAnnotation.identifier.isArray
     return true if rightAnnotation.nodeType is 'members'
 
-  if leftAnnotation.nodeType is 'primitiveIdentifier'
-    if leftAnnotation.identifier.typeRef is 'Any'
+  # Any[] relaxes the element check only when both values are lists.
+  if left.identifier and right.identifier
+    # Resolve a named record's outer marker before checking its fields.
+    # Box<Int>? accepts nothing. Box<Int>?[] still needs a list.
+    acceptsNothing = left.identifier.wholeNullable or (left.identifier.nullable and not left.identifier.isArray)
+    if acceptsNothing and right.identifier.typeRef in ['Undefined', 'Null'] and not right.identifier.isArray
       return true
 
-  if left.identifier and right.identifier and rightAnnotation
-    # leftNullable = left.identifier.nullable
-    leftWholeNullable = left.identifier.wholeNullable
-    if leftWholeNullable and rightAnnotation.identifier.typeRef in ['Undefined', 'Null']
-      return true
+    # A nullable record cannot satisfy a required record simply because
+    # their resolved fields match. Check the reference before expanding it.
+    if leftAnnotation.nodeType is 'members' and rightAnnotation.nodeType is 'members'
+      if right.identifier.wholeNullable and not left.identifier.wholeNullable
+        return no
+      if right.identifier.nullable and not left.identifier.nullable
+        return no
 
     isSameArrayFlag = depthOf(left.identifier) is depthOf(right.identifier) or depthOf(left.identifier) is depthOf(rightAnnotation.identifier)
     unless isSameArrayFlag
@@ -183,8 +195,8 @@ isAcceptableNow = (scope, left, right) ->
   # ex type parameter class C<A>
   if leftAnnotation.nodeType is 'identifier'
     # a function or a struct has no identifier to compare; it simply is not this name
-    rightName = rightAnnotation?.identifier?.typeRef
-    if rightName? and leftAnnotation.identifier?.typeRef is rightName
+    rightName = rightAnnotation.identifier?.typeRef
+    if rightName? and leftAnnotation.identifier.typeRef is rightName
       return true
     else
       return false
@@ -193,7 +205,7 @@ isAcceptableNow = (scope, left, right) ->
 
   else if leftAnnotation.nodeType is 'members'
     if rightAnnotation.nodeType is 'members'
-      ret = isAcceptableStruct scope, leftAnnotation, rightAnnotation
+      ret = isAcceptableStruct scope, leftAnnotation, rightAnnotation, pairs
       return ret
     else
       return false
@@ -212,44 +224,23 @@ isAcceptableNow = (scope, left, right) ->
 
   if leftAnnotation.nodeType is 'functionType'
     if rightAnnotation.nodeType is 'functionType'
-      return isAcceptableFunctionType scope, leftAnnotation, rightAnnotation
+      return isAcceptableFunctionType scope, leftAnnotation, rightAnnotation, pairs
     else if leftAnnotation?.returnType?.implicit
       return true
     else
       return false
   # Unknown pattern: assume compatible, but say so (fatal under --strict).
-  reporter.add_warning node, 'the type checker does not know this type pattern and assumed it is compatible', {code: 'MS2004', why: 'Neither side of this check is a primitive, array, function, struct or class type the checker understands, so it let the value through.', fix: 'write the type with the forms the checker knows (Int, String[], (Int) -> String, struct names), or remove the annotation.'}
+  reporter.add_warning left, 'the type checker does not know this type pattern and assumed it is compatible', {code: 'MS2004', why: 'Neither side of this check is a primitive, array, function, struct or class type the checker understands, so it let the value through.', fix: 'write the type with the forms the checker knows (Int, String[], (Int) -> String, struct names), or remove the annotation.'}
   true
 
 
 util = require 'util'
-formatType = (node, prefix = '') ->
-  if node.nodeType is 'members'
-    lines = node.properties.map (prop) ->
-      prefix + '- ' + formatType(prop, prefix + '  ')
-    '[struct]'+ '\n' + lines.join '\n'
-  else if node.nodeType is 'primitiveIdentifier'
-    prefix + node.identifier.typeRef
-  else if node.nodeType is 'identifier'
-    'identifier'
-    array = '[]'.repeat depthOf(node.identifier)
-    if node.typeAnnotation?
-      node.identifier.typeRef + array + ' :: ' + formatType(node.typeAnnotation, prefix)
-    else
-      node.identifier.typeRef + array
-  else if node.nodeType is 'functionType'
-    args = node.arguments.map (arg) -> prefix + '- ' + formatType(arg, prefix + '  ')
-    joined = '\n' + args.join '\n'
-    returnType = formatType(node.returnType, prefix + '  ')
-    """
-    [function]
-    #{prefix}[arguments] #{joined}
-    #{prefix}[return] #{returnType}
-    """
-  else
-    util.inspect node, false, null
 
+# Function · inlineType
 # One-line rendering of a type annotation, as the user would write it.
+# Unknown extension types still need a readable fallback. Only inspect them after handling
+# every supported annotation so arrays, functions and record members keep their source syntax.
+# Example    inlineType a
 inlineType = (t) ->
   return 'Any' unless t?
   switch t.nodeType
@@ -266,9 +257,11 @@ inlineType = (t) ->
     when 'members'
       "{#{("#{p.identifier.typeRef} :: #{inlineType p.typeAnnotation}" for p in t.properties).join ', '}}"
     else
-      formatType(t, '').replace(/\s+/g, ' ').trim()
+      util.inspect(t, false, null).replace(/\s+/g, ' ').trim()
 
+# Function · targetName
 # The name being assigned, when the node is an assignment to a plain variable or property.
+# Example    targetName node
 targetName = (node) ->
   a = node?.assignee ? node?.param
   return a.data if a?.data? and typeof a.data is 'string'
@@ -276,8 +269,10 @@ targetName = (node) ->
   return a.memberName if a?.memberName?
   undefined
 
-# A mixed list (`[1, 'two']`, or a comprehension over one). `Mixed` is internal and is never
-# shown or offered as a type the user can write.
+# Function · mixedListText
+# A mixed list (`[1, 'two']`, or a comprehension over one). `Mixed` is internal and is never shown or
+# offered as a type the user can write.
+# Example    mixedListText right
 mixedListText = (right) ->
   return null unless right?.identifier?.isArray and (right.mixed or right.identifier.typeRef is 'Mixed')
   names = []
@@ -287,7 +282,9 @@ mixedListText = (right) ->
     names.push n unless n in names
   if names.length then "a list of mixed values (#{names.join ', '})" else "a list of mixed values"
 
+# Function · typeMismatch
 # A type mismatch as a diagnostic: headline, why and fix in the user's own words.
+# Example    typeMismatch node, left, right
 typeMismatch = (node, left, right) ->
   l = inlineType left
   described = mixedListText right
@@ -318,18 +315,9 @@ typeMismatch = (node, left, right) ->
     fix: "make the value #{l}, or change the declaration to #{suggestion} if that is what you meant."
     code: 'MS2001'
 
-# Kept for callers that still want the two-block text.
-typeErrorText = (left, right) ->
-  l = formatType left, '  '
-  r = formatType right, '  '
-  """
-  required:
-  #{l}
-  assignee:
-  #{r}
-  """
-
+# Function · reportMismatch
 # `warnOnly`: both sides were inferred (never written by the user), so this is a warning.
+# Example    reportMismatch node, left, right, (left.implicit and right.implicit)
 reportMismatch = (node, left, right, warnOnly) ->
   {headline, why, fix, code} = typeMismatch node, left, right
   if warnOnly
@@ -338,6 +326,9 @@ reportMismatch = (node, left, right, warnOnly) ->
     reporter.add_error node, headline, {why, fix, code}
 
 # checkType :: Scope * Node * Type * Type -> ()
+# Function · checkType
+# Check assignment compatibility in the current scope and report a mismatch against the source node.
+# Example    checkType scope, node, left, right
 checkType = (scope, node, left, right) ->
   ret = isAcceptable scope, left.typeAnnotation, right.typeAnnotation
   # an unknown name was already reported (MS2010); do not also say the value mismatches it
@@ -349,6 +340,9 @@ checkType = (scope, node, left, right) ->
     return false
 
 # checkTypeAnnotation :: Scope * Node * Type * Type -> ()
+# Function · checkTypeAnnotation
+# Compare the declared annotation with the supplied value and record a diagnostic when they disagree.
+# Example    checkTypeAnnotation scope, node, left, right
 checkTypeAnnotation = (scope, node, left, right) ->
   ret = isAcceptable scope, left, right
   return false if left?.unknownType or right?.unknownType

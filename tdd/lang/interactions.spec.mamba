@@ -1,0 +1,461 @@
+# MambaScript · interactions.spec.mamba
+# Exercise interactions through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/interactions.spec.mamba
+
+# Cross-feature regressions. Each program must agree with an independent
+# expectation on both parsers, with and without optimisation.
+grab {js} from './_support'
+grab vm from 'node:vm'
+
+# Function · verify
+# Run both parsers with optimization on and off, then compare the isolated program result with the
+# independent expectation.
+# First step    forEvery parser in ['peg', 'fast']
+# Example    verify label, source, expected
+verify = (label, source, expected) ->
+  # Test · it label
+  # Setup    forEvery parser in ['peg', 'fast']
+  # Example    expect(actual).toEqual expected
+  it label, ->
+    forEvery parser in ['peg', 'fast']
+      forEvery optimise in [yes, no]
+        context = {}
+        output = js source, parser, {optimise}
+        vm.runInNewContext output, context, {timeout: 3000}
+        actual = waitForIt context.result
+        expect(actual).toEqual expected
+    return
+  return
+
+# Suite · Language interactions
+# Run related cases under the same fixture and compiler options.
+# Example    npm test -- --runInBand tdd/lang/interactions.spec.mamba
+describe 'Language interactions', ->
+  verify 'A changing computed key runs once in a literal', '''
+    i = 0
+    box = {[++i]: 'kept'}
+    result = [i, box[1]]
+  ''', [1,"kept"]
+
+  verify 'Do not evaluate a computed key on a missing receiver', '''
+    i = 0
+    box = nothing
+    value = box?[i++]
+    result = [i, value orElse 'none']
+  ''', [0,"none"]
+
+  verify 'Keep a receiver bound through a soaked call', '''
+    box = {x: 6, read: -> @x * 2}
+    result = box?.read?()
+  ''', 12
+
+  verify 'Defer an existential fallback after zero', '''
+    i = 0
+    value = 0 orElse ++i
+    result = [value, i]
+  ''', [0,0]
+
+  verify 'Distinguish false from an absent nested switch', '''
+    {prefs: {sound = yes}} = {prefs: {sound: no}}
+    result = sound
+  ''', false
+
+  verify 'Only use array defaults for nullish entries', '''
+    i = 0
+    fresh = -> ++i
+    [a = fresh(), b = fresh(), c = fresh()] = [0, nothing, '']
+    result = [a, b, c, i]
+  ''', [0,1,"",1]
+
+  verify 'Evaluate a destructuring producer once', '''
+    i = 0
+    nextPair = -> [++i, i + 1]
+    [a, b] = nextPair()
+    result = [i, a, b]
+  ''', [1,1,2]
+
+  verify 'Rest parameters are isolated across recursion', '''
+    walk = (x, rest...) -> if rest.length then [x].concat(walk(rest...)) otherwise [x]
+    result = walk 3, 2, 1
+  ''', [3,2,1]
+
+  verify 'A bound callback survives extraction and call', '''
+    blueprint Box
+      constructor: (@id) ->
+      read: => @id
+    read = (make Box 7).read
+    result = read.call {id: 9}
+  ''', 7
+
+  verify 'Instance arrays are independent after construction', '''
+    blueprint Bag
+      constructor: (@rows = []) ->
+    a = make Bag()
+    b = make Bag()
+    a.rows.push 1
+    result = [a.rows.length, b.rows.length]
+  ''', [1,0]
+
+  verify 'Negative zero survives a conditional', '''
+    pick = (flag) -> unless flag then -0 otherwise 0
+    result = Object.is pick(no), -0
+  ''', true
+
+  verify 'BigInt remains exact over the safe integer boundary', '''
+    n = 9007199254740993n
+    result = String((n + 9n) * 2n)
+  ''', "18014398509482004"
+
+  verify 'BigInt remainder keeps dividend sign', '''
+    result = String(-17n % 5n)
+  ''', "-2"
+
+  verify 'No precision loss in a BigInt filtered loop', '''
+    values = [0n, 9007199254740993n]
+    result = (String(n + 1n) forEvery n in values when n isnt 0n)
+  ''', ["9007199254740994"]
+
+  verify 'An equality alias respects strict types in guards', '''
+    result = (x forEvery x in [0, '0', no, 2] when x aint 0)
+  ''', ["0",false,2]
+
+  verify 'A chained comparison short circuits a throwing tail', '''
+    fail = -> panic 'later'
+    result = 4 < 3 < fail()
+  ''', false
+
+  verify 'A chained comparison reads the middle once', '''
+    n = 0
+    inside = 0 < ++n < 2
+    result = [inside, n]
+  ''', [true,1]
+
+  verify 'Descending exclusive ranges with a filter', '''
+    result = (i * i forEvery i in [5...0] when i % 2)
+  ''', [25,9,1]
+
+  verify 'Unicode iteration by code point across pairs', '''
+    result = (ch forEvery ch from 'A🚀é' when ch isnt 'A')
+  ''', ["🚀","é"]
+
+  verify 'Map destructuring with filtered values', '''
+    m = make Map [['a', 0], ['b', 3]]
+    result = (key forEvery [key, n] from m when n > 0)
+  ''', ["b"]
+
+  verify 'Hash inside a character class after a comment', '''
+    re = /// ^ x # note
+      [#] $ ///
+    result = [re.test('x#'), re.test('x')]
+  ''', [true,false]
+
+  verify 'Ignore quotes and interpolation in a comment', '''
+    re = /// ^ # " #{oops} ///
+      ok $ ///i
+    result = re.test 'OK'
+  ''', true
+
+  verify 'Interpolate an escaped delimiter inside a pattern', '''
+    part = 'a/b'
+    re = /// ^ #{part} # slash
+     $ ///
+    result = re.test 'a/b'
+  ''', true
+
+  verify 'Pattern flags reset lastIndex after a miss', '''
+    re = /// a # single
+     ///g
+    result = [re.test('a'), re.test('a'), re.lastIndex]
+  ''', [true,false,0]
+
+  verify 'A literal hash escape survives a trailing comment', '''
+    re = /// ^ \\# # literal
+      \\d+ $ ///
+    result = re.test '#12'
+  ''', true
+
+  verify 'Preserve a tab and emoji through interpolation', '''
+    value = '🐍'
+    result = "A\t#{value}Z"
+  ''', "A\t🐍Z"
+
+  verify 'Non-ASCII comments do not shift a following assignment', '''
+    re = /// x # héllo 🛤
+     ///
+    result = if re.test('x') then 'ok' otherwise 'bad'
+  ''', "ok"
+
+  verify 'Retain regex character-class spaces when ignoring outer spaces', '''
+    re = /// ^ [ a] # keep space
+      b $ ///
+    result = re.test ' b'
+  ''', true
+
+  verify 'Do not terminate a pattern at a slash in a comment', '''
+    re = /// ^ a # /path/only
+     b $ ///
+    result = re.test 'ab'
+  ''', true
+
+  verify 'Two commented patterns on independent lines', '''
+    x = /// a # first
+     ///
+    y = /// b # next
+     ///
+    result = [x.source, y.source]
+  ''', ["a","b"]
+
+  verify 'Finally runs on early loop exit', '''
+    seen = []
+    forEvery i in [1..3]
+      attempt
+        bail if i is 2
+      regardless
+        seen.push i
+    result = seen
+  ''', [1,2]
+
+  verify 'Finally runs on a labelled continue', '''
+    seen = []
+    outer: forEvery i in [1..2]
+      forEvery n in [1..2]
+        attempt
+          keepGoing outer
+        regardless
+          seen.push i
+    result = seen
+  ''', [1,2]
+
+  verify 'Catch rethrows the same object identity', '''
+    e = make Error 'x'
+    relay = ->
+      attempt
+        panic e
+      onFail err
+        panic err
+    attempt
+      relay()
+    onFail other
+      result = other is e
+  ''', true
+
+  verify 'Finally during an implicit catch result', '''
+    trail = []
+    read = ->
+      attempt
+        panic 'miss'
+      onFail e
+        e.message
+      regardless
+        trail.push 'closed'
+    result = [read(), trail]
+  ''', ["miss",["closed"]]
+
+  verify 'Catch expression inside an array comprehension', '''
+    read = (t) ->
+      attempt
+        JSON.parse t
+      onFail e
+        'invalid'
+    result = (read(t) forEvery t in ['2', '{', 'false'])
+  ''', [2,"invalid",false]
+
+  verify 'Generator return triggers finally exactly once', '''
+    n = 0
+    stream = ->
+      attempt
+        yield 4
+      regardless
+        n++
+    g = stream()
+    g.next()
+    g.return()
+    g.return()
+    result = n
+  ''', 1
+
+  verify 'Delegation carries the inner final value', '''
+    child = ->
+      yield 2
+      9
+    parent = ->
+      final = yield from child()
+      yield final
+    result = Array.from parent()
+  ''', [2,9]
+
+  verify 'A generator resumes with a value', '''
+    ask = ->
+      n = yield 1
+      yield n * 3
+    g = ask()
+    g.next()
+    result = g.next(7).value
+  ''', 21
+
+  verify 'Independent generator cursors never share position', '''
+    counter = ->
+      yield 1
+      yield 2
+    a = counter()
+    b = counter()
+    result = [a.next().value, a.next().value, b.next().value]
+  ''', [1,2,1]
+
+  verify 'Breaking iteration closes a generator', '''
+    closed = no
+    items = ->
+      attempt
+        yield 'a'
+        yield 'b'
+      regardless
+        closed = yes
+    forEvery x from items()
+      bail
+    result = closed
+  ''', true
+
+  verify 'Empty waitForAll resolves as an array', '''
+    resolve = -> waitForAll []
+    result = resolve()
+  ''', []
+
+  verify 'Wait for a custom thenable', '''
+    thenable = {then: (ok) -> ok 7}
+    read = -> waitForIt thenable
+    result = read()
+  ''', 7
+
+  verify 'Bound async methods retain receiver after suspension', '''
+    blueprint Page
+      constructor: (@id) ->
+      read: =>
+        waitForIt Promise.resolve 1
+        @id
+    read = (make Page 8).read
+    result = read()
+  ''', 8
+
+  verify 'Awaited cleanup after a rejection', '''
+    trail = []
+    f = ->
+      attempt
+        waitForIt Promise.reject make Error 'bad'
+      onFail e
+        trail.push e.message
+      regardless
+        trail.push waitForIt Promise.resolve 'done'
+      trail
+    result = f()
+  ''', ["bad","done"]
+
+  verify 'Async iteration handles ordinary iterables', '''
+    f = ->
+      seen = []
+      forEvery waitForIt n from [Promise.resolve(1), 3]
+        seen.push n
+      seen
+    result = f()
+  ''', [1,3]
+
+  verify 'Parallel results keep mixed synchronous order', '''
+    f = -> waitForAll [Promise.resolve(2), 0, Promise.resolve(no)]
+    result = f()
+  ''', [2,0,false]
+
+  verify 'Async rejection from a nested function remains catchable', '''
+    inner = ->
+      waitForIt Promise.resolve 1
+      panic 'late'
+    outer = ->
+      attempt
+        waitForIt inner()
+      onFail err
+        err.message
+    result = outer()
+  ''', "late"
+
+  verify 'Filtered async generator visits each item once', '''
+    g = ->
+      yield waitForIt Promise.resolve 2
+      yield 3
+    run = ->
+      out = []
+      forEvery waitForIt i from g()
+        out.push i unless i is 2
+      out
+    result = run()
+  ''', [3]
+
+  verify 'Typed unary helper used with a guarded loop', '''
+    twice :: Number -> Number = (n :: Number) -> n * 2
+    result = (twice(n) forEvery n in [1..5] when n % 2 is 0)
+  ''', [4,8]
+
+  verify 'Typed default parameter and implicit conditional return', '''
+    rate = (n :: Number = 0) :: String -> unless n then 'free' otherwise 'paid'
+    result = [rate(), rate(1)]
+  ''', ["free","paid"]
+
+  # Test · non-exhaustive consider as a condition
+  # A matching branch returns yes. A missing alternative can still produce
+  # undefined even when every explicit branch is truthy.
+  # Example    choose 2 must take the outer fallback.
+  verify 'consider without an alternative can fall through', '''
+    choose = (n) ->
+      if (consider n
+        when 1 then yes
+      ) then 3 otherwise 5
+    result = [choose(1), choose(2)]
+  ''', [3, 5]
+
+  # Test · falsey switch consequents
+  # Verify every case body and the default, including a zero-valued result.
+  # Example    each selected value should enter the unless branch.
+  verify 'consider preserves each falsey case result', '''
+    choose = (n) ->
+      unless (consider n
+        when 1 then no
+        when 2 then 0
+        otherwise nothing
+      ) then 'empty' otherwise 'filled'
+    result = [choose(1), choose(2), choose(3)]
+  ''', ['empty', 'empty', 'empty']
+
+  # Test · Construct with a spread
+  # Combine fixed and expanded arguments while preserving the new instance's prototype.
+  # Example    the two trailing coordinates come from one list.
+  verify 'constructs an instance from fixed and spread arguments', '''
+    blueprint Point
+      constructor: (@x, @y, @z) ->
+      total: -> @x + @y + @z
+    coordinates = [3, 4]
+    point = make Point 2, coordinates...
+    result = [point.total(), point.x, point.z]
+  ''', [9, 2, 4]
+
+  # Test · Explicit constructor result
+  # An object returned by the constructor takes precedence over its provisional receiver.
+  # Example    replacing the instance should leave the returned object's own label.
+  verify 'uses a constructor replacement object after argument expansion', '''
+    Factory = (label) ->
+      @label = 'ignored'
+      value = {label}
+      value
+    values = ['kept']
+    instance = make Factory values...
+    result = instance.label
+  ''', 'kept'
+
+  # Test · Prototype links
+  # Connect two existing constructor functions without redefining the child.
+  # Example    the instance should inherit read and the constructor should inherit kind.
+  verify 'inheritsFrom preserves both static and prototype members', '''
+    Parent = ->
+    Parent.kind = 'base'
+    Parent::read = -> @value
+    Child = (@value) ->
+    Child inheritsFrom Parent
+    item = make Child 8
+    result = [Child.kind, item.read()]
+  ''', ['base', 8]

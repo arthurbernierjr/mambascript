@@ -1,5 +1,12 @@
+# MambaScript · operators.spec.mamba
+# Exercise operators through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/operators.spec.mamba
+
 require './_harness'
 
+# Suite · Operators
+# Includes binary maths operators do not require spaces, operators should respect new lines as spaced.
+# Example    npm test -- --runInBand tdd/legacy/operators.spec.mamba
 suite 'Operators', ->
 
   # * Operators
@@ -12,6 +19,9 @@ suite 'Operators', ->
   # TODO: sort these
   # TODO: basic functionality of all binary and unary operators
 
+  # Test · binary maths operators do not require spaces
+  # Setup    a = 1
+  # Example    eq 1, a*-b
   test 'binary maths operators do not require spaces', ->
     a = 1
     b = -1
@@ -20,6 +30,9 @@ suite 'Operators', ->
     eq 1, a/-b
     eq -1, a/b
 
+  # Test · operators should respect new lines as spaced
+  # Setup    a = 123 +
+  # Example    eq 579, a
   test 'operators should respect new lines as spaced', ->
     a = 123 +
     456
@@ -29,9 +42,17 @@ suite 'Operators', ->
     '456'
     eq '123456', b
 
+  # Test · multiple operators should space themselves
+  # Compare the evaluated operands in “multiple operators should space themselves” using the
+  # compatibility harness's equality checks.
+  # Example    eq (+ +1), (- -1)
   test 'multiple operators should space themselves', ->
     eq (+ +1), (- -1)
 
+  # Test · bitwise operators
+  # Compare the evaluated operands in “bitwise operators” using the compatibility harness's equality
+  # checks.
+  # Example    eq  2, (10 &   3)
   test 'bitwise operators', ->
     eq  2, (10 &   3)
     eq 11, (10 |   3)
@@ -46,18 +67,33 @@ suite 'Operators', ->
     num = 10; eq  1, (num >>=  3)
     num = 10; eq  1, (num >>>= 3)
 
+  # Test · instanceof
+  # Require the predicate in “instanceof” to hold when the legacy fixture executes.
+  # Example    ok new String instanceof String
   test 'instanceof', ->
     ok new String instanceof String
     ok new Boolean instanceof Boolean
 
+  # Test · not instanceof
+  # Require the predicate in “not instanceof” to hold when the legacy fixture executes.
+  # Example    ok new Number not instanceof String
   test 'not instanceof', ->
     ok new Number not instanceof String
     ok new Array not instanceof Boolean
 
+  # Test · use `::` operator on keyword `this`
+  # Setup    obj = prototype: prop: nonce = {}
+  # Example    eq nonce, (-> this::prop).call obj
   test 'use `::` operator on keyword `this`', ->
     obj = prototype: prop: nonce = {}
+    # Callback · eq
+    # Handle eq inside operators.spec.
+    # Example    eq nonce, (-> this::prop).call obj
     eq nonce, (-> this::prop).call obj
 
+  # Test · variously spaced divisions following a dynamic member access
+  # Setup    nonce = 242424242
+  # Example    eq nonce, (o[1]/1)
   test 'variously spaced divisions following a dynamic member access', ->
     nonce = 242424242
     p = 1
@@ -83,6 +119,10 @@ suite 'Operators', ->
     eq nonce, (o[1] / p)
     eq nonce, (o[p] / p)
 
+  # Test · jashkenas/coffee-script#2026: exponentiation operator via `**`
+  # Compare the evaluated operands in “jashkenas/coffee-script#2026: exponentiation operator via `**`”
+  # using the compatibility harness's equality checks.
+  # Example    eq 27, 3 ** 3
   test 'jashkenas/coffee-script#2026: exponentiation operator via `**`', ->
     eq 27, 3 ** 3
     # precedence
@@ -96,8 +136,15 @@ suite 'Operators', ->
     eq 4, a
 
 
+  # Suite · Existential Operator (Binary)
+  # Includes binary existential operator, binary existential operator conditionally evaluates second
+  # operand.
+  # Example    npm test -- --runInBand tdd/legacy/operators.spec.mamba
   suite 'Existential Operator (Binary)', ->
 
+    # Test · binary existential operator
+    # Setup    nonce = {}
+    # Example    eq nonce, b
     test 'binary existential operator', ->
       nonce = {}
 
@@ -117,33 +164,60 @@ suite 'Operators', ->
       b = a ? nonce
       eq 0, b
 
+    # Test · binary existential operator conditionally evaluates second operand
+    # Setup    i = 1
+    # Example    eq result, 0
     test 'binary existential operator conditionally evaluates second operand', ->
       i = 1
+      # Function · func
+      # In binary existential operator conditionally evaluates second operand, func evaluates i -= 1.
+      # Example    func()
       func = -> i -= 1
       result = func() ? func()
       eq result, 0
 
+    # Test · binary existential operator with negative number
+    # Setup    a = null ? - 1
+    # Example    eq -1, a
     test 'binary existential operator with negative number', ->
       a = null ? - 1
       eq -1, a
 
+    # Test · binary existential with statement LHS
+    # Setup    nonce = {}
+    # Example    eq nonce, d
     test 'binary existential with statement LHS', ->
       nonce = {}
       a = null
       b = true
+      # Function · c
+      # In binary existential with statement LHS, c evaluates nonce.
+      # Example    c()
       c = -> nonce
       d = (if a then b else c()) ? c
       eq nonce, d
 
+    # Test · #85: binary existential with cached LHS
+    # Evaluate a guarded method call as the left operand of a fallback without evaluating it twice.
+    # Example    a = {b: ->}
     test '#85: binary existential with cached LHS', ->
+      # Function · b
+      # Work with local state in operators.spec.
+      # Example    b()
       a = {b: ->}
       c = true
       a?.b() ? c
       return
 
 
+  # Suite · Existential Operator (Unary)
+  # Includes postfix existential operator, postfix existential operator only evaluates its operand once.
+  # Example    npm test -- --runInBand tdd/legacy/operators.spec.mamba
   suite 'Existential Operator (Unary)', ->
 
+    # Test · postfix existential operator
+    # Require the predicate in “postfix existential operator” to hold when the legacy fixture executes.
+    # Example    ok (if nonexistent? then false else true)
     test 'postfix existential operator', ->
       ok (if nonexistent? then false else true)
       defined = true
@@ -151,28 +225,52 @@ suite 'Operators', ->
       defined = false
       ok defined?
 
+    # Test · postfix existential operator only evaluates its operand once
+    # Setup    semaphore = 0
+    # Example    ok false if semaphore
     test 'postfix existential operator only evaluates its operand once', ->
       semaphore = 0
+      # Function · fn
+      # Count invocations and fail immediately if the callback runs twice.
+      # In the body    ++semaphore
+      # Example    fn()
       fn = ->
         ok false if semaphore
         ++semaphore
       ok(if fn()? then true else false)
 
+    # Test · negated postfix existential operator
+    # Require the predicate in “negated postfix existential operator” to hold when the legacy fixture
+    # executes.
+    # Example    ok !nothing?.value
     test 'negated postfix existential operator', ->
       ok !nothing?.value
 
+    # Test · postfix existential operator on expressions
+    # Compare the evaluated operands in “postfix existential operator on expressions” using the
+    # compatibility harness's equality checks.
+    # Example    eq true, (1 or 0)?, true
     test 'postfix existential operator on expressions', ->
       eq true, (1 or 0)?, true
 
 
+  # Suite · `is`,`isnt`,`==`,`!=`
+  # Includes `==` and `is` should be interchangeable, `!=` and `isnt` should be interchangeable.
+  # Example    npm test -- --runInBand tdd/legacy/operators.spec.mamba
   suite '`is`,`isnt`,`==`,`!=`', ->
 
+    # Test · `==` and `is` should be interchangeable
+    # Setup    a = b = 1
+    # Example    ok a is 1 and b == 1
     test '`==` and `is` should be interchangeable', ->
       a = b = 1
       ok a is 1 and b == 1
       ok a == b
       ok a is b
 
+    # Test · `!=` and `isnt` should be interchangeable
+    # Setup    a = 0
+    # Example    ok a isnt 1 and b != 0
     test '`!=` and `isnt` should be interchangeable', ->
       a = 0
       b = 1
@@ -181,20 +279,33 @@ suite 'Operators', ->
       ok a isnt b
 
 
+  # Suite · [not] in/of
+  # Includes in, of, not in, not of.
+  # Example    npm test -- --runInBand tdd/legacy/operators.spec.mamba
   suite '[not] in/of', ->
     # - `in` should check if an array contains a value using `indexOf`
     # - `of` should check if a property is defined on an object using `in`
 
+    # Test · in, of
+    # Setup    arr = [1]
+    # Example    ok 0 of arr
     test 'in, of', ->
       arr = [1]
       ok 0 of arr
       ok 1 in arr
 
+    # Test · not in, not of
+    # Setup    arr = [1]
+    # Example    ok 1 not of arr
     test 'not in, not of', ->
       arr = [1]
       ok 1 not of arr
       ok 0 not in arr
 
+    # Test · `in` should be able to operate on an array literal
+    # Require the predicate in “`in` should be able to operate on an array literal” to hold when the
+    # legacy fixture executes.
+    # Example    ok 2 in [0, 1, 2, 3]
     test '`in` should be able to operate on an array literal', ->
       ok 2 in [0, 1, 2, 3]
       ok 4 not in [0, 1, 2, 3]
@@ -210,130 +321,259 @@ suite 'Operators', ->
       ok val++ of arr
       ok val++ not of arr
 
+    # Test · `in` with cache and `__indexOf` should work in argument lists
+    # Compare the evaluated operands in “`in` with cache and `__indexOf` should work in argument lists”
+    # using the compatibility harness's equality checks.
+    # Example    eq 1, [Object() in Array()].length
     test '`in` with cache and `__indexOf` should work in argument lists', ->
       eq 1, [Object() in Array()].length
 
+    # Test · jashkenas/coffee-script#737: `in` should have higher precedence than logical operators
+    # Compare the evaluated operands in “jashkenas/coffee-script#737: `in` should have higher
+    # precedence than logical operators” using the compatibility harness's equality checks.
+    # Example    eq 1, 1 in [1] and 1
     test 'jashkenas/coffee-script#737: `in` should have higher precedence than logical operators', ->
       eq 1, 1 in [1] and 1
 
+    # Test · jashkenas/coffee-script#768: `in` should preserve evaluation order
+    # Setup    shared = 0
+    # Example    ok a() not in [b(),c()]
     test 'jashkenas/coffee-script#768: `in` should preserve evaluation order', ->
       shared = 0
+      # Function · a
+      # Change the counter with shared++ if shared is 0 so the jashkenas/coffee-script#768: `in` should
+      # preserve evaluation order case can detect repeated evaluation.
+      # Example    a?.b()
       a = -> shared++ if shared is 0
+      # Function · b
+      # Change the counter with shared++ if shared is 1 so the jashkenas/coffee-script#768: `in` should
+      # preserve evaluation order case can detect repeated evaluation.
+      # Example    b()
       b = -> shared++ if shared is 1
+      # Function · c
+      # Change the counter with shared++ if shared is 2 so the jashkenas/coffee-script#768: `in` should
+      # preserve evaluation order case can detect repeated evaluation.
+      # Example    c()
       c = -> shared++ if shared is 2
       ok a() not in [b(),c()]
       eq 3, shared
 
+    # Test · jashkenas/coffee-script#1099: empty array after `in` should compile to `false`
+    # Compare the evaluated operands in “jashkenas/coffee-script#1099: empty array after `in` should
+    # compile to `false`” using the compatibility harness's equality checks.
+    # Example    eq 1, [5 in []].length
     test 'jashkenas/coffee-script#1099: empty array after `in` should compile to `false`', ->
       eq 1, [5 in []].length
+      # Callback · eq
+      # In jashkenas/coffee-script#1099: empty array after `in` should compile to `false`, the callback
+      # evaluates 0 in [].
+      # Example    eq false, do -> return 0 in []
       eq false, do -> return 0 in []
 
+    # Test · jashkenas/coffee-script#1354: optimized `in` checks should not happen when splats are present
+    # Setup    a = [6, 9]
+    # Example    eq 9 in [3, a...], true
     test 'jashkenas/coffee-script#1354: optimized `in` checks should not happen when splats are present', ->
       a = [6, 9]
       eq 9 in [3, a...], true
 
+    # Test · jashkenas/coffee-script#1100: precedence in or-test compilation of `in`
+    # Require the predicate in “jashkenas/coffee-script#1100: precedence in or-test compilation of
+    # `in`” to hold when the legacy fixture executes.
+    # Example    ok 0 in [1 and 0]
     test 'jashkenas/coffee-script#1100: precedence in or-test compilation of `in`', ->
       ok 0 in [1 and 0]
       ok 0 in [1, 1 and 0]
       ok not (0 in [1, 0 or 1])
 
+    # Test · jashkenas/coffee-script#1630: `in` should check `hasOwnProperty`
+    # Require the predicate in “jashkenas/coffee-script#1630: `in` should check `hasOwnProperty`” to
+    # hold when the legacy fixture executes.
+    # Example    ok undefined not in {length: 1}
     test 'jashkenas/coffee-script#1630: `in` should check `hasOwnProperty`', ->
       ok undefined not in {length: 1}
 
-    test.skip 'jashkenas/coffee-script#1714: lexer bug with raw range `for` followed by `in`', -> # Currently syntax error.
-    #  0 for [1..2]
-    #  ok not ('a' in ['b'])
-    #
-    #  0 for [1..2]; ok not ('a' in ['b'])
-    #
-    #  0 for [1..10] # comment ending
-    #  ok not ('a' in ['b'])
+    # Test · jashkenas/coffee-script#1714: lexer bug with raw range `for` followed by `in`
+    # End a range comprehension before reading the following membership expression.
+    # Example    ok not ('a' in ['b'])
+    test 'jashkenas/coffee-script#1714: lexer bug with raw range `for` followed by `in`', ->
+      values = (0 forEvery n in [1..2])
+      arrayEq [0, 0], values
+      ok not ('a' in ['b'])
+      values = (0 forEvery n in [1..10]) # comment at end of range
+      eq 10, values.length
+      ok not ('a' in ['b'])
 
+    # Test · jashkenas/coffee-script#1099: statically determined `not in []` reporting incorrect result
+    # Require the predicate in “jashkenas/coffee-script#1099: statically determined `not in []`
+    # reporting incorrect result” to hold when the legacy fixture executes.
+    # Example    ok 0 not in []
     test 'jashkenas/coffee-script#1099: statically determined `not in []` reporting incorrect result', ->
       ok 0 not in []
 
 
   # Chained Comparison
 
+  # Test · chainable operators
+  # Require the predicate in “chainable operators” to hold when the legacy fixture executes.
+  # Example    ok 100 > 10 > 1 > 0 > -1
   test 'chainable operators', ->
     ok 100 > 10 > 1 > 0 > -1
     ok -1 < 0 < 1 < 10 < 100
 
+  # Test · `is` and `isnt` may be chained
+  # Require the predicate in “`is` and `isnt` may be chained” to hold when the legacy fixture executes.
+  # Example    ok true is not false is true is not false
   test '`is` and `isnt` may be chained', ->
     ok true is not false is true is not false
     ok 0 is 0 isnt 1 is 1
 
+  # Test · different comparison operators (`>`,`<`,`is`,etc.) may be combined
+  # Require the predicate in “different comparison operators (`>`,`<`,`is`,etc.) may be combined” to
+  # hold when the legacy fixture executes.
+  # Example    ok 1 < 2 > 1
   test 'different comparison operators (`>`,`<`,`is`,etc.) may be combined', ->
     ok 1 < 2 > 1
     ok 10 < 20 > 2+3 is 5
 
+  # Test · some chainable operators can be negated by `unless`
+  # Require the predicate in “some chainable operators can be negated by `unless`” to hold when the
+  # legacy fixture executes.
+  # Example    ok (true unless 0==10!=100)
   test 'some chainable operators can be negated by `unless`', ->
     ok (true unless 0==10!=100)
 
+  # Test · operator precedence: `|` lower than `<`
+  # Compare the evaluated operands in “operator precedence: `|` lower than `<`” using the compatibility
+  # harness's equality checks.
+  # Example    eq 1, 1 | 2 < 3 < 4
   test 'operator precedence: `|` lower than `<`', ->
     eq 1, 1 | 2 < 3 < 4
 
+  # Test · preserve references
+  # Setup    a = b = c = 1
+  # Example    ok a == b <= c
   test 'preserve references', ->
     a = b = c = 1
     # `a == b <= c` should become `a === b && b <= c`
     # (this test does not seem to test for this)
     ok a == b <= c
 
+  # Test · chained operations should evaluate each value only once
+  # Setup    a = 0
+  # Example    ok 1 > a++ < 1
   test 'chained operations should evaluate each value only once', ->
     a = 0
     ok 1 > a++ < 1
 
+  # Test · jashkenas/coffee-script#891: incorrect inversion of chained comparisons
+  # Require the predicate in “jashkenas/coffee-script#891: incorrect inversion of chained comparisons”
+  # to hold when the legacy fixture executes.
+  # Example    ok (true unless 0 > 1 > 2)
   test 'jashkenas/coffee-script#891: incorrect inversion of chained comparisons', ->
     ok (true unless 0 > 1 > 2)
     ok (true unless (NaN = 0/0) < 0/0 < NaN)
 
+  # Test · jashkenas/coffee-script#1234: Applying a splat to :: applies the splat to the wrong object
+  # Setup    nonce = {}
+  # Example    eq nonce, C::method arr... # should be applied to `C::`
   test 'jashkenas/coffee-script#1234: Applying a splat to :: applies the splat to the wrong object', ->
     nonce = {}
+    # Blueprint · C
+    # Define C for the surrounding test fixture.
+    # Methods    method
+    # Example    C::method arr...
     class C
+      # Method · C.method
+      # Read nonce from the current receiver so C can distinguish instance data from a local binding.
+      # Example    @method()
       method: -> @nonce
       nonce: nonce
 
     arr = []
     eq nonce, C::method arr... # should be applied to `C::`
 
+  # Test · jashkenas/coffee-script#1102: String literal prevents line continuation
+  # Compare the evaluated operands in “jashkenas/coffee-script#1102: String literal prevents line
+  # continuation” using the compatibility harness's equality checks.
+  # Example    eq "': '", '' +
   test 'jashkenas/coffee-script#1102: String literal prevents line continuation', ->
     eq "': '", '' +
     "': '"
 
+  # Test · jashkenas/coffee-script#1703, ---x is invalid JS
+  # Setup    x = 2
+  # Example    eq (- --x), -1
   test 'jashkenas/coffee-script#1703, ---x is invalid JS', ->
     x = 2
     eq (- --x), -1
 
+  # Test · Regression with implicit calls against an indented assignment
+  # Compare the evaluated operands in “Regression with implicit calls against an indented assignment”
+  # using the compatibility harness's equality checks.
+  # Example    eq a, 1
   test 'Regression with implicit calls against an indented assignment', ->
     eq 1, a =
       1
     eq a, 1
 
+  # Test · jashkenas/coffee-script#2155: conditional assignment to a closure
+  # Setup    x = null
+  # Example    eq x(), 'hi'
   test 'jashkenas/coffee-script#2155: conditional assignment to a closure', ->
     x = null
+    # Function · func
+    # Initialize a missing value from a function containing an inline conditional.
+    # Example    func()
     func = -> x ?= (-> if true then 'hi')
     func()
     eq x(), 'hi'
 
+  # Test · jashkenas/coffee-script#2197: Existential existential double trouble
+  # Setup    counter = 0
+  # Example    eq counter, 1
   test 'jashkenas/coffee-script#2197: Existential existential double trouble', ->
     counter = 0
+    # Function · func
+    # Change the counter with counter++ so the jashkenas/coffee-script#2197: Existential existential
+    # double trouble case can detect repeated evaluation.
+    # Example    func()
     func = -> counter++
     func()? ? 100
     eq counter, 1
 
+  # Test · #85: operands of ExistsOp must be coerced to expressions
+  # Nest optional access inside a fallback argument to check that both operands are emitted as
+  # expressions.
+  # Example    f (a ? a?.b())
   test '#85: operands of ExistsOp must be coerced to expressions', ->
+    # Function · f
+    # Work with local state in operators.spec.
+    # Example    f (a ? a?.b())
     f = ->
     f (a ? a?.b())
     f (a ? while 0 then)
 
+  # Test · #89: extends operator has side effects and should not be optimised away
+  # Setup    class A
+  # Example    ok new B instanceof A
   test '#89: extends operator has side effects and should not be optimised away', ->
+    # Blueprint · A
+    # Define A for the surrounding test fixture.
+    # Example    make A
     class A
+    # Blueprint · B
+    # Define B for the surrounding test fixture.
+    # Example    make B
     class B
     B extends A
     ok new B instanceof A
 
   # Loop Operators
 
+  # Test · #195: "until" keyword should negate loop condition
+  # Setup    x = 0
+  # Example    eq x, 11
   test '#195: "until" keyword should negate loop condition', ->
     x = 0
     x++ until x > 10

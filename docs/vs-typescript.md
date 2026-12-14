@@ -4,7 +4,7 @@ Both compile to JavaScript and both add types. They make opposite bets:
 TypeScript keeps JavaScript's syntax and adds a complete static type system
 on top; MambaScript changes the syntax to read like sentences and adds a
 small, gradual type system that warns. This page says where each wins, with
-measured numbers for speed (`npm run bench:ts`, 2026-12-05).
+measured numbers for speed (`npm run bench:ts`).
 
 ## Syntax
 
@@ -52,25 +52,30 @@ Int, but this value is String`, a frame, a fix).
 
 ## Speed
 
-Corpus: 126 programs, 728 KB of MambaScript; the JavaScript it compiles to (887 KB) is TypeScript's input. Best of 5 rounds after a warm-up; node v24.13.0, typescript 5.9.3, MambaScript 2.0.0, 2026-12-06.
+The two command-line programs compiled matching typed order services. The benchmark
+checked both exit codes, ran both outputs and compared the printed reports. On this
+machine MambaScript finished that small job sooner. TypeScript processed the larger
+corpus faster.
 
-| | MambaScript | TypeScript | how |
-|---|---|---|---|
-| cold start, one small file (CLI) | 69 ms | 50 ms | node itself: 17 ms |
-| parse only | 18098 KB/s | 16253 KB/s | MambaScript.parse vs ts.createSourceFile |
-| transpile, no type check | 539 KB/s | 2692 KB/s | full compile (typeCheck off) vs ts.transpileModule |
-| compile with type checking | 467 KB/s (1560 ms) | 1110 KB/s (799 ms + 0 ms lib.d.ts) | typeCheck warn vs createProgram + getPreEmitDiagnostics + emit, skipLibCheck |
-| typed program, checked compile (same annotated program in both languages) | 3.87 ms | 114.80 ms (+ lib.d.ts once) | scripts/bench/typed.mamba vs typed.ts, 20 compiles per round |
-| resident memory after the checked run | 629 MB | 687 MB | same process, TypeScript measured after MambaScript |
+| Local measurement | MambaScript | TypeScript |
+| --- | ---: | ---: |
+| Fresh CLI process, typed order service | 80 ms | 251 ms |
+| Parse only | 17,345 KiB/s | 15,359 KiB/s |
+| Emit without checking | 425 KiB/s | 2,354 KiB/s |
+| Corpus with diagnostics and emit | 2,049 ms | 866 ms |
+| Typed order service, compiler API | 4.49 ms | 120.40 ms |
 
-TypeScript is the faster compiler over a corpus: five times on transpile-only,
-about 2.4x with type checking on. The parsers are equally fast. For one small
-annotated program (the typed row, the same order service in both languages)
-MambaScript's checked compile is about thirty times faster, because TypeScript
-pays a fixed cost per program to create the checker. For one small file both
-CLIs start in well under 100 ms. In practice a full build of a real
-MambaScript application (the 15 files of the Cookout API) takes a fraction of a
-second, so compile time is not where either language is chosen.
+Each number is the best of three rounds after warmup on Node 24.13.0 with
+the local MambaScript 2.0.1 development build and TypeScript 5.9.3 on December 13, 2026.
+The typed API test builds a fresh program 20 times per round. It includes TypeScript's
+standard library setup. It does not measure incremental editor performance.
+
+The corpus uses 127 MambaScript sources (752 KiB) and feeds their generated
+JavaScript (914 KiB) to TypeScript as TypeScript source. That produced 831
+TypeScript diagnostics. This measures throughput on different inputs with
+different checks. Use the typed pair for a comparison where both programs
+compile cleanly. Run `npm run bench:ts -- --rounds 3` in the compiler checkout
+to repeat the experiment with the examples available locally.
 
 ## Tooling and ecosystem
 

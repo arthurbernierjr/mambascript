@@ -31,6 +31,8 @@ jobs:
         run: node scripts/parity.js --dir src --dir examples --dir tdd --dir scripts/smoke --errors
       - name: Tests (default parser)
         run: npm test
+      - name: Test with the shipped optimizer and warning mode
+        run: MAMBA_OPTIMISE=on MAMBA_TYPECHECK=warn npm test
       - name: Tests (PEG parser)
         run: MAMBA_PARSER=peg npm test
   perf:

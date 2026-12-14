@@ -1,17 +1,32 @@
+# MambaScript · test.spec.mamba
+# Exercise assignments through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/assignments/test.spec.mamba
+
 # I wanna be the best, i wanna be the best simple and plain
 # Thats why I play the game
 # To be the best you have to win
 # and that's what drives me
 
+# Function · eq
+# In test, eq evaluates expect(test is value).toBeTruthy().
+# Example    eq nonce, a
 eq = (value, test)->
   expect(test is value).toBeTruthy()
 
+# Function · egal
+# Check a is b before continuing in assignments.
+# In the body    a isnt a and b isnt b
+# Example    egal a, b
 egal = (a, b) ->
   if a is b
     a isnt 0 or 1/a is 1/b
   else
     a isnt a and b isnt b
 
+# Function · arrayEgal
+# Check the observed result of array Egal with egal before test continues.
+# In the body    yes
+# Example    arrayEgal el, b[idx]
 arrayEgal = (a, b) ->
   if egal a, b then yes
   else if a instanceof Array and b instanceof Array
@@ -19,6 +34,9 @@ arrayEgal = (a, b) ->
     return no for el, idx in a when not arrayEgal el, b[idx]
     yes
 
+# Function · arrayEq
+# In test, arrayEq evaluates expect(arrayEgal(value, test)).toBeTruthy().
+# Example    arrayEq [nonceA,nonceB,nonceC], fn()
 arrayEq = (value, test) -> expect(arrayEgal(value, test)).toBeTruthy()
 
 ## Purpose
@@ -29,19 +47,35 @@ arrayEq = (value, test) -> expect(arrayEgal(value, test)).toBeTruthy()
 # * Existential Assignment (?=)
 
 
+# Test · assign to the result of an assignment
+# Setup    nonce = {}
+# Example    eq nonce, a
 test 'assign to the result of an assignment', ->
   nonce = {}
   a = b = nonce
   eq nonce, a
   eq nonce, b
 
+# Test · context property assignment (using @)
+# Setup    nonce = {}
+# Example    eq nonce, addMethod.call({}).method()
 test "context property assignment (using @)", ->
   nonce = {}
+  # Function · addMethod
+  # Add method.
+  # In the body    this
+  # Example    addMethod()
   addMethod = ->
+    # Function · @method
+    # In addMethod, @method evaluates nonce.
+    # Example    @method()
     @method = -> nonce
     this
   eq nonce, addMethod.call({}).method()
 
+# Test · boolean operators
+# Setup    nonce = {}
+# Example    eq nonce, a
 test "boolean operators", ->
   nonce = {}
 
@@ -66,6 +100,9 @@ test "boolean operators", ->
   e and= f or true
   eq false, e
 
+# Test · compound assignment as a sub expression
+# Setup    [a, b, c] = [1, 2, 3]
+# Example    eq 6, a + (b += c)
 test "compound assignment as a sub expression", ->
   [a, b, c] = [1, 2, 3]
   eq 6, a + (b += c)
@@ -74,7 +111,10 @@ test "compound assignment as a sub expression", ->
   eq 3, c
 
 
-test.skip "compound assignment should be careful about caching variables", ->
+# Test · compound assignment should be careful about caching variables
+# Setup    count = 0
+# Example    eq 1, list[1]
+test "compound assignment should be careful about caching variables", ->
   count = 0
   list = []
   ## This isn't possible because it compiles to
@@ -92,6 +132,10 @@ test.skip "compound assignment should be careful about caching variables", ->
   eq 6, list[2]
   eq 3, count
 
+  # Function · base
+  # Count evaluations of the superclass expression to detect duplicate calls.
+  # In the body    base
+  # Example    base()
   base = ->
     ++count
     base
@@ -105,15 +149,24 @@ test.skip "compound assignment should be careful about caching variables", ->
   eq 5, count
 
 
+# Test · empty destructuring assignment
+# Check that chaining empty object and array patterns never reads a property from the undefined input.
+# Example    {} = [] = undefined
 test "empty destructuring assignment", ->
   {} = [] = undefined
 
+# Test · chained destructuring assignments
+# Setup    [a] = {0: b} = {'0': c} = [nonce={}]
+# Example    eq nonce, a
 test "chained destructuring assignments", ->
   [a] = {0: b} = {'0': c} = [nonce={}]
   eq nonce, a
   eq nonce, b
   eq nonce, c
 
+# Test · variable swapping to verify caching of RHS values when appropriate
+# Setup    a = nonceA = {}
+# Example    eq nonceB, a
 test "variable swapping to verify caching of RHS values when appropriate", ->
   a = nonceA = {}
   b = nonceB = {}
@@ -126,6 +179,10 @@ test "variable swapping to verify caching of RHS values when appropriate", ->
   eq nonceC, a
   eq nonceA, b
   eq nonceB, c
+  # Function · fn
+  # In variable swapping to verify caching of RHS values when appropriate, fn evaluates [a, b, c] = [b,
+  # c, a].
+  # Example    fn()
   fn = ->
     [a, b, c] = [b, c, a]
   arrayEq [nonceA,nonceB,nonceC], fn()
@@ -133,6 +190,9 @@ test "variable swapping to verify caching of RHS values when appropriate", ->
   eq nonceB, b
   eq nonceC, c
 
+# Test · double swap
+# Setup    nonces = [nonceA={},nonceB={}]
+# Example    eq nonces, [a, b] = [c, d] = nonces
 test "double swap", ->
   nonces = [nonceA={},nonceB={}]
   eq nonces, [a, b] = [c, d] = nonces
@@ -142,6 +202,9 @@ test "double swap", ->
   eq nonceB, d
 
 
+# Test · destructuring assignment with splats
+# Setup    a = {}; b = {}; c = {}; d = {}; e = {}
+# Example    eq a, x
 test "destructuring assignment with splats", ->
   a = {}; b = {}; c = {}; d = {}; e = {}
   [x,y...,z] = [a,b,c,d,e]
@@ -149,6 +212,9 @@ test "destructuring assignment with splats", ->
   arrayEq [b,c,d], y
   eq e, z
 
+# Test · deep destructuring assignment with splats
+# Setup    a={}; b={}; c={}; d={}; e={}; f={}; g={}; h={}; i={}
+# Example    eq a, u
 test "deep destructuring assignment with splats", ->
   a={}; b={}; c={}; d={}; e={}; f={}; g={}; h={}; i={}
   [u, [v, w..., x], y..., z] = [a, [b, c, d, e], f, g, h, i]
@@ -159,6 +225,9 @@ test "deep destructuring assignment with splats", ->
   arrayEq [f,g,h], y
   eq i, z
 
+# Test · destructuring assignment with objects
+# Setup    a={}; b={}; c={}
+# Example    eq a, x
 test "destructuring assignment with objects", ->
   a={}; b={}; c={}
   obj = {a,b,c}
@@ -167,6 +236,9 @@ test "destructuring assignment with objects", ->
   eq b, y
   eq c, z
 
+# Test · deep destructuring assignment with objects
+# Setup    a={}; b={}; c={}; d={}
+# Example    eq a, w
 test "deep destructuring assignment with objects", ->
   a={}; b={}; c={}; d={}
   obj = {a, b: {'c': {d: [b, {e: c, f: d}]}}}
@@ -176,6 +248,9 @@ test "deep destructuring assignment with objects", ->
   eq c, y
   eq d, z
 
+# Test · destructuring assignment with objects and splats
+# Setup    a={}; b={}; c={}; d={}
+# Example    eq a, y
 test "destructuring assignment with objects and splats", ->
   a={}; b={}; c={}; d={}
   obj = a: b: [a, b, c, d]
@@ -183,21 +258,34 @@ test "destructuring assignment with objects and splats", ->
   eq a, y
   arrayEq [b,c,d], z
 
+# Test · destructuring assignment against an expression
+# Setup    a={}; b={}
+# Example    eq a, y
 test "destructuring assignment against an expression", ->
   a={}; b={}
   [y, z] = if true then [a, b] else [b, a]
   eq a, y
   eq b, z
 
+# Test · bracket insertion when necessary
+# Setup    [a] = [0] ? [1]
+# Example    eq a, 0
 test "bracket insertion when necessary", ->
   [a] = [0] ? [1]
   eq a, 0
 
 # for implicit destructuring assignment in comprehensions, see the comprehension tests
 
+# Test · destructuring assignment with context (@) properties
+# Setup    a={}; b={}; c={}; d={}; e={}
+# Example    eq undefined, obj[key] for key in ['a','b','c','d','e']
 test "destructuring assignment with context (@) properties", ->
   a={}; b={}; c={}; d={}; e={}
   obj =
+    # Function · fn
+    # Compare destructured arguments with the fields assigned to the receiver.
+    # In the body    [@a, {b: @b, c: @c}, @d, @e] = local
+    # Example    fn()
     fn: ->
       local = [a, {b, c}, d, e]
       [@a, {b: @b, c: @c}, @d, @e] = local
@@ -209,21 +297,34 @@ test "destructuring assignment with context (@) properties", ->
   eq d, obj.d
   eq e, obj.e
 
+# Test · destructuring with statement-like RHS
+# Setup    c = false
+# Example    eq 2, a
 test 'destructuring with statement-like RHS', ->
   c = false
   {a, b} = if c then {a: 0, b: 1} else {a: 2, b: 3}
   eq 2, a
   eq 3, b
 
+# Test · Fro was ligned up yellin kobe but plaing pewee
+# Compare the evaluated operands in “Fro was ligned up yellin kobe but plaing pewee” using the
+# compatibility harness's equality checks.
+# Example    eq 2 * ([] = 3 + 5), 16
 test "Fro was ligned up yellin kobe but plaing pewee", ->
   eq 2 * ([] = 3 + 5), 16
 
 
+# Test · #2055: destructuring assignment with `new`
+# Setup    {length} = new Array
+# Example    eq 0, length
 test "#2055: destructuring assignment with `new`", ->
   {length} = new Array
   eq 0, length
 
 
+# Test · existential assignment
+# Setup    nonce = {}
+# Example    eq false, a
 test "existential assignment", ->
   nonce = {}
   a = false
@@ -237,6 +338,9 @@ test "existential assignment", ->
   eq nonce, c
 
 
+# Test · more existential assignment
+# Setup    obj = {}
+# Example    eq obj.temp, 0
 test "more existential assignment", ->
   obj = {}
   obj.temp ?= 0
@@ -245,6 +349,9 @@ test "more existential assignment", ->
   eq obj.temp, 100
 
 
+# Test · #1838: Regression with variable assignment
+# Setup    'dave'
+# Example    eq name, 'dave'
 test "#1838: Regression with variable assignment", ->
   name =
   'dave'
@@ -252,8 +359,19 @@ test "#1838: Regression with variable assignment", ->
   eq name, 'dave'
 
 
+# Test · #72: parsing assignment fails when the assignee is member access of a result of a call
+# Setup    f = (o) -> o
+# Example    eq nonce, obj.a
 test '#72: parsing assignment fails when the assignee is member access of a result of a call', ->
+  # Function · f
+  # Pass o through unchanged to isolate the surrounding behavior of #72: parsing assignment fails when
+  # the assignee is member access of a result of a call.
+  # Example    f(obj)
   f = (o) -> o
+  # Function · g
+  # Expose the actual receiver so “#72: parsing assignment fails when the assignee is member access of
+  # a result of a call” can distinguish bound calls from ordinary calls.
+  # Example    obj.g()
   g = -> this
   nonce = {}
 

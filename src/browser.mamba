@@ -1,18 +1,30 @@
+# MambaScript · browser.mamba
+# Run MambaScript snippets in the browser. The playground and script loader use this entry to compile
+# without a Node process.
+# Entry points and helpers    MambaScript.eval, MambaScript.run, MambaScript.load, runScripts
+
 MambaScript = require './module'
 
+# Function · MambaScript.eval
 # Use standard JavaScript `eval` to eval code.
+# Example    eval MambaScript.cs2js code, options
 MambaScript.eval = (code, options = {}) ->
   options.bare ?= on
-  options.optimise ?= on
+  # A pure final expression is the result of eval. Keep it in the output.
+  options.optimise ?= off
   eval MambaScript.cs2js code, options
 
+# Function · MambaScript.run
 # Running code does not provide access to this scope.
+# Example    MambaScript.run xhr.responseText
 MambaScript.run = (code, options = {}) ->
   options.bare = on
   options.optimise ?= on
   do Function MambaScript.cs2js code, options
 
+# Function · MambaScript.load
 # Load a remote script from the current domain via XHR.
+# Example    MambaScript.load script.src, execute
 MambaScript.load = (url, callback) ->
   xhr = if window.ActiveXObject
     new window.ActiveXObject 'Microsoft.XMLHTTP'
@@ -20,22 +32,29 @@ MambaScript.load = (url, callback) ->
     new XMLHttpRequest
   xhr.open 'GET', url, true
   xhr.overrideMimeType 'text/plain' if 'overrideMimeType' of xhr
+  # Function · xhr.onreadystatechange
+  # Wait for the request to finish before passing the downloaded script or reporting its failure.
+  # Example    xhr.onreadystatechange()
   xhr.onreadystatechange = ->
     return unless xhr.readyState is xhr.DONE
     if xhr.status in [0, 200]
       MambaScript.run xhr.responseText
     else
-      throw new Error "Greetings from the MambaScript.load function in the browser.coffer file  Could not load #{url}"
+      throw new Error "Could not load #{url} (HTTP #{xhr.status})"
     do callback if callback
   xhr.send null
 
-# Activate MambaScript in the browser by having it compile and evaluate
-# all script tags with a content-type of `text/mamba`.
-# This happens on page load.
+# Function · runScripts
+# Activate MambaScript in the browser by having it compile and evaluate all script tags with a
+# content-type of `text/mamba`. This happens on page load.
+# Example    runScripts()
 runScripts = ->
   scripts = document.getElementsByTagName 'script'
   mambas = (s for s in scripts when s.type is 'text/mamba')
   index = 0
+  # Function · execute
+  # Run the browser script content after its source is available, preserving document execution order.
+  # Example    execute()
   do execute = ->
     return unless script = mambas[index++]
     if script.src

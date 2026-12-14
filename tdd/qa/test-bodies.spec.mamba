@@ -1,0 +1,63 @@
+# Detect empty or disabled compiler specifications using the unoptimized syntax
+# tree. Text in fixtures, strings and comments is deliberately invisible here.
+grab fs from 'node:fs'
+grab path from 'node:path'
+M = require path.resolve(process.env.MAMBA_LIB or path.join(__dirname, '../../lib'), 'module')
+
+# Function · inactive
+# Report the source line for disabled tests and empty callbacks. A named handler
+# might live in another file, so only inspect an inline function's own body.
+# Example    inactive "test 'pending', ->" returns [1].
+inactive = (source) ->
+  root = M.parse source, {raw: yes, optimise: no, typeCheck: 'off'}
+  issues = []
+  seen = make Set()
+  # Function · visit
+  # Follow AST children once. A shared node must never produce two reports.
+  # Example    visit root traverses a suite and all its nested test callbacks.
+  visit = (node) ->
+    return unless node?.className and not seen.has(node)
+    seen.add node
+    if node.className is 'FunctionApplication'
+      # PEG may include separator whitespace in a callee's raw source.
+      name = node.function.raw?.trim() or ''
+      if name in ['test.skip', 'it.skip', 'describe.skip', 'suite.skip', 'xit', 'xdescribe', 'test.todo', 'it.todo']
+        issues.push node.line
+      if name in ['test', 'it', 'describe', 'suite']
+        handler = node.arguments[1]
+        if handler?.className in ['Function', 'BoundFunction']
+          statements = handler.body?.statements
+          if not handler.body or statements?.length is 0 or (statements?.length is 1 and statements[0].className is 'Return' and not statements[0].expression)
+            issues.push node.line
+    forEvery key in node.childNodes or []
+      visit child forEvery child in [].concat(node[key] or [])
+    return
+  visit root
+  issues
+
+# Suite · Registered compiler tests
+# Check the detector itself before applying it to both modern and legacy specs.
+# Example    npm test -- --runInBand tdd/qa/test-bodies.spec.mamba
+describe 'registered compiler tests', ->
+  # Test · A comment does not count as executable work
+  # An empty callback still registers as a passing Jest test. Exercise the exact
+  # failure mode and distinguish it from a named callback and a literal string.
+  # Example    a disabled test on the second line reports [2].
+  it 'distinguishes disabled and empty callbacks from fixture text', ->
+    expect(inactive "test 'pending', ->\n  # future case").toEqual [1]
+    expect(inactive "it 'pending', ->\n  return").toEqual [1]
+    expect(inactive "title = 'a'\ntest.skip title, handler").toEqual [2]
+    expect(inactive "label = 'test.skip'\ntest label, handler").toEqual []
+
+  # Test · Discover all compiler specs and reject silent passes
+  # Collect every failing filename and line before asserting so one repair pass
+  # can address an entire imported suite.
+  # Example    tdd/parser/editing.spec.mamba contributes no inactive callbacks.
+  it 'keeps compiler specs active and their inline bodies nonempty', ->
+    folder = path.resolve __dirname, '..'
+    files = fs.readdirSync folder, {recursive: yes}
+    failures = []
+    forEvery file in files when file.endsWith '.spec.mamba'
+      source = fs.readFileSync path.join(folder, file), 'utf8'
+      failures.push "#{file} at line #{line}" forEvery line in inactive source
+    expect(failures).toEqual []

@@ -1,3 +1,7 @@
+# MambaScript · type-walker.spec.mamba
+# Exercise type walker through the legacy compatibility harness.
+# Run    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
+
 require './_harness'
 
 {initializeGlobalTypes} = require '../../lib/types'
@@ -6,10 +10,18 @@ reporter = require '../../lib/reporter'
 
 # These suites were written for the 0.x compiler, which type-checked while parsing and threw.
 # 2.0 only throws with typeCheck: 'error', so every parse here asks for that.
+# Function · typedParse
+# These suites were written for the 0.x compiler, which type-checked while parsing and threw. 2.0 only
+# throws with typeCheck: 'error', so every parse here asks for that.
+# In the body    global.parse coffee, typeCheck: 'error'
+# Example    typedParse input
 typedParse = (coffee) ->
   reporter.clean()
   global.parse coffee, typeCheck: 'error'
 
+# Function · shouldBeTypeError
+# Require strict checking to reject the input specifically with a type error. A syntax error fails this test.
+# Example    shouldBeTypeError """ bbb :: Number bbb = "str" """
 shouldBeTypeError = (input) ->
   try
     typedParse input
@@ -18,6 +30,9 @@ shouldBeTypeError = (input) ->
     return
   throw "must be type error but parsed:\n#{input}"
 
+# Function · shouldBeError
+# Require a rejected program, allowing either parsing or type checking to catch the invalid input.
+# Example    shouldBeError """ a = global a :: {toString :: Any} a :: Int """
 shouldBeError = (input) ->
   try
     typedParse input
@@ -26,6 +41,10 @@ shouldBeError = (input) ->
   throw "must be error but parsed:\n#{input}"
 
 root = window ? global ? this
+# Function · root._module_
+# Create the nested namespace and provide each enclosing module to its definition callback.
+# In the body    f.apply context, hist
+# Example    root._module_ ns, f, context
 root._module_ = (ns, f, context = root) =>
   context ?= root
   hist = []
@@ -36,80 +55,154 @@ root._module_ = (ns, f, context = root) =>
     hist.push context
   f.apply context, hist
 
+# Suite · Module
+# Includes module, nested module.
+# Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
 suite 'Module', ->
+  # Test · module
+  # Setup    module X
+  # Example    eq X.x, 3
   test 'module', ->
     module X
       @x = 3
     eq X.x, 3
 
+  # Test · nested module
+  # Setup    module X.Y
+  # Example    eq X.Y.x, 3
   test 'nested module', ->
     module X.Y
       @x = 3
     eq X.Y.x, 3
 
+# Suite · TypeChecker
+# Includes Primitive, int.
+# Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
 suite 'TypeChecker', ->
+  # Fixture · setup
+  # Prepare shared state between cases so results stay independent.
+  # Example    global._root_ = new Scope
   setup ->
     global._root_ = new Scope
     initializeGlobalTypes global._root_
     reporter.clean()
 
+  # Suite · Primitive
+  # Includes int.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite 'Primitive', ->
+    # Test · int
+    # Check that the initializer of x is accepted under its Int annotation.
+    # Example    x :: Int = 3
     test 'int', ->
       x :: Int = 3
 
+    # Test · int
+    # Check that the initializer of x is accepted under its Int annotation.
+    # Example    x :: Int = 3 + 3
     test 'int', ->
       x :: Int = 3 + 3
 
+    # Test · string
+    # Check that the initializer of x is accepted under its String annotation.
+    # Example    x :: String = ''
     test 'string', ->
       x :: String = ''
 
+    # Test · string
+    # Check that the initializer of x is accepted under its String annotation.
+    # Example    x :: String = '' + ''
     test 'string', ->
       x :: String = '' + ''
 
+    # Test · boolean
+    # Check that the initializer of x is accepted under its Boolean annotation.
+    # Example    x :: Boolean = true
     test 'boolean', ->
       x :: Boolean = true
 
+    # Test · boolean
+    # Check that the initializer of x is accepted under its Boolean annotation.
+    # Example    x :: Boolean = 1 is 2
     test 'boolean', ->
       x :: Boolean = 1 is 2
 
+    # Test · boolean
+    # Check that the initializer of x is accepted under its Null annotation.
+    # Example    x :: Null = null
     test 'boolean', ->
       x :: Null = null
 
+    # Test · boolean
+    # Check that the initializer of x is accepted under its Undefined annotation.
+    # Example    x :: Undefined = undefined
     test 'boolean', ->
       x :: Undefined = undefined
 
+  # Suite · Assignment
+  # Includes basic assign, int assign.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite 'Assignment', ->
+    # Test · basic assign
+    # Setup    x :: Int = 3
+    # Example    eq x, 3
     test 'basic assign', ->
       x :: Int = 3
       eq x, 3
 
+    # Test · int assign
+    # Check that the initializer of x is accepted under its Number annotation.
+    # Example    x :: Number = 3
     test 'int assign', ->
       x :: Number = 3
 
+    # Test · pre-defined syntax
+    # Require strict checking to accept a with the declared type Number a in this pre-defined syntax
+    # case.
+    # Example    a :: Number
     test 'pre-defined syntax', ->
       a :: Number
       a = 3
 
+    # Test · throw pre-defined
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    bbb :: Number
     test 'throw pre-defined', ->
       shouldBeTypeError """
       bbb :: Number
       bbb = "str"
       """
 
+    # Test · throw pre-defined
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    i :: Int
     test 'throw pre-defined', ->
       shouldBeTypeError """
       i :: Int
       i :: Float
       """
 
+    # Test · pre-defined function
+    # Require strict checking to accept a with the declared type Number -> Number a in this pre-defined
+    # function case.
+    # Example    a :: Number -> Number
     test 'pre-defined function', ->
       a :: Number -> Number
+      # Function · a
+      # Return the argument unchanged so the type checker must propagate its input type to the result.
+      # Example    a n
       a = (n) -> n
 
+    # Test · assign to implicit any
+    # Exercise annotation checking for “assign to implicit any” as part of compiling this fixture.
+    # Example    a = global
     test 'assign to implicit any', ->
       a = global
       a :: {toString :: Any}
 
+    # Test · assign to implicit any
+    # Compile the invalid fixture in strict mode and fail if the compiler accepts it.
+    # Example    a = global
     test 'assign to implicit any', ->
       shouldBeError """
       a = global
@@ -117,62 +210,103 @@ suite 'TypeChecker', ->
       a :: Int
       """
 
+    # Test · apply float to int
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    x :: Int = 3.5
     test 'apply float to int', ->
       shouldBeTypeError """
       x :: Int = 3.5
       """
 
+    # Test · apply string to int
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    x :: Int = 'a'
     test 'apply string to int', ->
       shouldBeTypeError """
       x :: Int = 'a'
       """
 
+    # Test · throw type mismatch
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    x :: Number = "3"
     test 'throw type mismatch', ->
       shouldBeTypeError """
       x :: Number = "3"
       """
 
+    # Test · primitive extended assign
+    # Check that the initializer of x is accepted under its Int annotation.
+    # Example    x :: Int = 3
     test 'primitive extended assign', ->
       x :: Int = 3
       y :: Number = x
 
+    # Test · primitive extended assign
+    # Check that the initializer of x is accepted under its Int annotation.
+    # Example    x :: Int = 3
     test 'primitive extended assign', ->
       x :: Int = 3
       y :: Float = x
 
+    # Test · throw primitive extended assign
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    x :: Float = 3.3
     test 'throw primitive extended assign', ->
       shouldBeTypeError """
       x :: Float = 3.3
       y :: Int = x
       """
 
+    # Test · basic assign
+    # Setup    x :: Int = 3
+    # Example    eq x, 5
     test 'basic assign', ->
       x :: Int = 3
       x = 5
       eq x, 5
 
+    # Test · any type thorough everything
+    # Setup    a :: Any = 3
+    # Example    eq a, false
     test 'any type thorough everything', ->
       a :: Any = 3
       a = false
       eq a, false
 
+  # Suite · destructive assignment
+  # Includes destructive assignment, throw destructive assignment.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite 'destructive assignment', ->
+    # Test · destructive assignment
+    # Require strict checking to accept a with the declared type Int {a, b, c} in this destructive
+    # assignment case.
+    # Example    a :: Int
     test 'destructive assignment', ->
       a :: Int
       {a, b, c} = {a: 3, b:5, c:6}
 
+    # Test · throw destructive assignment
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    a :: String
     test 'throw destructive assignment', ->
       shouldBeTypeError """
       a :: String
       {a, b, c} = {a: 3, b:5, c:6}
       """
 
+    # Test · destructive assignment
+    # Require strict checking to accept a with the declared type Int b :: String c :: Int {a, b, c} in
+    # this destructive assignment case.
+    # Example    a :: Int
     test 'destructive assignment', ->
       a :: Int
       b :: String
       c :: Int
       {a, b, c} = {a: 3, b: '', c: 1}
 
+    # Test · struct with implements
+    # Check how strict mode resolves the declared members and their types in “struct with implements”.
+    # Example    struct A
     test 'struct with implements', ->
       struct A
         a :: Int
@@ -184,6 +318,9 @@ suite 'TypeChecker', ->
       b = {a: 1, b: 2}
       obj :: {a :: Int, b :: Int} = b
 
+    # Test · struct with implements
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    struct A
     test 'struct with implements', ->
       shouldBeTypeError """
       struct A
@@ -197,6 +334,9 @@ suite 'TypeChecker', ->
       obj :: {a :: Int, b :: Int} = a
       """
 
+    # Test · destructive assignment
+    # Check that the initializer of p is accepted under its Point annotation.
+    # Example    struct Point
     test 'destructive assignment', ->
       struct Point
         x :: Int
@@ -207,6 +347,9 @@ suite 'TypeChecker', ->
       y :: Int
       {x, y} = p
 
+    # Test · destructive assignment
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    struct Point
     test 'destructive assignment', ->
       shouldBeTypeError """
       struct Point
@@ -219,6 +362,9 @@ suite 'TypeChecker', ->
       {x, y} = p
       """
 
+    # Test · destructive assignment
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    a :: Int
     test 'destructive assignment', ->
       shouldBeTypeError """
       a :: Int
@@ -227,22 +373,35 @@ suite 'TypeChecker', ->
       {a, b, c} = {a: 3, b: 1, c: 1}
       """
 
+    # Test · destructive assignment
+    # Require strict checking to accept a with the declared type Int [a, b, c] in this destructive
+    # assignment case.
+    # Example    a :: Int
     test 'destructive assignment', ->
       a :: Int
       [a, b, c] = [1, 2, 3]
 
+    # Test · destructive assignment
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    a :: Int
     test 'destructive assignment', ->
       shouldBeTypeError """
       a :: Int
       {a, b, c} = [1, 2, 3]
       """
 
+    # Test · destructive assignment
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    a :: String
     test 'destructive assignment', ->
       shouldBeTypeError """
       a :: String
       [a, b, c] = [3, 5, 6]
       """
 
+    # Test · destructive assignment
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    a :: Int
     test 'destructive assignment', ->
       shouldBeTypeError """
       a :: Int
@@ -250,11 +409,17 @@ suite 'TypeChecker', ->
       [a, b, c] = [3, 5, 6]
       """
 
+    # Test · destructive assignment
+    # Check that the initializer of list is accepted under its Int[] annotation.
+    # Example    list :: Int[] = [1..10]
     test 'destructive assignment', ->
       list :: Int[] = [1..10]
       a :: Int
       [a, b] = list
 
+    # Test · destructive assignment
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    list :: Int[] = [1..10]
     test 'destructive assignment', ->
       shouldBeTypeError """
       list :: Int[] = [1..10]
@@ -264,27 +429,50 @@ suite 'TypeChecker', ->
       [a, b] = list
       """
 
+  # Suite · Struct
+  # Includes object assign, object literal with newline.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite 'Struct', ->
+    # Test · object assign
+    # Require strict checking to accept obj with the declared type {x :: Number} in this object assign
+    # case.
+    # Example    obj :: {x :: Number} = {x : 2 }
     test 'object assign', ->
       obj :: {x :: Number} = {x : 2 }
 
+    # Test · object literal with newline
+    # Require strict checking to accept p with the declared type { x :: Number y :: Number } in this
+    # object literal with newline case.
+    # Example    x :: Number
     test 'object literal with newline', ->
       p :: {
         x :: Number
         y :: Number
       } = {x : 1, y: 5}
 
+    # Test · struct definition without blace
+    # Check how strict mode resolves the declared members and their types in “struct definition without
+    # blace”.
+    # Example    x :: Int
     test 'struct definition without blace', ->
       struct Point {
         x :: Int
         y :: Int
       }
 
+    # Test · struct definition without blace
+    # Check how strict mode resolves the declared members and their types in “struct definition without
+    # blace”.
+    # Example    struct Point
     test 'struct definition without blace', ->
       struct Point
         x :: Int
         y :: Int
 
+    # Test · struct definition without blace
+    # Check how strict mode resolves the declared members and their types in “struct definition without
+    # blace”.
+    # Example    struct A {}
     test 'struct definition without blace', ->
       struct A {}
       struct B {}
@@ -292,12 +480,18 @@ suite 'TypeChecker', ->
         x :: A
         y :: B
 
+    # Test · struct definition without blace
+    # Check that the initializer of p is accepted under its Point annotation.
+    # Example    struct Point
     test 'struct definition without blace', ->
       struct Point
         x :: Int
         y :: Int
       p :: Point = {x: 3, y: 3}
 
+    # Test · struct with namespace
+    # Check how strict mode resolves the declared members and their types in “struct with namespace”.
+    # Example    struct A.B.Point
     test 'struct with namespace', ->
       struct A.B.Point
         x :: Int
@@ -305,6 +499,9 @@ suite 'TypeChecker', ->
 
       p :: A.B.Point = {x: 1, y: 3}
 
+    # Test · struct definition without blace
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    struct Point
     test 'struct definition without blace', ->
       shouldBeTypeError """
       struct Point
@@ -313,6 +510,9 @@ suite 'TypeChecker', ->
       p :: Point = {x: 3, y: 3}
       """
 
+    # Test · struct definition without blace
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    struct Point
     test 'struct definition without blace', ->
       shouldBeTypeError """
       struct Point
@@ -321,6 +521,10 @@ suite 'TypeChecker', ->
       p :: Point = {x: "", y: 3}
       """
 
+    # Test · struct definition with symbol
+    # Check how strict mode resolves the declared members and their types in “struct definition with
+    # symbol”.
+    # Example    struct A
     test 'struct definition with symbol', ->
       struct A
         num :: Int
@@ -333,6 +537,10 @@ suite 'TypeChecker', ->
 
       p :: Point = {x: 3, y: {a : {num: 4} , b : 'foo'}}
 
+    # Test · nested struct definition
+    # Check how strict mode resolves the declared members and their types in “nested struct
+    # definition”.
+    # Example    struct Point
     test 'nested struct definition', ->
       struct Point
         x :: Int
@@ -342,6 +550,9 @@ suite 'TypeChecker', ->
 
       p :: Point = {x: 3, y: {a : 1 , b : 'foo'}}
 
+    # Test · throw struct member access with mismatch type
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    x :: Int
     test 'throw struct member access with mismatch type', ->
       shouldBeTypeError """
         struct Point {
@@ -352,12 +563,18 @@ suite 'TypeChecker', ->
         p.x = "hoge"
       """
 
+    # Test · throw when function args mismatch
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    a :: Number = s
     test 'throw when function args mismatch', ->
       shouldBeTypeError """
       f :: Number * String -> String = (n, s) ->
         a :: Number = s
       """
 
+    # Test · throw pre-defined args mismatch
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    a :: Number -> Number
     test 'throw pre-defined args mismatch', ->
       shouldBeTypeError """
       a :: Number -> Number
@@ -365,57 +582,96 @@ suite 'TypeChecker', ->
         n2 :: String = n """
 
 
+    # Test · throw object literal mitmatching
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    obj :: { x :: Number } = { x : '' }
     test 'throw object literal mitmatching', ->
       shouldBeTypeError """
         obj :: { x :: Number } = { x : '' }
       """
 
+    # Test · throw at lacking of object member
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    obj :: { x :: Number, y :: Number } = { x : 3 }
     test 'throw at lacking of object member', ->
       shouldBeTypeError """
         obj :: { x :: Number, y :: Number } = { x : 3 }
       """
 
+    # Test · throw member access error
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    obj :: { x :: Number } = { x : 3 }
     test 'throw member access error', ->
       shouldBeTypeError """
         obj :: { x :: Number } = { x : 3 }
         obj.x = ""
       """
 
+  # Suite · Nullable
+  # Includes nullable.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite 'Nullable', ->
+    # Test · nullable
+    # Require strict checking to accept a with the declared type Int? in this nullable case.
+    # Example    a :: Int? = 1
     test 'nullable', ->
       a :: Int? = 1
 
+    # Test · nullable
+    # Require strict checking to accept a with the declared type Int? in this nullable case.
+    # Example    a :: Int? = null
     test 'nullable', ->
       a :: Int? = null
 
+    # Test · nullable
+    # Require strict checking to accept a with the declared type Int? in this nullable case.
+    # Example    a :: Int? = undefined
     test 'nullable', ->
       a :: Int? = undefined
 
+    # Test · nullable
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    a :: Int? = ''
     test 'nullable', ->
       shouldBeTypeError """
       a :: Int? = ''
       """
 
+    # Test · nullable member
+    # Check that the initializer of a is accepted under its A annotation.
+    # Example    struct A
     test 'nullable member', ->
       struct A
         a :: Int?
       a :: A = {}
 
+    # Test · nullable member
+    # Check that the initializer of a is accepted under its A annotation.
+    # Example    struct A
     test 'nullable member', ->
       struct A
         a :: Int?
       a :: A = a: null
 
+    # Test · nullable member
+    # Check that the initializer of a is accepted under its A annotation.
+    # Example    struct A
     test 'nullable member', ->
       struct A
         a :: Int?
       a :: A = a: undefined
 
+    # Test · nullable member
+    # Check that the initializer of a is accepted under its A annotation.
+    # Example    struct A
     test 'nullable member', ->
       struct A
         a :: Int?
       a :: A = a: 1
 
+    # Test · nullable member
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    struct A
     test 'nullable member', ->
       shouldBeTypeError """
       struct A
@@ -423,21 +679,36 @@ suite 'TypeChecker', ->
       a :: A = a: ''
       """
 
+    # Test · nullable assign
+    # Require strict checking to accept nn with the declared type Int? in this nullable assign case.
+    # Example    nn :: Int? = 1
     test 'nullable assign', ->
       nn :: Int? = 1
       n :: Int? = nn
 
+    # Test · nullable assign
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    nn :: Int? = 1
     test 'nullable assign', ->
       shouldBeTypeError """
       nn :: Int? = 1
       n :: Int = nn
       """
 
+  # Suite · Explicit Rules
+  # Includes type propagation, throw type propagation.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite 'Explicit Rules', ->
+    # Test · type propagation
+    # Check that the initializer of a is accepted under its Int annotation.
+    # Example    a :: Int = 3
     test 'type propagation', ->
       a :: Int = 3
       b = a
 
+    # Test · throw type propagation
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    a :: Int = 3
     test 'throw type propagation', ->
       shouldBeTypeError """
       a :: Int = 3
@@ -445,10 +716,16 @@ suite 'TypeChecker', ->
       b = "Hoge"
       """
 
+    # Test · type propagationw with member access
+    # Check that the initializer of b is accepted under its Int annotation.
+    # Example    a :: {x :: Int, y :: Int} = {x: 3, y: 5}
     test 'type propagationw with member access', ->
       a :: {x :: Int, y :: Int} = {x: 3, y: 5}
       b :: Int = a.x
 
+    # Test · throw explicit with member access
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    a :: {x :: Int, y :: Int} = {x: 3, y: 5}
     test 'throw explicit with member access', ->
       shouldBeTypeError """
       a :: {x :: Int, y :: Int} = {x: 3, y: 5}
@@ -456,17 +733,37 @@ suite 'TypeChecker', ->
       b = "hoge"
       """
 
+  # Suite · Function
+  # Includes assign function.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite 'Function', ->
+    # Test · assign function
+    # Require strict checking to accept f with the declared type Int -> Int in this assign function
+    # case.
+    # Example    f :: Int -> Int = (n) -> n
     test 'assign function', ->
+      # Function · f :: Int -> Int
+      # Return the argument unchanged so the type checker must propagate its input type to the result.
+      # Example    f :: Int -> Int n
       f :: Int -> Int = (n) -> n
 
+    # Test · assign function
+    # Require strict checking to accept x with the declared type Int y :: Int getX :: A -> Int getX in
+    # this assign function case.
+    # Example    struct A
     test 'assign function', ->
       struct A
         x :: Int
         y :: Int
       getX :: A -> Int
+      # Function · getX
+      # Get x.
+      # Example    getX [1, 2]
       getX = ({x, y}) -> x
 
+    # Test · assign function
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    struct A
     test 'assign function', ->
       shouldBeTypeError """
       struct A
@@ -476,88 +773,194 @@ suite 'TypeChecker', ->
       getX = ({x, y}) -> x
       """
 
+    # Test · assign function
+    # Require strict checking to accept getX with the declared type Int[] -> Int getX in this assign
+    # function case.
+    # Example    getX :: Int[] -> Int
     test 'assign function', ->
       getX :: Int[] -> Int
+      # Function · getX
+      # Get x.
+      # Example    getX [1, 2]
       getX = ([x, y]) -> x
       getX [1, 2]
 
+    # Test · assign function
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    getX :: Int[] -> String
     test 'assign function', ->
       shouldBeTypeError """
       getX :: Int[] -> String
       getX = ([x, y]) -> x
       """
 
+    # Test · assign function
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    getX :: String[] -> Int
     test 'assign function', ->
       shouldBeTypeError """
       getX :: String[] -> Int
       getX = ([x, y]) -> x
       """
 
+    # Test · assign function
+    # Check that the initializer of n is accepted under its Int annotation.
+    # Example    n :: Int = 1
     test 'assign function', ->
+      # Function · f :: Int -> Int
+      # Distinguish an instance parameter from a typed local with the same name.
+      # Example    f :: Int -> Int n
       f :: Int -> Int = (@n) ->
         n :: Int = 1
         n
 
+    # Test · assign function with an untyped (Any) body is accepted: 2.0 types are gradual
+    # Parse the fixture in strict mode so an unexpected type diagnostic fails the case.
+    # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
     test 'assign function with an untyped (Any) body is accepted: 2.0 types are gradual', ->
       typedParse """
       f :: Int -> Int = (@n) ->
         n
       """
 
+    # Test · typed function
+    # Require strict checking to accept f with the declared type Number -> Number in this typed
+    # function case.
+    # Example    f :: Number -> Number = (n :: Number) :: Number ->  n * n
     test 'typed function', ->
+      # Function · f :: Number -> Number
+      # Square the argument so the checker must account for the arithmetic result type.
+      # Example    f :: Number -> Number n
       f :: Number -> Number = (n :: Number) :: Number ->  n * n
 
+    # Test · typed function
+    # Exercise annotation checking for “typed function” as part of compiling this fixture.
+    # Example    f = (n :: Number) :: Number ->  n * n
     test 'typed function', ->
+      # Function · f
+      # Square the argument so the checker must account for the arithmetic result type.
+      # Example    f(3)
       f = (n :: Number) :: Number ->  n * n
 
+    # Test · assign function
+    # Require strict checking to accept f with the declared type Int -> Int in this assign function
+    # case.
+    # Example    f :: Int -> Int = (n) -> n
     test 'assign function', ->
+      # Function · f :: Int -> Int
+      # Return the argument unchanged so the type checker must propagate its input type to the result.
+      # Example    f :: Int -> Int n
       f :: Int -> Int = (n) -> n
       g :: Int -> Int = f
 
+    # Test · typed function return type error
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    f :: Number -> String = (n :: Number) :: String ->  n * n
     test 'typed function return type error', ->
       shouldBeTypeError """
       f :: Number -> String = (n :: Number) :: String ->  n * n
       """
 
+    # Test · typed function that has 2 arguments
+    # Require strict checking to accept f with the declared type Number * Number -> Number in this
+    # typed function that has 2 arguments case.
+    # Example    f :: Number * Number -> Number = (n :: Number, m :: Number) :: Number ->  n * m
     test 'typed function that has 2 arguments', ->
+      # Function · f :: Number * Number -> Number
+      # Evaluate the arithmetic expression n * m with the operands supplied by typed function that has
+      # 2 arguments.
+      # Example    f :: Number * Number -> Number n, m
       f :: Number * Number -> Number = (n :: Number, m :: Number) :: Number ->  n * m
 
+    # Test · typed function that has 2 arguments
+    # Require strict checking to accept f with the declared type (Number, Number) -> Number in this
+    # typed function that has 2 arguments case.
+    # Example    f :: (Number, Number) -> Number = (n :: Number, m :: Number) :: Number ->  n * m
     test 'typed function that has 2 arguments', ->
+      # Function · f :: (Number, Number) -> Number
+      # Evaluate the arithmetic expression n * m with the operands supplied by typed function that has
+      # 2 arguments.
+      # Example    f :: (Number, Number) -> Number n, m
       f :: (Number, Number) -> Number = (n :: Number, m :: Number) :: Number ->  n * m
 
+    # Test · typed function that has 2 arguments
+    # Require strict checking to accept f with the declared type Number * Number -> Number in this
+    # typed function that has 2 arguments case.
+    # Example    f :: Number * Number -> Number = (n, m) ->  n * m
     test 'typed function that has 2 arguments', ->
+      # Function · f :: Number * Number -> Number
+      # Evaluate the arithmetic expression n * m with the operands supplied by typed function that has
+      # 2 arguments.
+      # Example    f :: Number * Number -> Number n, m
       f :: Number * Number -> Number = (n, m) ->  n * m
 
+    # Test · typed function that has 2 arguments
+    # Require strict checking to accept f with the declared type Number * Number -> Number in this
+    # typed function that has 2 arguments case.
+    # Example    f :: Number * Number -> Number = (n, m) :: Number ->  n * m
     test 'typed function that has 2 arguments', ->
+      # Function · f :: Number * Number -> Number
+      # Evaluate the arithmetic expression n * m with the operands supplied by typed function that has
+      # 2 arguments.
+      # Example    f :: Number * Number -> Number n, m
       f :: Number * Number -> Number = (n, m) :: Number ->  n * m
 
+    # Test · typed function that has 3 arguments
+    # Require strict checking to accept f with the declared type Number * Number * Number -> Number in
+    # this typed function that has 3 arguments case.
+    # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
     test 'typed function that has 3 arguments', ->
+      # Function · f :: Number * Number * Number -> Number
+      # In typed function that has 3 arguments, f :: Number * Number * Number -> Number evaluates n * m
+      # * r.
+      # Example    f :: Number * Number * Number -> Number n, m, r
       f :: Number * Number * Number -> Number = (n :: Number, m :: Number, r :: Number) :: Number ->  n * m * r
 
+    # Test · typed function type mismatch
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    f :: Number -> Number = (n :: Number) :: String ->  n * n
     test 'typed function type mismatch', ->
       shouldBeTypeError """
       f :: Number -> Number = (n :: Number) :: String ->  n * n
       """
 
+    # Test · typed function mismatching application
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    f :: Number -> Number = 3
     test 'typed function mismatching application', ->
       shouldBeTypeError """
       f :: Number -> Number = 3
       """
 
+    # Test · typed function mismatching application
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    f :: Number -> Number = {}
     test 'typed function mismatching application', ->
       shouldBeTypeError """
       f :: Number -> Number = {}
       """
 
+    # Test · throw function return type mismatch
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    f0 :: () -> Number = () :: Number -> ''
     test 'throw function return type mismatch', ->
       shouldBeTypeError """
       f0 :: () -> Number = () :: Number -> ''
       """
 
+    # Test · typed function
+    # Check that the initializer of n is accepted under its Int annotation.
+    # Example    f = (n :: Int) ->  n * n
     test 'typed function', ->
+      # Function · f
+      # Square the argument so the checker must account for the arithmetic result type.
+      # Example    f(3)
       f = (n :: Int) ->  n * n
       n :: Int = f(3)
 
+    # Test · typed function return type error
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    f :: Number -> Number = (n :: Number) :: String ->  n * n
     test 'typed function return type error', ->
       shouldBeTypeError """
       f :: Number -> Number = (n :: Number) :: String ->  n * n
@@ -568,12 +971,21 @@ suite 'TypeChecker', ->
     #   f = (n :: Number) :: String ->  n * n
     #   """
 
+    # Test · splats
+    # Require strict checking to accept f with the declared type Int... -> Int[] f in this splats case.
+    # Example    f :: Int... -> Int[]
     test 'splats', ->
       f :: Int... -> Int[]
+      # Function · f
+      # In splats, f evaluates args.
+      # Example    f(3)
       f = (args...) ->
         args
       f 1, 2, 3
 
+    # Test · splats
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    f :: Int... -> Int[]
     test 'splats', ->
       shouldBeTypeError """
       f :: Int... -> Int[]
@@ -582,12 +994,22 @@ suite 'TypeChecker', ->
       f 1, '', 3
       """
 
+    # Test · splats
+    # Require strict checking to accept f with the declared type String * Int... -> Int[] f in this
+    # splats case.
+    # Example    f :: String * Int... -> Int[]
     test 'splats', ->
       f :: String * Int... -> Int[]
+      # Function · f
+      # In splats, f evaluates args.
+      # Example    f(3)
       f = (s, args...) ->
         args
       f '', 1, 2, 3
 
+    # Test · splats
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    f :: String * Int... -> Int[]
     test 'splats', ->
       shouldBeTypeError """
       f :: String * Int... -> Int[]
@@ -596,112 +1018,235 @@ suite 'TypeChecker', ->
       f '', '', 3
       """
 
+  # Suite · FunctionApplication
+  # Includes typed function and binding, typed function with return type.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite 'FunctionApplication', ->
+    # Test · typed function and binding
+    # Require strict checking to accept f with the declared type Int -> Int in this typed function and
+    # binding case.
+    # Example    f :: Int -> Int = (n :: Int) ->  n * n
     test 'typed function and binding', ->
+      # Function · f :: Int -> Int
+      # Square the argument so the checker must account for the arithmetic result type.
+      # Example    f :: Int -> Int n
       f :: Int -> Int = (n :: Int) ->  n * n
       n :: Int  = f 4
 
+    # Test · typed function with return type
+    # Require strict checking to accept f with the declared type Int -> Int in this typed function with
+    # return type case.
+    # Example    f :: Int -> Int = (n :: Int) :: Int ->  n * n
     test 'typed function with return type', ->
+      # Function · f :: Int -> Int
+      # Square the argument so the checker must account for the arithmetic result type.
+      # Example    f :: Int -> Int n
       f :: Int -> Int = (n :: Int) :: Int ->  n * n
       n :: Int  = f 4
 
+    # Test · throw function arguments mismatch
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    f :: Number -> Number = (n :: Number) :: Number ->  n * n
     test 'throw function arguments mismatch', ->
       shouldBeTypeError """
         f :: Number -> Number = (n :: Number) :: Number ->  n * n
         (f "hello")
       """
 
+    # Test · function application
+    # Check that the initializer of x is accepted under its Int annotation.
+    # Example    f :: Int -> Int = (n :: Int) :: Int ->  n * n
     test 'function application', ->
+      # Function · f :: Int -> Int
+      # Square the argument so the checker must account for the arithmetic result type.
+      # Example    f :: Int -> Int n
       f :: Int -> Int = (n :: Int) :: Int ->  n * n
       x :: Int = (f 3)
 
+    # Test · throw function arguments mismatch
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    f :: Int -> Int = (n :: Int) :: Int ->  n * n
     test 'throw function arguments mismatch', ->
       shouldBeTypeError """
       f :: Int -> Int = (n :: Int) :: Int ->  n * n
       y :: String = (f 3)
       """
 
+    # Test · return function type
+    # Require strict checking to accept f with the declared type Int -> Int -> Int in this return
+    # function type case.
+    # Example    f :: Int -> Int -> Int = (n) -> (m) -> n * m
     test 'return function type', ->
+      # Function · f :: Int -> Int -> Int
+      # Capture the first integer in a typed multiplier returned for the second call.
+      # Example    f :: Int -> Int -> Int n
       f :: Int -> Int -> Int = (n) -> (m) -> n * m
 
+    # Test · return function type
+    # Require strict checking to accept f with the declared type Int -> Int -> Int in this return
+    # function type case.
+    # Example    f :: Int -> Int -> Int = (n) -> (m) -> n * m
     test 'return function type', ->
+      # Function · f :: Int -> Int -> Int
+      # Exercise the second arrow of a curried type with a multiplication closure.
+      # Example    f :: Int -> Int -> Int n
       f :: Int -> Int -> Int = (n) -> (m) -> n * m
       f2 :: Int -> Int = f(2)
 
+    # Test · return function type
+    # Check that the initializer of n is accepted under its Int annotation.
+    # Example    f :: Int -> Int -> Int = (n) -> (m) -> n * m
     test 'return function type', ->
+      # Function · f :: Int -> Int -> Int
+      # Retain the outer integer across calls so both stages of the signature can be checked.
+      # Example    f :: Int -> Int -> Int n
       f :: Int -> Int -> Int = (n) -> (m) -> n * m
       n :: Int = f(2)(3)
 
+    # Test · return function type
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    f :: Int -> Int -> Int = (n) -> (m) -> n * m
     test 'return function type', ->
       shouldBeTypeError """
       f :: Int -> Int -> Int = (n) -> (m) -> n * m
       n :: Int = f("")(3)
       """
 
+    # Test · return function type
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    f :: Int -> Int -> Int = (n) -> (m) -> n * m
     test 'return function type', ->
       shouldBeTypeError """
       f :: Int -> Int -> Int = (n) -> (m) -> n * m
       n :: Int = f(2)("")
       """
 
+    # Test · return function type
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    f :: Int -> Int -> Int = (n) -> (m) -> n * m
     test 'return function type', ->
       shouldBeTypeError """
       f :: Int -> Int -> Int = (n) -> (m) -> n * m
       n :: String = f(2)(3)
       """
 
+    # Test · return function type
+    # Require strict checking to accept f with the declared type Int -> Int * String -> Int in this
+    # return function type case.
+    # Example    f :: Int -> Int * String -> Int = (n) -> (m, str) -> n * m
     test 'return function type', ->
+      # Function · f :: Int -> Int * String -> Int
+      # Return a two-argument function whose product type includes an unused string parameter.
+      # Example    f :: Int -> Int * String -> Int n
       f :: Int -> Int * String -> Int = (n) -> (m, str) -> n * m
 
+    # Test · return function type
+    # Require strict checking to accept f with the declared type Int -> Int * String -> Int f in this
+    # return function type case.
+    # Example    f :: Int -> Int * String -> Int
     test 'return function type', ->
       f :: Int -> Int * String -> Int
+      # Function · f
+      # Capture the first multiplier and accept a second value alongside an unused string.
+      # Example    f(3)
       f = (n) -> (m, str) -> n * m
       f(1)(2, 'hey!')
 
+  # Suite · BinOps
+  # Includes BinOps Num, BinOps Int * Int -> Int.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite 'BinOps', ->
+    # Test · BinOps Num
+    # Check that the initializer of a is accepted under its Number annotation.
+    # Example    a :: Number = (3 + 3 * 6) / 2
     test 'BinOps Num', ->
       a :: Number = (3 + 3 * 6) / 2
 
+    # Test · BinOps Int * Int -> Int
+    # Check that the initializer of a is accepted under its Int annotation.
+    # Example    a :: Int = 3 + 5
     test 'BinOps Int * Int -> Int', ->
       a :: Int = 3 + 5
 
+    # Test · BinOps Int * Float -> Float
+    # Check that the initializer of a is accepted under its Float annotation.
+    # Example    a :: Float = 3 + 5.5
     test 'BinOps Int * Float -> Float', ->
       a :: Float = 3 + 5.5
 
+    # Test · throw BinOps Int * Int -> Int
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    a :: Int = 3 + 5.5
     test 'throw BinOps Int * Int -> Int', ->
       shouldBeTypeError """
       a :: Int = 3 + 5.5
       """
 
+    # Test · BinOps String
+    # Check that the initializer of a is accepted under its String annotation.
+    # Example    a :: String = "hello" + "world"
     test 'BinOps String', ->
       a :: String = "hello" + "world"
 
+    # Test · miscast BinOp
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    c :: Number = "" + 3
     test 'miscast BinOp', ->
       shouldBeTypeError """
       c :: Number = "" + 3
       """
 
+  # Suite · Void
+  # Includes void, void keyword.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite 'Void', ->
+    # Test · void
+    # Require strict checking to accept nf with the declared type () -> () in this void case.
+    # Example    nf :: () -> () = -> setTimeout (->), 100
     test 'void', ->
+      # Function · nf :: () -> ()
+      # Schedule a timer inside a function with an empty result annotation.
+      # Example    nf :: () -> ()()
       nf :: () -> () = -> setTimeout (->), 100
       nf()
 
+    # Test · void keyword
+    # Require strict checking to accept nf with the declared type () -> Void in this void keyword case.
+    # Example    nf :: () -> Void = -> setTimeout (->), 100
     test 'void keyword', ->
+      # Function · nf :: () -> Void
+      # Exercise the Void result annotation against an expression that schedules work.
+      # Example    nf :: () -> Void()
       nf :: () -> Void = -> setTimeout (->), 100
       nf()
 
+  # Suite · Array
+  # Includes typed array.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite 'Array', ->
+    # Test · typed array
+    # Check that the initializer of arr is accepted under its Int[] annotation.
+    # Example    arr :: Int[] = [1, 2, 3]
     test 'typed array', ->
       arr :: Int[] = [1, 2, 3]
 
+    # Test · typed array
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    arr :: Int[] = [1, 2.1, 3]
     test 'typed array', ->
       shouldBeTypeError """
       arr :: Int[] = [1, 2.1, 3]
       """
 
+    # Test · typed array
+    # Check that the initializer of arr is accepted under its Float[] annotation.
+    # Example    arr :: Float[] = [1, 2.1, 3]
     test 'typed array', ->
       arr :: Float[] = [1, 2.1, 3]
 
+    # Test · typed array
+    # Check that the initializer of p is accepted under its Point annotation.
+    # Example    struct Point
     test 'typed array', ->
       struct Point
         x :: Number
@@ -709,11 +1254,17 @@ suite 'TypeChecker', ->
       p :: Point = x: 3, y: 2
       tarr :: Point[]  = [{x : 3, y: 3}, {x : 3, y: 3}, p]
 
+    # Test · typed array
+    # Check that the initializer of tarr is accepted under its S[] annotation.
+    # Example    struct S
     test 'typed array', ->
       struct S
         x :: Number
       tarr :: S[] = [{x: 1, y: 2}, {x: 1}]
 
+    # Test · typed array
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    struct S
     test 'typed array', ->
       shouldBeTypeError """
       struct S
@@ -722,64 +1273,115 @@ suite 'TypeChecker', ->
       tarr :: S[] = [{x: 1, y: 2}, {x: 1}]
       """
 
+    # Test · typed array
+    # Require strict checking to accept n with the declared type Int? in this typed array case.
+    # Example    n :: Int? = 1
     test 'typed array', ->
       n :: Int? = 1
       arr :: Int?[] = [1, n, 3]
 
+    # Test · typed array
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    n :: Int? = 1
     test 'typed array', ->
       shouldBeTypeError """
       n :: Int? = 1
       arr :: Int[] = [1, n, 3]
       """
 
+    # Test · typed array
+    # Require strict checking to accept arr with the declared type Int?[] in this typed array case.
+    # Example    arr :: Int?[] = [1, null, 3]
     test 'typed array', ->
       arr :: Int?[] = [1, null, 3]
 
+    # Test · typed array
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    arr :: Int[] = [1, null, 3]
     test 'typed array', ->
       shouldBeTypeError """
       arr :: Int[] = [1, null, 3]
       """
 
+  # Suite · Range
+  # Includes Range.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite 'Range', ->
+    # Test · Range
+    # Check that the initializer of list is accepted under its Number[] annotation.
+    # Example    list :: Number[] = [1..10]
     test 'Range', ->
       list :: Number[] = [1..10]
 
+    # Test · Range
+    # Check that the initializer of list is accepted under its Int[] annotation.
+    # Example    list :: Int[] = [1..10]
     test 'Range', ->
       list :: Int[] = [1..10]
 
+    # Test · Range
+    # Require strict checking to accept list with the declared type Int[]? in this Range case.
+    # Example    list :: Int[]? = [1..10]
     test 'Range', ->
       list :: Int[]? = [1..10]
 
+    # Test · Range
+    # Require strict checking to accept list with the declared type Int[]? in this Range case.
+    # Example    list :: Int[]? = null
     test 'Range', ->
       list :: Int[]? = null
 
+    # Test · Range
+    # Require strict checking to accept list with the declared type Int?[]? in this Range case.
+    # Example    list :: Int?[]? = [1..10]
     test 'Range', ->
       list :: Int?[]? = [1..10]
 
+    # Test · Range
+    # Require strict checking to accept list with the declared type Int?[]? in this Range case.
+    # Example    list :: Int?[]? = null
     test 'Range', ->
       list :: Int?[]? = null
 
+    # Test · Range
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    list :: Number[] = 1
     test 'Range', ->
       shouldBeTypeError """
       list :: Number[] = 1
       """
 
+    # Test · throw function return type mismatch
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    list :: String[] = [1..10]
     test 'throw function return type mismatch', ->
       shouldBeTypeError """
       list :: String[] = [1..10]
       """
 
+  # Suite · For
+  # Includes for of.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite 'For', ->
+    # Test · for in
+    # Require strict checking to accept list with the declared type Number[] in this for in case.
+    # Example    for i :: Number, n in [1..3]
     test 'for in' , ->
       list :: Number[] =
         for i :: Number, n in [1..3]
           i
 
+    # Test · for of
+    # Require strict checking to accept list with the declared type Number[] in this for of case.
+    # Example    for key, val of {a: 1, b: 2}
     test 'for of' , ->
       list :: Number[] =
         for key, val of {a: 1, b: 2}
           1
 
+    # Test · for in
+    # Check how strict mode resolves the declared members and their types in “for in”.
+    # Example    struct Point
     test 'for in' , ->
       struct Point
         x :: Int
@@ -789,8 +1391,10 @@ suite 'TypeChecker', ->
         for i :: Int, n in [1..3]
           {x: 1, y: 2}
 
-    # TODO(type-checker): rejected by 0.x, accepted by 2.0; see todos.md 'Type checker regressions'
-    test.skip 'for in' , ->
+    # Test · for in
+    # Require strict checking to accept list with the declared type Int?[] in this for in case.
+    # Example    for i in [1..10]
+    test 'for in' , ->
       list :: Int?[] =
         for i in [1..10]
           if true
@@ -798,12 +1402,18 @@ suite 'TypeChecker', ->
           else
             null
 
+    # Test · for in
+    # Require strict checking to accept list with the declared type Int?[] in this for in case.
+    # Example    for i in [1..10]
     test 'for in' , ->
       list :: Int?[] =
         for i in [1..10]
           if true
             1
 
+    # Test · for in
+    # Require strict checking to accept list with the declared type Int[] in this for in case.
+    # Example    for i in [1..10]
     test 'for in' , ->
       list :: Int[] =
         for i in [1..10]
@@ -812,8 +1422,10 @@ suite 'TypeChecker', ->
           else
             2
 
-    # TODO(type-checker): rejected by 0.x, accepted by 2.0; see todos.md 'Type checker regressions'
-    test.skip 'for in' , ->
+    # Test · for in
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    for i in [1..10]
+    test 'for in' , ->
       shouldBeTypeError """
       list :: Int?[] =
         for i in [1..10]
@@ -823,6 +1435,9 @@ suite 'TypeChecker', ->
             ''
       """
 
+    # Test · for in
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    struct Point
     test 'for in' , ->
       shouldBeTypeError """
       struct Point
@@ -834,6 +1449,9 @@ suite 'TypeChecker', ->
           i
       """
 
+    # Test · for in
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    for i :: Number, n in [1..3]
     test 'for in' , ->
       shouldBeTypeError """
       list :: String[] =
@@ -841,12 +1459,21 @@ suite 'TypeChecker', ->
           i
       """
 
+    # Test · for of
+    # Require strict checking to accept list with the declared type Number[] in this for of case.
+    # Example    for key :: String, val :: Number of {x: 77, y: 6}
     test 'for of', ->
       list :: Number[] =
         for key :: String, val :: Number of {x: 77, y: 6}
           val
 
+  # Suite · if
+  # Includes if expr.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite 'if', ->
+    # Test · if expr
+    # Require strict checking to accept n with the declared type Int in this if expr case.
+    # Example    if true
     test 'if expr', ->
       n :: Int =
         if true
@@ -856,6 +1483,9 @@ suite 'TypeChecker', ->
         else
           3
 
+    # Test · if expr
+    # Require strict checking to accept n with the declared type Number in this if expr case.
+    # Example    if true
     test 'if expr', ->
       n :: Number =
         if true
@@ -865,8 +1495,10 @@ suite 'TypeChecker', ->
         else
           1
 
-    # TODO(type-checker): rejected by 0.x, accepted by 2.0; see todos.md 'Type checker regressions'
-    test.skip 'if expr', ->
+    # Test · if expr
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    if true
+    test 'if expr', ->
       shouldBeTypeError """
       n :: Int =
         if true
@@ -877,6 +1509,9 @@ suite 'TypeChecker', ->
           3
       """
 
+    # Test · if expr
+    # Require strict checking to accept n with the declared type { x :: Number } in this if expr case.
+    # Example    if true
     test 'if expr', ->
       n :: { x :: Number } =
         if true
@@ -886,6 +1521,9 @@ suite 'TypeChecker', ->
         else
           x: 1, y: 2, z: 3
 
+    # Test · if expr
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    if true
     test 'if expr', ->
       shouldBeTypeError """
       n :: { x :: Number, y :: Number} =
@@ -897,6 +1535,9 @@ suite 'TypeChecker', ->
           {x: 1, y: 2, z: 3}
       """
 
+    # Test · if expr
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    if true
     test 'if expr', ->
       shouldBeTypeError """
       n :: { x :: String} =
@@ -908,38 +1549,62 @@ suite 'TypeChecker', ->
           {x: 1, y: 2, z: 3}
       """
 
+    # Test · if expr without altenative
+    # Require strict checking to accept n with the declared type Int? in this if expr without
+    # altenative case.
+    # Example    if true
     test 'if expr without altenative', ->
       n :: Int? =
         if true
           1
 
+    # Test · if expr without altenative
+    # Require strict checking to accept n with the declared type Int? in this if expr without
+    # altenative case.
+    # Example    n :: Int? = if true then 1
     test 'if expr without altenative', ->
       n :: Int? = if true then 1
 
+    # Test · if expr without altenative
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    n :: Int = if true then 1
     test 'if expr without altenative', ->
       shouldBeTypeError """
       n :: Int = if true then 1
       """
 
+    # Test · if expr without altenative
+    # Check that the initializer of n is accepted under its Int annotation.
+    # Example    n :: Int = if true then 1 else 1
     test 'if expr without altenative', ->
       n :: Int = if true then 1 else 1
 
-    # TODO(type-checker): rejected by 0.x, accepted by 2.0; see todos.md 'Type checker regressions'
-    test.skip 'throw if return type mismatch', ->
+    # Test · throw if return type mismatch
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    a :: Number = if true then 3 else ""
+    test 'throw if return type mismatch', ->
       shouldBeTypeError """
         a :: Number = if true then 3 else ""
       """
 
-    test.skip 'throw return type mismatch', ->
+    # Test · throw return type mismatch
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    arr :: Number[] = ("" for i in [1,2,3])
+    test 'throw return type mismatch', ->
       shouldBeTypeError """
         arr :: Number[] = ("" for i in [1,2,3])
       """
 
-    test.skip 'throw return type mismatch', ->
+    # Test · throw return type mismatch
+    # Check that the initializer of arr is accepted under its Number[] annotation.
+    # Example    arr :: Number[] = (i for i in [1,2,3])
+    test 'throw return type mismatch', ->
       arr :: Number[] = (i for i in [1,2,3])
 
-    # TODO(type-checker): rejected by 0.x, accepted by 2.0; see todos.md 'Type checker regressions'
-    test.skip 'throw target mismatch', ->
+    # Test · throw target mismatch
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    arr :: Number[] = (i for i in [1,2,""])
+    test 'throw target mismatch', ->
       shouldBeTypeError """
       arr :: Number[] = (i for i in [1,2,""])
     """
@@ -951,8 +1616,18 @@ suite 'TypeChecker', ->
     #         val
     #   """
 
+  # Suite · Return
+  # Includes return.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite 'Return', ->
+    # Test · return
+    # Require strict checking to accept f with the declared type Int -> Int in this return case.
+    # Example    if true
     test 'return', ->
+      # Function · f :: Int -> Int
+      # Check true before continuing in type-walker.spec.
+      # In the body    1
+      # Example    f :: Int -> Int()
       f :: Int -> Int = ->
         if true
           return 3
@@ -960,7 +1635,14 @@ suite 'TypeChecker', ->
           return 2
         return 1
 
+    # Test · return
+    # Require strict checking to accept f with the declared type Int -> Int? in this return case.
+    # Example    if true
     test 'return', ->
+      # Function · f :: Int -> Int?
+      # Check true before continuing in type-walker.spec.
+      # In the body    1
+      # Example    f :: Int -> Int?()
       f :: Int -> Int? = ->
         if true
           return null
@@ -968,8 +1650,10 @@ suite 'TypeChecker', ->
           return null
         return 1
 
-    # TODO(type-checker): rejected by 0.x, accepted by 2.0; see todos.md 'Type checker regressions'
-    test.skip 'return', ->
+    # Test · return
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    if true
+    test 'return', ->
       shouldBeTypeError """
       f :: Int -> Int = ->
         if true
@@ -979,6 +1663,9 @@ suite 'TypeChecker', ->
         return 1
       """
 
+    # Test · return
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    if true
     test 'return', ->
       shouldBeTypeError """
       f :: Int -> Int = ->
@@ -989,17 +1676,34 @@ suite 'TypeChecker', ->
         return 1
       """
 
+    # Test · function return type
+    # Require strict checking to accept f2 with the declared type () -> Int in this function return
+    # type case.
+    # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
     test 'function return type', ->
+      # Function · f2 :: () -> Int
+      # Supply the fixed value 3 to isolate the behavior of function return type from varying input.
+      # First step    return 3
+      # Example    f2 :: () -> Int()
       f2 :: () -> Int = ->
         return 3
 
+    # Test · throw function return type mismatch
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
     test 'throw function return type mismatch', ->
       shouldBeTypeError """
       f2 :: () -> Number = ->
         return ""
       """
 
+  # Suite · Switch
+  # Includes Switch.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite 'Switch', ->
+    # Test · Switch
+    # Require strict checking to accept x with the declared type String? in this Switch case.
+    # Example    switch true
     test 'Switch', ->
       x :: String? =
         switch true
@@ -1008,6 +1712,9 @@ suite 'TypeChecker', ->
           when 1
             'bar'
 
+    # Test · Switch
+    # Require strict checking to accept x with the declared type Number in this Switch case.
+    # Example    switch true
     test 'Switch', ->
       x :: Number =
         switch true
@@ -1018,6 +1725,9 @@ suite 'TypeChecker', ->
           else
             3.1
 
+    # Test · switch
+    # Require strict checking to accept n with the declared type { x :: Int } in this switch case.
+    # Example    switch 1
     test 'switch', ->
       n :: { x :: Int } =
         switch 1
@@ -1028,6 +1738,9 @@ suite 'TypeChecker', ->
           else 2
             x: 1, y: 2, z: 3
 
+    # Test · Switch
+    # Require strict checking to accept x with the declared type String in this Switch case.
+    # Example    switch true
     test 'Switch', ->
       x :: String =
         switch true
@@ -1038,8 +1751,10 @@ suite 'TypeChecker', ->
           else
             'fuga'
 
-    # TODO(type-checker): rejected by 0.x, accepted by 2.0; see todos.md 'Type checker regressions'
-    test.skip 'Switch', ->
+    # Test · Switch
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    switch true
+    test 'Switch', ->
       shouldBeTypeError """
       x :: String =
         switch true
@@ -1049,30 +1764,69 @@ suite 'TypeChecker', ->
             1
       """
 
+  # Suite · Class
+  # Includes define class, nested class.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite 'Class', ->
+    # Test · define class
+    # Exercise annotation checking for “define class” as part of compiling this fixture.
+    # Example    class A
     test 'define class', ->
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
         name :: String
 
+    # Test · nested class
+    # Check that the initializer of n is accepted under its Int annotation.
+    # Example    class A
     test 'nested class', ->
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
+      # Blueprint · A.B
+      # Define A.B for the surrounding test fixture.
+      # Example    make A.B
       class A.B
+      # Blueprint · A.B.C
+      # Define A.B.C for the surrounding test fixture.
+      # Example    make A.B.C
       class A.B.C
         name :: Int
       abc = new A.B.C
       n :: Int = abc.name
 
+    # Test · nested class
+    # Exercise annotation checking for “nested class” as part of compiling this fixture.
+    # Example    class A
     test 'nested class', ->
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
+      # Blueprint · A.B
+      # Define A.B for the surrounding test fixture.
+      # Example    make A.B
       class A.B
+      # Blueprint · A.B.C
+      # Define A.B.C for the surrounding test fixture.
+      # Example    make A.B.C
       class A.B.C
         p :: Int
+      # Blueprint · A.B.D
+      # Define A.B.D for the surrounding test fixture.
+      # Example    make A.B.D
       class A.B.D
         p :: Int
 
       abd = new A.B.D
       n :: Int = abd.p
 
+    # Test · nested class
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    class A
     test 'nested class', ->
       shouldBeTypeError """
       class A
@@ -1083,6 +1837,9 @@ suite 'TypeChecker', ->
       n :: Int = abc.name
       """
 
+    # Test · throw double assignment
+    # Compile the invalid fixture in strict mode and fail if the compiler accepts it.
+    # Example    class A
     test 'throw double assignment', ->
       shouldBeError """
       class A
@@ -1090,11 +1847,20 @@ suite 'TypeChecker', ->
         name :: Int
       """
 
+    # Test · define class
+    # Check that the initializer of s is accepted under its String annotation.
+    # Example    class A
     test 'define class', ->
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
         @name :: String
       s :: String = A.name
 
+    # Test · define class
+    # Compile the invalid fixture in strict mode and fail if the compiler accepts it.
+    # Example    class A
     test 'define class', ->
       shouldBeError """
       class A
@@ -1102,12 +1868,24 @@ suite 'TypeChecker', ->
       s :: Int = A.name
       """
 
+    # Test · define class
+    # Check that the initializer of s is accepted under its String annotation.
+    # Example    class A
     test 'define class', ->
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
         @foo :: String
+      # Blueprint · B
+      # Define B for the surrounding test fixture.
+      # Example    make B
       class B extends A
       s :: String = B.foo
 
+    # Test · define class
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    class A
     test 'define class', ->
       shouldBeTypeError """
       class A
@@ -1116,17 +1894,43 @@ suite 'TypeChecker', ->
       s :: Int = B.foo
       """
 
+    # Suite · constructor
+    # Includes define class with pre defined arugments, define class with pre defined arguments.
+    # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
     suite 'constructor', ->
+      # Test · define class with pre defined arugments
+      # Exercise annotation checking for “define class with pre defined arugments” as part of compiling
+      # this fixture.
+      # Example    class A
       test 'define class with pre defined arugments', ->
+        # Blueprint · A
+        # Define A for the surrounding test fixture.
+        # Example    make A name
         class A
           constructor :: String -> ()
+          # Method · A.constructor
+          # Initialize A with name.
+          # Example    make A name
           constructor: (name :: String) ->
 
+      # Test · define class with pre defined arguments
+      # Exercise annotation checking for “define class with pre defined arguments” as part of compiling
+      # this fixture.
+      # Example    class A
       test 'define class with pre defined arguments', ->
+        # Blueprint · A
+        # Define A for the surrounding test fixture.
+        # Example    make A
         class A
           constructor :: () -> ()
+          # Method · A.constructor
+          # Initialize A.
+          # Example    make A
           constructor: () ->
 
+      # Test · throw constructor arguments
+      # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+      # Example    class A
       test 'throw constructor arguments', ->
         shouldBeTypeError '''
         class A
@@ -1134,21 +1938,37 @@ suite 'TypeChecker', ->
           constructor: (name :: Int) ->
         '''
 
-      # TODO(type-checker): rejected by 0.x, accepted by 2.0; see todos.md 'Type checker regressions'
-      test.skip 'throw unmatched constructor arguments', ->
+      # Test · throw unmatched constructor arguments
+      # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+      # Example    class A
+      test 'throw unmatched constructor arguments', ->
         shouldBeTypeError '''
         class A
           constructor :: String -> ()
           constructor: (name :: String, foo :: Int) ->
         '''
 
+      # Test · this member access
+      # Require strict checking to accept constructor with the declared type String -> () constructor:
+      # (name :: String) -> @name in this this member access case.
+      # Example    class A
       test 'this member access', ->
+        # Blueprint · A
+        # Define A for the surrounding test fixture.
+        # Example    make A name
         class A
           name :: String
           constructor :: String -> ()
+          # Method · A.constructor
+          # Initialize A with name.
+          # In the body    @name = name
+          # Example    make A name
           constructor: (name :: String) ->
             @name = name
 
+      # Test · throw member assignment
+      # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+      # Example    class A
       test 'throw member assignment', ->
         shouldBeTypeError """
         class A
@@ -1157,12 +1977,28 @@ suite 'TypeChecker', ->
             @name = 3
         """
 
+    # Suite · classProtoAssign
+    # Includes throw member assignment.
+    # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
     suite 'classProtoAssign', ->
+      # Test · throw member assignment
+      # Exercise annotation checking for “throw member assignment” as part of compiling this fixture.
+      # Example    class A
       test 'throw member assignment', ->
+        # Blueprint · A
+        # Define A for the surrounding test fixture.
+        # Methods    f
+        # Example    make A
         class A
           f :: Int -> Int
+          # Method · A.f
+          # Return the argument unchanged so the type checker must propagate its input type to the result.
+          # Example    f(3)
           f: (n :: Int) -> n
 
+      # Test · throw member assignment
+      # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+      # Example    class A
       test 'throw member assignment', ->
         shouldBeTypeError """
         class A
@@ -1170,8 +2006,10 @@ suite 'TypeChecker', ->
           f: (n :: String) -> n
         """
 
-    # TODO(type-checker): rejected by 0.x, accepted by 2.0; see todos.md 'Type checker regressions'
-    test.skip 'throw return type in class', ->
+    # Test · throw return type in class
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    class X
+    test 'throw return type in class', ->
       shouldBeTypeError """
       class X
         text :: String
@@ -1180,6 +2018,9 @@ suite 'TypeChecker', ->
           @text = n.toString()
       """
 
+    # Test · throw pre-defined args mismatch in class
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    class X
     test 'throw pre-defined args mismatch in class', ->
       shouldBeTypeError """
       class X
@@ -1190,13 +2031,31 @@ suite 'TypeChecker', ->
           1
       """
 
+    # Test · bound function
+    # Require strict checking to accept name with the declared type String f: -> setTimeout => @name in
+    # this bound function case.
+    # Example    class A
     test 'bound function', ->
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Methods    f
+      # Example    make A
       class A
         name :: String
+        # Method · A.f
+        # Control when A f completes so A can observe the order of asynchronous work.
+        # In the body    @name = ''
+        # Example    f(3)
         f: ->
+          # Callback · setTimeout
+          # In A.f, the callback evaluates @name = ''.
+          # Example    setTimeout => …
           setTimeout =>
             @name = ''
 
+    # Test · bound function
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    class A
     test 'bound function', ->
       shouldBeTypeError '''
       class A
@@ -1206,13 +2065,30 @@ suite 'TypeChecker', ->
             @name = 1
       '''
 
+    # Suite · MemberAccess in class
+    # Includes access this in class.
+    # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
     suite 'MemberAccess in class', ->
+      # Test · access this in class
+      # Require strict checking to accept foo with the declared type Number constructor: -> @foo in
+      # this access this in class case.
+      # Example    class X
       test 'access this in class', ->
+        # Blueprint · X
+        # Define X for the surrounding test fixture.
+        # Example    make X
         class X
           foo :: Number
+          # Method · X.constructor
+          # Initialize X.
+          # In the body    @foo = 3
+          # Example    make X
           constructor: ->
             @foo = 3
 
+      # Test · access this in class
+      # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+      # Example    class X
       test 'access this in class', ->
         shouldBeTypeError """
         class X
@@ -1221,25 +2097,60 @@ suite 'TypeChecker', ->
             @foo = ''
         """
 
+      # Test · access this proto in class
+      # Require strict checking to accept foo with the declared type Number bar: -> @foo in this access
+      # this proto in class case.
+      # Example    class Y
       test 'access this proto in class', ->
+        # Blueprint · Y
+        # Define Y for the surrounding test fixture.
+        # Methods    bar
+        # Example    make Y
         class Y
           foo :: Number
+          # Method · Y.bar
+          # In Y, Y.bar evaluates @foo = 3.
+          # Example    @bar()
           bar: ->
             @foo = 3
 
+      # Test · receive this
+      # Exercise annotation checking for “receive this” as part of compiling this fixture.
+      # Example    class X
       test 'receive this', ->
+        # Blueprint · X
+        # Define X for the surrounding test fixture.
+        # Methods    f
+        # Example    make X
         class X
           x :: Int
+          # Method · X.f
+          # Supply the fixed value 3 to isolate the behavior of X from varying input.
+          # Example    f(3)
           f: (@x) -> 3
 
+      # Test · receive this
+      # Require strict checking to accept x with the declared type Int f :: Int -> Int f: (@x) -> 3 x
+      # in this receive this case.
+      # Example    class X
       test 'receive this', ->
+        # Blueprint · X
+        # Define X for the surrounding test fixture.
+        # Methods    f
+        # Example    make X
         class X
           x :: Int
           f :: Int -> Int
+          # Method · X.f
+          # Supply the fixed value 3 to isolate the behavior of X from varying input.
+          # Example    f(3)
           f: (@x) -> 3
         x = new X
         x.f 3
 
+      # Test · receive this
+      # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+      # Example    class X
       test 'receive this', ->
         shouldBeTypeError """
         class X
@@ -1258,39 +2169,79 @@ suite 'TypeChecker', ->
       #     f: (@x) -> {b:5, c:6}
       #   """
 
+    # Suite · Extends
+    # Includes extends.
+    # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
     suite 'Extends', ->
+      # Test · extends
+      # Require strict checking to accept a with the declared type String class B extends A b :: String
+      # b :: { a :: String, b :: String} in this extends case.
+      # Example    class A
       test 'extends', ->
+        # Blueprint · A
+        # Define A for the surrounding test fixture.
+        # Example    make A
         class A
           a :: String
+        # Blueprint · B
+        # Define B for the surrounding test fixture.
+        # Example    make B
         class B extends A
           b :: String
         b :: { a :: String, b :: String} = new B
 
+      # Test · extends
+      # Exercise annotation checking for “extends” as part of compiling this fixture.
+      # Example    class A
       test 'extends', ->
+        # Blueprint · A
+        # Define A for the surrounding test fixture.
+        # Example    make A
         class A
           a :: Int
 
+        # Blueprint · B
+        # Define B for the surrounding test fixture.
+        # Example    make B
         class B extends A
           b :: Int
 
+        # Blueprint · C
+        # Define C for the surrounding test fixture.
+        # Example    make C
         class C extends B
           c :: Int
 
         c :: {a :: Int, b :: Int, c :: Int}
         c = new C
 
+      # Test · extends
+      # Exercise annotation checking for “extends” as part of compiling this fixture.
+      # Example    class A
       test 'extends', ->
+        # Blueprint · A
+        # Define A for the surrounding test fixture.
+        # Example    make A
         class A
           a :: Int
 
+        # Blueprint · B
+        # Define B for the surrounding test fixture.
+        # Example    make B
         class B extends A
           b :: Int
 
+        # Blueprint · C
+        # Define C for the surrounding test fixture.
+        # Example    make C
         class C extends B
           c :: Int
         c :: A
         c = new C
 
+      # Test · extends
+      # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+      # Example    class A
       test 'extends', ->
         shouldBeTypeError """
         class A
@@ -1305,24 +2256,44 @@ suite 'TypeChecker', ->
         c = new C
         """
 
+      # Test · extends
+      # Check that the initializer of b1 is accepted under its A annotation.
+      # Example    class A
       test 'extends', ->
+        # Blueprint · A
+        # Define A for the surrounding test fixture.
+        # Example    make A
         class A
           a :: String
+        # Blueprint · B
+        # Define B for the surrounding test fixture.
+        # Example    make B
         class B extends A
           b :: String
         b1 :: A = new B
         b2 :: B = new B
 
+      # Test · down cast
+      # Check that the initializer of b is accepted under its A annotation.
+      # Example    class A
       test 'down cast', ->
+        # Blueprint · A
+        # Define A for the surrounding test fixture.
+        # Example    make A
         class A
           a :: String
+        # Blueprint · B
+        # Define B for the surrounding test fixture.
+        # Example    make B
         class B extends A
           b :: String
         b :: A = new B
         str :: String = b.a
 
-      # TODO(type-checker): rejected by 0.x, accepted by 2.0; see todos.md 'Type checker regressions'
-      test.skip 'throw down cast', ->
+      # Test · throw down cast
+      # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+      # Example    class A
+      test 'throw down cast', ->
         shouldBeTypeError """
         class A
           a :: String
@@ -1332,11 +2303,20 @@ suite 'TypeChecker', ->
         str :: String = b.b
         """
 
+      # Test · extends properties
+      # Exercise annotation checking for “extends properties” as part of compiling this fixture.
+      # Example    class Point
       test 'extends properties', ->
+        # Blueprint · Point
+        # Define Point for the surrounding test fixture.
+        # Example    make Point
         class Point
           x :: Int
           y :: Int
 
+        # Blueprint · Entity
+        # Define Entity for the surrounding test fixture.
+        # Example    make Entity
         class Entity extends Point
           width  :: Int
           height :: Int
@@ -1344,40 +2324,55 @@ suite 'TypeChecker', ->
         e :: {x :: Int, y :: Int} = new Entity
 
 
+  # Suite · Generics
+  # Run related cases under the same fixture and compiler options.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite 'Generics', ->
-    # test 'throw generics object', ->
-    #   shouldBeTypeError """
-    #   struct Hash<K, V> {
-    #     get :: K -> V
-    #     set :: K * V -> ()
-    #   }
+    # Test · A generic field must use the concrete type chosen at its use site.
+    # Rejecting a string here protects the same typed field in subsequent reads.
+    # Example    Box<Int> accepts 1 and rejects 'one'.
+    test 'rejects an incompatible generic field', ->
+      shouldBeTypeError "struct Box<T>\n  value :: T\nb :: Box<Int> = {value: 'one'}"
 
-    #   hash :: Hash<String, Number> =
-    #     get: (key) -> @[key]
-    #     set: (key, val) -> @[key] = val
-
-    #   hash.set "", 1
-    #   hash.get 1
-    #   """
-
+  # Suite · NewOp
+  # Includes new.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite 'NewOp', ->
 
+    # Test · new
+    # Instantiate a class through the legacy constructor syntax to check that the binding resolves.
+    # Example    class A
     test 'new', ->
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
       a = new A
 
+    # Test · new
+    # Check that the initializer of s is accepted under its String annotation.
+    # Example    class A
     test 'new', ->
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
         text :: String
       a = new A
       s :: String = a.text
 
+    # Test · new
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    class A
     test 'new', ->
       shouldBeTypeError """
       class A
       a :: { num :: Number } = new A
       """
 
+    # Test · new
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    class A
     test 'new', ->
       shouldBeTypeError """
       class A
@@ -1386,18 +2381,39 @@ suite 'TypeChecker', ->
       s :: Int = a.text
       """
 
+    # Suite · constructor
+    # Includes constructor annotation, constructor.
+    # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
     suite 'constructor', ->
+      # Test · constructor annotation
+      # Check that the initializer of a is accepted under its A annotation.
+      # Example    class A
       test 'constructor annotation', ->
+        # Blueprint · A
+        # Define A for the surrounding test fixture.
+        # Example    make A
         class A
           constructor :: Int -> ()
         a :: A = new A 3
 
+      # Test · constructor
+      # Check that the initializer of a is accepted under its A annotation.
+      # Example    class A
       test 'constructor', ->
+        # Blueprint · A
+        # Define A for the surrounding test fixture.
+        # Example    make A n
         class A
           constructor :: Int -> ()
+          # Method · A.constructor
+          # Initialize A with n.
+          # Example    make A n
           constructor: (n) ->
         a :: A = new A 3
 
+      # Test · constructor
+      # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+      # Example    class A
       test 'constructor', ->
         shouldBeTypeError """
         class A
@@ -1405,6 +2421,9 @@ suite 'TypeChecker', ->
         new A ''
         """
 
+    # Test · new
+    # Compile the invalid fixture in strict mode and fail if the compiler accepts it.
+    # Example    struct S
     test 'new', ->
       shouldBeError """
       struct S
@@ -1415,6 +2434,9 @@ suite 'TypeChecker', ->
       a :: S = new A
       """
 
+    # Test · new
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    struct S
     test 'new', ->
       shouldBeTypeError """
       struct S
@@ -1423,20 +2445,43 @@ suite 'TypeChecker', ->
       a :: S = new A
       """
 
+    # Test · new
+    # Check that the initializer of x is accepted under its X annotation.
+    # Example    class X
     test 'new', ->
+      # Blueprint · X
+      # Define X for the surrounding test fixture.
+      # Methods    f
+      # Example    make X
       class X
         f :: Number -> Number
+        # Method · X.f
+        # Square the argument so the checker must account for the arithmetic result type.
+        # Example    f(3)
         f: (n) -> n * n
       x :: X = new X
       n :: Number = x.f 3
 
+    # Test · access proto this in class
+    # Check that the initializer of x is accepted under its X annotation.
+    # Example    class X
     test 'access proto this in class', ->
+      # Blueprint · X
+      # Define X for the surrounding test fixture.
+      # Example    make X num, fuga
       class X
         constructor :: Number * String -> ()
+        # Method · X.constructor
+        # Initialize X with num, fuga.
+        # In the body    @num = num
+        # Example    make X num, fuga
         constructor: (num, fuga) ->
           @num = num
       x :: X = new X 3, ""
 
+    # Test · throw access proto this in class
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    class X
     test 'throw access proto this in class', ->
       shouldBeTypeError """
       class X
@@ -1446,6 +2491,9 @@ suite 'TypeChecker', ->
       x :: X = new X ""
       """
 
+    # Test · new
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    class X
     test 'new', ->
       shouldBeTypeError """
       class X
@@ -1455,20 +2503,33 @@ suite 'TypeChecker', ->
       n :: String = x.f 3
       """
 
+  # Suite · Generics
+  # Includes generics.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite 'Generics', ->
+    # Test · generics
+    # Require strict checking to accept id with the declared type A obj :: Id<Int> in this generics
+    # case.
+    # Example    struct Id<A>
     test 'generics', ->
       struct Id<A>
         id :: A
       obj :: Id<Int> = {id: 1}
 
+    # Test · generics
+    # Require strict checking to accept id with the declared type A content :: B obj1 :: Entity.Id<Int,
+    # String> in this generics case.
+    # Example    struct Entity.Id<A, B>
     test 'generics', ->
       struct Entity.Id<A, B>
         id :: A
         content :: B
       obj1 :: Entity.Id<Int, String> = {id: 1, content: ''}
 
-    # the PEG fallback crashes on `struct Entity.Id<A, B>` used as `Id<Int>` (todos.md); the fast parser reports the TypeError
-    (if process.env.MAMBA_PARSER is 'peg' then test.skip else test) 'generics', ->
+    # Test · generics
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    struct Entity.Id<A, B>
+    test 'generics', ->
       shouldBeTypeError """
       struct Entity.Id<A, B>
         id :: A
@@ -1476,6 +2537,9 @@ suite 'TypeChecker', ->
       obj1 :: Id<Int> = {id: 1}
       """
 
+    # Test · generics
+    # Compile the invalid fixture in strict mode and fail if the compiler accepts it.
+    # Example    struct Id<A, B>
     test 'generics', ->
       shouldBeError """
       struct Id<A, B>
@@ -1484,6 +2548,9 @@ suite 'TypeChecker', ->
       obj1 :: Id<Int, String> = {id: '', content: ''}
       """
 
+    # Test · generics
+    # Check how strict mode resolves the declared members and their types in “generics”.
+    # Example    struct Id<A, B>
     test 'generics', ->
       struct Id<A, B>
         nested ::
@@ -1495,6 +2562,9 @@ suite 'TypeChecker', ->
           a: 1
           b: ''
 
+    # Test · generics
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    struct Id<A, B>
     test 'generics', ->
       shouldBeTypeError """
       struct Id<A, B>
@@ -1508,6 +2578,10 @@ suite 'TypeChecker', ->
           b: 1
       """
 
+    # Test · generics
+    # Require strict checking to accept x with the declared type Int y :: Int struct Id<A> nested :: p
+    # :: A obj :: Id<Point> in this generics case.
+    # Example    struct Point
     test 'generics', ->
       struct Point
         x :: Int
@@ -1521,6 +2595,9 @@ suite 'TypeChecker', ->
             x: 1
             y: 2
 
+    # Test · generics
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    struct Point
     test 'generics', ->
       shouldBeTypeError """
       struct Point
@@ -1536,6 +2613,10 @@ suite 'TypeChecker', ->
             y: 2
       """
 
+    # Test · generics
+    # Require strict checking to accept value with the declared type T struct Id<A, B> id :: Value<A,
+    # B> obj :: Id<Int, String> in this generics case.
+    # Example    struct Value<T, U>
     test 'generics', ->
       struct Value<T, U>
         value :: T
@@ -1545,6 +2626,10 @@ suite 'TypeChecker', ->
         id:
           value: 1
 
+    # Test · generics
+    # Require strict checking to accept value with the declared type U struct Id<A, B> id :: Value<A,
+    # B> obj :: Id<Int, String> in this generics case.
+    # Example    struct Value<T, U>
     test 'generics', ->
       struct Value<T, U>
         value :: U
@@ -1554,6 +2639,9 @@ suite 'TypeChecker', ->
         id:
           value: ''
 
+    # Test · generics
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    struct Value<T, U>
     test 'generics', ->
       shouldBeTypeError """
       struct Value<T, U>
@@ -1565,6 +2653,10 @@ suite 'TypeChecker', ->
           value: 1
       """
 
+    # Test · generics
+    # Require strict checking to accept value with the declared type T struct Id<A> id :: A obj ::
+    # Id<Value<Int>> in this generics case.
+    # Example    struct Value<T>
     test 'generics', ->
       struct Value<T>
         value :: T
@@ -1574,6 +2666,9 @@ suite 'TypeChecker', ->
         id:
           value: 1
 
+    # Test · generics
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    struct Value<T>
     test 'generics', ->
       shouldBeTypeError """
       struct Value<T>
@@ -1585,12 +2680,19 @@ suite 'TypeChecker', ->
           value: ''
       """
 
+    # Test · generics
+    # Require strict checking to accept list with the declared type T[] obj :: Id<Int> in this generics
+    # case.
+    # Example    struct Id<T>
     test 'generics', ->
       struct Id<T>
         list :: T[]
       obj :: Id<Int> =
         list: [1..10]
 
+    # Test · generics
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    struct Id<T>
     test 'generics', ->
       shouldBeTypeError """
       struct Id<T>
@@ -1599,20 +2701,45 @@ suite 'TypeChecker', ->
         list: [1..10]
       """
 
+    # Test · generics
+    # Exercise annotation checking for “generics” as part of compiling this fixture.
+    # Example    class C<A>
     test 'generics', ->
+      # Blueprint · C
+      # Define C for the surrounding test fixture.
+      # Example    make C
       class C<A>
         a :: A
 
+    # Test · generics
+    # Exercise annotation checking for “generics” as part of compiling this fixture.
+    # Example    class C<A>
     test 'generics', ->
+      # Blueprint · C
+      # Define C for the surrounding test fixture.
+      # Example    make C
       class C<A>
         f :: A -> A
 
+    # Test · generics
+    # Exercise annotation checking for “generics” as part of compiling this fixture.
+    # Example    class C<A>
     test 'generics', ->
+      # Blueprint · C
+      # Define C for the surrounding test fixture.
+      # Methods    f
+      # Example    make C
       class C<A>
         a :: A
         f :: A -> A
+        # Method · C.f
+        # Pass a through unchanged to isolate the surrounding behavior of C.
+        # Example    f(3)
         f: (a) -> a
 
+    # Test · generics
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    class C<A>
     test 'generics', ->
       shouldBeTypeError """
       class C<A>
@@ -1620,18 +2747,41 @@ suite 'TypeChecker', ->
         f: (a) -> 1
       """
 
+    # Test · generics
+    # Exercise annotation checking for “generics” as part of compiling this fixture.
+    # Example    class C<A>
     test 'generics', ->
+      # Blueprint · C
+      # Define C for the surrounding test fixture.
+      # Methods    f
+      # Example    make C
       class C<A>
         a :: A
         f :: A -> A
+        # Method · C.f
+        # Read a from the current receiver so C can distinguish instance data from a local binding.
+        # Example    f(3)
         f: (a) -> @a
 
+    # Test · generics
+    # Exercise annotation checking for “generics” as part of compiling this fixture.
+    # Example    class C<A, B>
     test 'generics', ->
+      # Blueprint · C
+      # Define C for the surrounding test fixture.
+      # Methods    f
+      # Example    make C
       class C<A, B>
         b :: B
         f :: A -> B
+        # Method · C.f
+        # Read b from the current receiver so C can distinguish instance data from a local binding.
+        # Example    f(3)
         f: (a) -> @b
 
+    # Test · generics
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    class C<A, B>
     test 'generics', ->
       shouldBeTypeError """
       class C<A, B>
@@ -1640,6 +2790,9 @@ suite 'TypeChecker', ->
         f: (a) -> @b
       """
 
+    # Test · generics
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    class C<A, B>
     test 'generics', ->
       shouldBeTypeError """
       class C<A, B>
@@ -1647,7 +2800,13 @@ suite 'TypeChecker', ->
         f: (b) -> b
       """
 
+    # Test · generics
+    # Check that the initializer of num is accepted under its Int annotation.
+    # Example    class C<A, B>
     test 'generics', ->
+      # Blueprint · C
+      # Define C for the surrounding test fixture.
+      # Example    make C
       class C<A, B>
         a :: A
         b :: B
@@ -1655,6 +2814,9 @@ suite 'TypeChecker', ->
       num :: Int = c.a
       str :: String = c.b
 
+    # Test · generics
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    class C<A, B>
     test 'generics', ->
       shouldBeTypeError """
       class C<A, B>
@@ -1665,6 +2827,9 @@ suite 'TypeChecker', ->
       str :: String = c.a
       """
 
+    # Test · generics
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    class C<A, B>
     test 'generics', ->
       shouldBeTypeError """
       class C<A, B>
@@ -1675,31 +2840,71 @@ suite 'TypeChecker', ->
       str :: String = c.a
       """
 
+    # Test · generics
+    # Require strict checking to accept f with the declared type Int -> Int constructor :: A -> ()
+    # constructor: (a) -> c in this generics case.
+    # Example    class C<A>
     test 'generics', ->
+      # Blueprint · C
+      # Define C for the surrounding test fixture.
+      # Example    make C a
       class C<A>
         f :: Int -> Int
         constructor :: A -> ()
+        # Method · C.constructor
+        # Initialize C with a.
+        # Example    make C a
         constructor: (a) ->
       c = new C<Int>(1)
 
+    # Test · generics
+    # Require strict checking to accept constructor with the declared type A -> () constructor: () -> c
+    # in this generics case.
+    # Example    class C<A>
     test 'generics', ->
+      # Blueprint · C
+      # Define C for the surrounding test fixture.
+      # Example    make C
       class C<A>
         constructor :: A -> ()
+        # Method · C.constructor
+        # Initialize C.
+        # Example    make C
         constructor: () ->
       c = new C<Int>()
 
+    # Test · generics
+    # Require strict checking to accept constructor with the declared type A -> () constructor: () -> c
+    # in this generics case.
+    # Example    class C<A>
     test 'generics', ->
+      # Blueprint · C
+      # Define C for the surrounding test fixture.
+      # Example    make C
       class C<A>
         constructor :: A -> ()
+        # Method · C.constructor
+        # Initialize C.
+        # Example    make C
         constructor: () ->
       c = new C<Int>
 
+    # Test · generics
+    # Require strict checking to accept f with the declared type Int -> Int constructor :: A -> () c in
+    # this generics case.
+    # Example    class C<A>
     test 'generics', ->
+      # Blueprint · C
+      # Define C for the surrounding test fixture.
+      # Example    make C
       class C<A>
         f :: Int -> Int
         constructor :: A -> ()
       c = new C<Int>(1)
 
+    # Test · generics
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    class C<A>
     test 'generics', ->
       shouldBeTypeError """
       class C<A>
@@ -1708,6 +2913,9 @@ suite 'TypeChecker', ->
       c = new C<Int>('')
       """
 
+    # Test · generics
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    class C<A>
     test 'generics', ->
       shouldBeTypeError """
       class C<A>
@@ -1717,29 +2925,57 @@ suite 'TypeChecker', ->
       c = new C<Int>('')
       """
 
+    # Test · generics
+    # Check that the initializer of n is accepted under its String annotation.
+    # Example    class C<A, B>
     test 'generics', ->
+      # Blueprint · C
+      # Define C for the surrounding test fixture.
+      # Methods    f
+      # Example    make C
       class C<A, B>
         b :: B
         f :: Int -> B
+        # Method · C.f
+        # Read b from the current receiver so C can distinguish instance data from a local binding.
+        # Example    f(3)
         f: (n) -> @b
         constructor :: A -> ()
       c = new C<Int, String>(1)
       n :: String = c.f 3
 
+    # Test · funciton with type argumnets
+    # Check that the initializer of n is accepted under its Int annotation.
+    # Example    parseInt<T> :: String -> T
     test 'funciton with type argumnets', ->
       parseInt<T> :: String -> T
       n :: Int = parseInt<Int> '3'
 
+    # Test · funciton with type argumnets
+    # Check that the initializer of n is accepted under its Int annotation.
+    # Example    parseInt<T> :: T -> Int
     test 'funciton with type argumnets', ->
       parseInt<T> :: T -> Int
       n :: Int = parseInt<String> '3'
 
+    # Test · funciton with type argumnets
+    # Exercise annotation checking for “funciton with type argumnets” as part of compiling this
+    # fixture.
+    # Example    map<T, U> :: T[] * (T -> U) -> U[]
     test 'funciton with type argumnets', ->
       map<T, U> :: T[] * (T -> U) -> U[]
+      # Function · map
+      # Invoke the supplied function in funciton with type argumnets with the arguments shown below so
+      # the fixture can observe its behavior.
+      # In the body    fn(i)
+      # Example    map list, fn
       map = (list, fn) ->
         for i in list
           fn(i)
 
+    # Test · funciton with type argumnets
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    map<T, U> :: T[] * (T -> U) -> U[]
     test 'funciton with type argumnets', ->
       shouldBeTypeError """
       map<T, U> :: T[] * (T -> U) -> U[]
@@ -1747,12 +2983,25 @@ suite 'TypeChecker', ->
         1 for i in list
       """
 
+    # Test · funciton with type argumnets
+    # Check that the initializer of list is accepted under its String[] annotation.
+    # Example    map<T, U> :: T[] * (T -> U) -> U[]
     test 'funciton with type argumnets', ->
       map<T, U> :: T[] * (T -> U) -> U[]
+      # Function · map
+      # In funciton with type argumnets, map evaluates fn(i) for i in list.
+      # Example    map list, fn
       map = (list, fn) ->
         fn(i) for i in list
+      # Callback · map
+      # Supply the fixed value '' to isolate the behavior of funciton with type argumnets from varying
+      # input.
+      # Example    ''
       list :: String[] = map<Int, String> [1..10], (i) -> ''
 
+    # Test · funciton with type argumnets
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    map<T, U> :: T[] * (T -> U) -> U[]
     test 'funciton with type argumnets', ->
       shouldBeTypeError """
       map<T, U> :: T[] * (T -> U) -> U[]
@@ -1761,6 +3010,9 @@ suite 'TypeChecker', ->
       list :: String[] = map<Int, String> [1..10], (i) -> i
       """
 
+    # Test · funciton with type argumnets
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    map<T, U> :: T[] * (T -> U) -> U[]
     test 'funciton with type argumnets', ->
       shouldBeTypeError """
       map<T, U> :: T[] * (T -> U) -> U[]
@@ -1769,15 +3021,34 @@ suite 'TypeChecker', ->
       list :: Int[] = map<Int, String> [1..10], (i) -> ''
       """
 
+  # Suite · implements
+  # Includes implements, multi class implements and extends.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite "implements", ->
+    # Test · implements
+    # Require strict checking to accept width with the declared type Int height :: Int e :: {width ::
+    # Int, height :: Int} in this implements case.
+    # Example    struct Size
     test 'implements', ->
       struct Size
         width  :: Int
         height :: Int
+      # Blueprint · Entity
+      # Define Entity for the surrounding test fixture.
+      # Example    make Entity
       class Entity implements Size
+        width :: Int
+        height :: Int
       e :: {width :: Int, height :: Int} = new Entity
 
+    # Test · multi class implements and extends
+    # Exercise annotation checking for “multi class implements and extends” as part of compiling this
+    # fixture.
+    # Example    class Point
     test 'multi class implements and extends', ->
+      # Blueprint · Point
+      # Define Point for the surrounding test fixture.
+      # Example    make Point
       class Point
         x :: Int
         y :: Int
@@ -1785,9 +3056,19 @@ suite 'TypeChecker', ->
       struct Size
         width  :: Int
         height :: Int
+      # Blueprint · Entity
+      # Define Entity for the surrounding test fixture.
+      # Example    make Entity
       class Entity extends Object implements Point, Size
+        x :: Int
+        y :: Int
+        width :: Int
+        height :: Int
       e :: {x :: Int, width :: Int} = new Entity
 
+    # Test · throw implements
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    struct Size
     test 'throw implements', ->
       shouldBeTypeError """
       struct Size
@@ -1797,9 +3078,21 @@ suite 'TypeChecker', ->
       e :: {z :: Int} = new Entity
       """
 
+    # Test · implement with MemberAccess
+    # Exercise annotation checking for “implement with MemberAccess” as part of compiling this fixture.
+    # Example    class A
     test 'implement with MemberAccess', ->
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
+      # Blueprint · A.B
+      # Define A.B for the surrounding test fixture.
+      # Example    make A.B
       class A.B
+      # Blueprint · A.B.C2
+      # Define A.B.C2 for the surrounding test fixture.
+      # Example    make A.B.C2
       class A.B.C2
         a :: Int
 
@@ -1809,6 +3102,9 @@ suite 'TypeChecker', ->
       s :: {a :: Int, b :: Int} = {a: 1, b: 1}
       t :: S2 = s
 
+    # Test · implement with MemberAccess
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    class A
     test 'implement with MemberAccess', ->
       shouldBeTypeError """
       class A
@@ -1823,8 +3119,17 @@ suite 'TypeChecker', ->
       t :: S = s
     """
 
+    # Test · implement with MemberAccess
+    # Exercise annotation checking for “implement with MemberAccess” as part of compiling this fixture.
+    # Example    class A
     test 'implement with MemberAccess', ->
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
+      # Blueprint · A.B
+      # Define A.B for the surrounding test fixture.
+      # Example    make A.B
       class A.B
         a :: Int
 
@@ -1834,6 +3139,9 @@ suite 'TypeChecker', ->
       s :: {a :: Int, b :: Int} = {a: 1, b: 1}
       t :: S.T = s
 
+    # Test · implement with MemberAccess
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    class A
     test 'implement with MemberAccess', ->
       shouldBeTypeError """
       class A
@@ -1847,8 +3155,17 @@ suite 'TypeChecker', ->
       t :: S.T = s
       """
 
+    # Test · implement with MemberAccess
+    # Exercise annotation checking for “implement with MemberAccess” as part of compiling this fixture.
+    # Example    class A
     test 'implement with MemberAccess', ->
+      # Blueprint · A
+      # Define A for the surrounding test fixture.
+      # Example    make A
       class A
+      # Blueprint · A.B
+      # Define A.B for the surrounding test fixture.
+      # Example    make A.B
       class A.B
         a :: Int
 
@@ -1858,6 +3175,9 @@ suite 'TypeChecker', ->
       s :: {a :: Int, b :: String} = {a: 1, b: 's'}
       t :: S.T<String> = s
 
+    # Test · implement with MemberAccess
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    class A
     test 'implement with MemberAccess', ->
       shouldBeTypeError """
       class A
@@ -1871,24 +3191,39 @@ suite 'TypeChecker', ->
       t :: S.T<Int> = s
       """
 
+  # Suite · Module
+  # Includes module, typecheck in module.
+  # Example    npm test -- --runInBand tdd/legacy/type-walker.spec.mamba
   suite "Module", ->
 
+    # Test · module
+    # Resolve names in the module fixture before checking the declarations in “module”.
+    # Example    module X
     test 'module', ->
       module X
         @a :: Int
 
+    # Test · typecheck in module
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    module A
     test 'typecheck in module', ->
       shouldBeTypeError """
       module A
         nop :: Int = 'string'
       """
 
+    # Test · nested module declare
+    # Check that the initializer of a is accepted under its Int annotation.
+    # Example    module M.N
     test 'nested module declare', ->
       module M.N
         @a :: Int
         @a = 1
       a :: Int = M.N.a
 
+    # Test · nested module declare
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    module X.Y
     test 'nested module declare', ->
       shouldBeTypeError """
       module X.Y
@@ -1897,12 +3232,18 @@ suite 'TypeChecker', ->
       a :: String = X.Y.a
       """
 
+    # Test · nested module declare
+    # Check that the initializer of a is accepted under its Int annotation.
+    # Example    module X.Y.Z
     test 'nested module declare', ->
       module X.Y.Z
         @a :: Int
         @a = 1
       a :: Int = X.Y.Z.a
 
+    # Test · nested module declare
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    module X.Y.Z
     test 'nested module declare', ->
       shouldBeTypeError """
       module X.Y.Z
@@ -1911,12 +3252,19 @@ suite 'TypeChecker', ->
       a :: String = X.Y.Z.a
       """
 
+    # Test · nested module declare
+    # Require strict checking to accept a with the declared type Int a :: X.Y.Z.A in this nested module
+    # declare case.
+    # Example    module X.Y.Z
     test 'nested module declare', ->
       module X.Y.Z
         struct A
           a :: Int
       a :: X.Y.Z.A = a: 1
 
+    # Test · nested module declare
+    # Require a type diagnostic. A parse failure alone would leave the type rule untested.
+    # Example    module X.Y.Z
     test 'nested module declare', ->
       shouldBeTypeError """
       module X.Y.Z
@@ -1925,20 +3273,41 @@ suite 'TypeChecker', ->
       a :: X.Y.Z.A = a: ''
       """
 
+    # Test · nested module declare
+    # Require strict checking to accept a with the declared type Int a :: X.Y.Z.A in this nested module
+    # declare case.
+    # Example    module X.Y.Z
     test 'nested module declare', ->
       module X.Y.Z
+        # Blueprint · @A
+        # Define @A for the surrounding test fixture.
+        # Example    make @A
         class @A
           a :: Int
       a :: X.Y.Z.A = a: 1
 
+    # Test · nested module declare
+    # Require strict checking to accept a with the declared type Int a :: {a :: Int} in this nested
+    # module declare case.
+    # Example    module X.Y.Z
     test 'nested module declare', ->
       module X.Y.Z
+        # Blueprint · @A
+        # Define @A for the surrounding test fixture.
+        # Example    make @A
         class @A
           a :: Int
       a :: {a :: Int} = new X.Y.Z.A
 
+    # Test · nested module declare
+    # Require strict checking to accept a with the declared type Int a :: X.Y.Z.A in this nested module
+    # declare case.
+    # Example    module X.Y.Z
     test 'nested module declare', ->
       module X.Y.Z
+        # Blueprint · @A
+        # Define @A for the surrounding test fixture.
+        # Example    make @A
         class @A
           a :: Int
       a :: X.Y.Z.A = new X.Y.Z.A

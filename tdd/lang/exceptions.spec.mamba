@@ -1,53 +1,100 @@
+# MambaScript · exceptions.spec.mamba
+# Exercise exceptions through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/lang/exceptions.spec.mamba
+
 # Exceptions: attempt / onFail / regardless, panic, rethrow, try as an expression, finally wins.
 {parsers, run, first, evaluate, code, agree, rejects} = require './_support'
 
+# Suite · exceptions (%s)
+# Includes attempt / onFail / regardless map to try / catch / finally, try and catch are accepted as
+# aliases.
+# Example    npm test -- --runInBand tdd/lang/exceptions.spec.mamba
 describe.each(parsers) 'exceptions (%s)', (parser) ->
+  # Test · attempt / onFail / regardless map to try / catch / finally
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(first src, parser).toEqual ['try', 'x', 'finally']
   it 'attempt / onFail / regardless map to try / catch / finally', ->
     src = "log = []\nattempt\n  log.push 'try'\n  panic make Error 'x'\nonFail e\n  log.push e.message\nregardless\n  log.push 'finally'\npresent log"
     expect(first src, parser).toEqual ['try', 'x', 'finally']
 
+  # Test · try and catch are accepted as aliases
+  # Keep older exception syntax compatible with the error flow of native MambaScript handlers.
+  # Example    npm test -- --runInBand tdd/lang/exceptions.spec.mamba
   it 'try and catch are accepted as aliases', ->
     expect(first "r = try\n  throw new Error 'a'\ncatch e\n  e.message\npresent r", parser).toBe 'a'
 
+  # Test · attempt without onFail swallows the error
+  # Raise an error in an attempt without a handler and check that execution resumes afterward.
+  # Example    expect(first "attempt\n  panic make Error 'ignored'\npresent 'alive'", parser).toBe 'alive'
   it 'attempt without onFail swallows the error', ->
     expect(first "attempt\n  panic make Error 'ignored'\npresent 'alive'", parser).toBe 'alive'
 
+  # Test · attempt is an expression: the value is the last expression of the branch that ran
+  # Require the failure path so invalid input cannot succeed silently.
+  # Example    expect(first src, parser).toEqual ['fine', 'failed']
   it 'attempt is an expression: the value is the last expression of the branch that ran', ->
     src = "ok = attempt\n  'fine'\nonFail\n  'failed'\nbad = attempt\n  panic make Error 'e'\nonFail\n  'failed'\npresent [ok, bad]"
     expect(first src, parser).toEqual ['fine', 'failed']
 
+  # Test · onFail without a variable
+  # A handler that ignores the error still has to run when its protected expression fails.
+  # Example    npm test -- --runInBand tdd/lang/exceptions.spec.mamba
   it 'onFail without a variable', ->
     expect(first "r = attempt\n  panic make Error 'e'\nonFail\n  'caught'\npresent r", parser).toBe 'caught'
 
+  # Test · panic with a string throws an Error carrying it as the message
+  # Setup    src = "r = attempt\n  panic 'plain'\nonFail e\n  [e areYouA Error, e.message]\npresent r"
+  # Example    expect(first src, parser).toEqual [yes, 'plain']
   it 'panic with a string throws an Error carrying it as the message', ->
     src = "r = attempt\n  panic 'plain'\nonFail e\n  [e areYouA Error, e.message]\npresent r"
     expect(first src, parser).toEqual [yes, 'plain']
     expect(code "panic 'plain'", parser).toMatch /throw new Error\('plain'\)/
 
+  # Test · rethrowing from onFail
+  # Require 'outer: inner' as the exact result of first src, parser.
+  # Example    expect(first src, parser).toBe 'outer: inner'
   it 'rethrowing from onFail', ->
     src = "r = attempt\n  attempt\n    panic make Error 'inner'\n  onFail e\n    panic make Error 'outer: ' + e.message\nonFail e2\n  e2.message\npresent r"
     expect(first src, parser).toBe 'outer: inner'
 
+  # Test · the last expression of regardless is not returned; the attempt body\'s value is
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(first src, parser).toEqual ['try', ['cleanup'], 'a']
   it 'the last expression of regardless is not returned; the attempt body\'s value is', ->
     src = "log = []\nf = ->\n  attempt\n    return 'try'\n  regardless\n    log.push 'cleanup'\nr = attempt\n  'a'\nregardless\n  'b'\npresent [f(), log, r]"
     expect(first src, parser).toEqual ['try', ['cleanup'], 'a']
 
+  # Test · regardless runs on return and its own return wins
+  # Setup    src = "f = ->\n  attempt\n    return 'try'\n  regardless\n    return 'finally'\npresent f()"
+  # Example    expect(first src, parser).toBe 'finally'
   it 'regardless runs on return and its own return wins', ->
     src = "f = ->\n  attempt\n    return 'try'\n  regardless\n    return 'finally'\npresent f()"
     expect(first src, parser).toBe 'finally'
 
+  # Test · onFail can destructure the error
+  # Setup    src = "r = attempt\n  panic {code: 42, message: 'm'}\nonFail {code}\n  code\npresent r"
+  # Example    expect(first src, parser).toBe 42
   it 'onFail can destructure the error', ->
     src = "r = attempt\n  panic {code: 42, message: 'm'}\nonFail {code}\n  code\npresent r"
     expect(first src, parser).toBe 42
 
+  # Test · errors inside loops with bail and keepGoing
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(first src, parser).toEqual [1, 3]
   it 'errors inside loops with bail and keepGoing', ->
     src = "out = []\nforEvery n in [1, 2, 3]\n  attempt\n    panic make Error 'skip' if n is 2\n    out.push n\n  onFail\n    keepGoing\npresent out"
     expect(first src, parser).toEqual [1, 3]
 
+  # Test · make Error subclasses with blueprint
+  # Compare all positions in the expected array so missing, extra or reordered values fail the case.
+  # Example    expect(first src, parser).toEqual [yes, yes, 7, 'bad']
   it 'make Error subclasses with blueprint', ->
     src = "blueprint AppError inheritsFrom Error\n  constructor: (@message, @code) ->\nr = attempt\n  panic make AppError 'bad', 7\nonFail e\n  [e areYouA AppError, e areYouA Error, e.code, e.message]\npresent r"
     expect(first src, parser).toEqual [yes, yes, 7, 'bad']
 
+  # Test · parity
+  # Compare the two parsers on the same input to catch a change that only one parser accepts.
+  # Example    agree "r = attempt\n  f()\nonFail e\n  g e\nregardless\n  h()\npanic make E 'x' if y"
   it 'parity', ->
     agree "r = attempt\n  f()\nonFail e\n  g e\nregardless\n  h()\npanic make E 'x' if y"
   return

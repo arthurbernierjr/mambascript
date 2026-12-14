@@ -1,3 +1,7 @@
+# MambaScript · _harness.mamba
+# Support legacy with the harness module.
+# Entry points and helpers    inspect, egal, arrayEgal, global.eq, global.neq, global.arrayEq
+
 # Jest adapter for the legacy CoffeeScript-Redux style suites (`suite`, `test`, `eq`, `arrayEq`, ...).
 # Each legacy spec starts with `require './_harness'`; everything below becomes a global, exactly as
 # tdd/old-tests/_setup.mamba did for the old mocha runner. `this` is shared between `setup` hooks and
@@ -14,9 +18,16 @@ global.fs = fs
 global.path = path
 global[name] = func for name, func of assert
 
+# Function · inspect
+# In harness, inspect evaluates util.inspect o, no, 2, yes.
+# Example    util.inspect o, no, 2, yes
 inspect = (o) -> util.inspect o, no, 2, yes
 
 # See http://wiki.ecmascript.org/doku.php?id=harmony:egal
+# Function · egal
+# Check a is b before continuing in _harness.
+# In the body    a isnt a and b isnt b
+# Example    egal a, b
 egal = (a, b) ->
   if a is b
     a isnt 0 or 1/a is 1/b
@@ -24,6 +35,10 @@ egal = (a, b) ->
     a isnt a and b isnt b
 
 # A recursive functional equivalence helper; uses egal for testing equivalence.
+# Function · arrayEgal
+# A recursive functional equivalence helper; uses egal for testing equivalence.
+# In the body    yes
+# Example    arrayEgal el, b[idx]
 arrayEgal = (a, b) ->
   if egal a, b then yes
   else if a instanceof Array and b instanceof Array
@@ -31,16 +46,34 @@ arrayEgal = (a, b) ->
     return no for el, idx in a when not arrayEgal el, b[idx]
     yes
 
+# Function · global.eq
+# In harness, global.eq evaluates ok (egal a, b), msg ? "#{inspect a} === #{inspect b}".
+# Example    global.eq a, b, msg
 global.eq      = (a, b, msg) -> ok (egal a, b), msg ? "#{inspect a} === #{inspect b}"
+# Function · global.neq
+# In harness, global.neq evaluates ok (not egal a, b), msg ? "#{inspect a} !== #{inspect b}".
+# Example    global.neq a, b, msg
 global.neq     = (a, b, msg) -> ok (not egal a, b), msg ? "#{inspect a} !== #{inspect b}"
+# Function · global.arrayEq
+# In harness, global.arrayEq evaluates ok arrayEgal(a,b), msg ? "#{inspect a} === #{inspect b}".
+# Example    global.arrayEq a, b, msg
 global.arrayEq = (a, b, msg) -> ok arrayEgal(a,b), msg ? "#{inspect a} === #{inspect b}"
 global.inspect = inspect
 
 # Run compiled MambaScript in this process, like the browser build's `run`.
+# Function · MambaScript.run
+# Run compiled MambaScript in this process, like the browser build's `run`.
+# In the body    do Function MambaScript.cs2js code, options
+# Example    MambaScript.run code, options
 MambaScript.run ?= (code, options = {}) ->
   options.bare ?= yes
   options.optimise ?= yes
   do Function MambaScript.cs2js code, options
+# Function · MambaScript.eval
+# Run MambaScript.cs2js on the Mamba Script eval input so harness can check how the compiler handles
+# it.
+# First step    options.bare ?= yes
+# Example    eval MambaScript.cs2js code, options
 MambaScript.eval ?= (code, options = {}) ->
   options.bare ?= yes
   options.optimise ?= yes
@@ -55,26 +88,60 @@ global.Parser = MambaScript.Parser
 {Preprocessor: global.Preprocessor} = require path.join(libDir, 'preprocessor')
 
 # `parse` goes through the configured parser (MAMBA_PARSER), exactly like the CLI.
+# Function · global.parse
+# `parse` goes through the configured parser (MAMBA_PARSER), exactly like the CLI.
+# First step    options.typeCheck ?= 'off'
+# Example    MambaScript.parse input, options
 global.parse = (input, options = {}) ->
   options.parser ?= process.env.MAMBA_PARSER
   options.typeCheck ?= 'off'
   MambaScript.parse input, options
 optimiser = new global.Optimiser
+# Function · global.optimise
+# In harness, global.optimise evaluates optimiser.optimise ast.
+# Example    optimiser.optimise ast
 global.optimise = (ast) -> optimiser.optimise ast
 
 # mocha-style suite/test/setup over jest's describe/it/beforeEach with a shared `this`.
 ctx = {}
 # jest rejects non-promise return values from describe/it callbacks; legacy bodies return whatever
 # their last expression was, so only promises are passed through.
+# Function · quiet
+# jest rejects non-promise return values from describe/it callbacks; legacy bodies return whatever
+# their last expression was, so only promises are passed through.
+# Condition    if result?.then? then result else undefined
+# Example    quiet fn
 quiet = (fn) -> (args...) ->
   result = fn.apply ctx, args
   if result?.then? then result else undefined
+# Function · global.suite
+# In harness, global.suite evaluates describe name, quiet fn.
+# Example    global.suite name, fn
 global.suite = (name, fn) -> describe name, quiet fn
-global.suite.skip = (name, fn) -> describe.skip name, quiet fn
+# Function · global.setup
+# In harness, global.setup evaluates beforeEach quiet fn.
+# Example    global.setup fn
 global.setup = (fn) -> beforeEach quiet fn
+# Function · global.teardown
+# In harness, global.teardown evaluates afterEach quiet fn.
+# Example    global.teardown fn
 global.teardown = (fn) -> afterEach quiet fn
+# Function · global.test
+# Adapt the legacy test registration call to the current runner so the original assertions still
+# execute.
+# Condition    if fn.length then it name, ((done) -> quiet(fn) done) else it name, quiet fn
+# Example    global.test name, fn
 global.test = (name, fn) ->
+  # Callback · it
+  # Handle it inside global.test with done.
+  # Example    if fn.length then it name, ((done) -> quiet(fn) done) else it name, quiet fn
   if fn.length then it name, ((done) -> quiet(fn) done) else it name, quiet fn
-global.test.skip = (name, fn) -> it.skip name, (->)
+# Function · global.test.only
+# Forward a focused test registration through the compatibility harness.
+# Condition    if fn.length then it.only name, ((done) -> quiet(fn) done) else it.only name, quiet fn
+# Example    it.only name, quiet fn
 global.test.only = (name, fn) ->
+  # Callback · it.only
+  # Handle it.only inside global.test.only with done.
+  # Example    if fn.length then it.only name, ((done) -> quiet(fn) done) else it.only name, quiet fn
   if fn.length then it.only name, ((done) -> quiet(fn) done) else it.only name, quiet fn

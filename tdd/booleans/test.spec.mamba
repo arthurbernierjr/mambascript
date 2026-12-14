@@ -1,17 +1,32 @@
+# MambaScript · test.spec.mamba
+# Exercise booleans through the MambaScript test runner.
+# Run    npm test -- --runInBand tdd/booleans/test.spec.mamba
+
 # I wanna be the best, i wanna be the best simple and plain
 # Thats why I play the game
 # To be the best you have to win
 # and that's what drives me
 
+# Function · eq
+# In test, eq evaluates expect(test is value).toBeTruthy().
+# Example    eq toString, true['toString']
 eq = (value, test)->
   expect(test is value).toBeTruthy()
 
+# Function · egal
+# Check a is b before continuing in booleans.
+# In the body    a isnt a and b isnt b
+# Example    egal a, b
 egal = (a, b) ->
   if a is b
     a isnt 0 or 1/a is 1/b
   else
     a isnt a and b isnt b
 
+# Function · arrayEgal
+# Check the observed result of array Egal with egal before test continues.
+# In the body    yes
+# Example    arrayEgal el, b[idx]
 arrayEgal = (a, b) ->
   if egal a, b then yes
   else if a instanceof Array and b instanceof Array
@@ -19,6 +34,9 @@ arrayEgal = (a, b) ->
     return no for el, idx in a when not arrayEgal el, b[idx]
     yes
 
+# Function · arrayEq
+# In test, arrayEq evaluates expect(arrayEgal(value, test)).toBeTruthy().
+# Example    arrayEq value, test
 arrayEq = (value, test) -> expect(arrayEgal(value, test)).toBeTruthy()
 
 ## Purpose
@@ -26,6 +44,9 @@ arrayEq = (value, test) -> expect(arrayEgal(value, test)).toBeTruthy()
 
 
 
+# Test · Booleans should be indexable
+# Setup    toString = Boolean::toString
+# Example    eq toString, true['toString']
 test "Booleans should be indexable", ->
   toString = Boolean::toString
 

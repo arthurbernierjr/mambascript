@@ -68,3 +68,15 @@ diff -ruN a/pegjs/bin/pegjs b/pegjs/bin/pegjs
    exitFailure();
  }
  
+diff -ruN a/pegjs/lib/compiler/passes/generate-code.js b/pegjs/lib/compiler/passes/generate-code.js
+--- a/pegjs/lib/compiler/passes/generate-code.js
++++ b/pegjs/lib/compiler/passes/generate-code.js
+@@ -733,6 +733,8 @@
+           ]
+         };
+ 
++    // Let a host specialize emission after register allocation, before template compilation.
++    if (options.configureTemplates) options.configureTemplates(sources, ast);
+     for (name in sources) {
+       templates[name] = Codie.template(sources[name].join('\n'));
+     }
