@@ -673,3 +673,18 @@ it 'collects declarations in lexical order across loops and closures', ->
       expect(Object.hasOwn(context, 'balance')).toBe no
       expect(code).toBe M.cs2js(source, {parser, optimise, bare: yes, typeCheck: 'warn'})
   return
+
+# Test · Plain printer comment boundaries
+# An adjusted block needs joined lines. Compact output should trim the
+# final line terminator without touching embedded newlines or comments.
+# Example    a multiline comment precedes value and a line comment follows.
+it 'keeps interior comment breaks and trims the last token in compact layout', ->
+  statement =
+    type: 'ExpressionStatement'
+    expression: {type: 'Identifier', name: 'value'}
+    leadingComments: [{type: 'Block', value: ' a\n  b '}]
+    trailingComments: [{type: 'Line', value: 'done'}]
+  program = {type: 'Program', body: [statement]}
+  format = {compact: yes, indent: {adjustMultilineComment: yes}}
+  output = require('../../lib/module').js program, {format}
+  expect(output).toBe "/* a\nb */\nvalue;//done"

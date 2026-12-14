@@ -46,6 +46,51 @@ parserChoice = (options) ->
     throw new Error "parser must be one of #{PARSERS.join ', '} (got #{name})"
   name
 
+# Blueprint · PlainFragment
+# The printer tests both ends of nested fragments many times for spacing.
+# Keep a string per fragment so each test can reuse its children's text.
+# Mapped output still uses SourceNode to retain every original location.
+# Example    make PlainFragment nothing, nothing, nothing, ['a', [' + ', 'b']]
+blueprint PlainFragment
+  # Constructor · PlainFragment
+  # Accept the same positional arguments as the printer's SourceNode.
+  # Example    the fourth argument can be a token or nested token lists.
+  constructor: (line, column, source, chunk) ->
+    @text = ''
+    @last = 0
+    @append chunk
+
+  # Method · append
+  # Retain the last token boundary to trim only the final leaf. The printer
+  # can supply null placeholders or empty strings, which add no token.
+  # Example    append ['x', ' ', 'y'] saves the start of y.
+  append: (part) ->
+    if Array.isArray part
+      @append child forEvery child in part
+    otherwise if part areYouA PlainFragment
+      @last = @text.length + part.last
+      @text += part.text
+    otherwise if typeof part is 'string' and part
+      @last = @text.length
+      @text += part
+    return
+
+  # Method · toString
+  # Read previously assembled text. Example    String fragment
+  toString: -> @text
+
+  # Method · join
+  # The printer joins comment fragments with an empty separator. They
+  # already have that representation. Example    fragment.join ''
+  join: -> this
+
+  # Method · replaceRight
+  # Match the printer's final-token edit without trimming earlier tokens.
+  # Example    fragment.replaceRight /\\s+$/, ''
+  replaceRight: (pattern, replacement) ->
+    @text = @text.slice(0, @last) + @text.slice(@last).replace(pattern, replacement)
+    this
+
 # Function · printTree
 # The printer returns plain text when name is absent. Only callers requesting a map
 # should pay for building and serializing mappings. Both paths use the same layout.
@@ -58,6 +103,7 @@ printTree = (jsAst, name, options = {}) ->
   targetName = options.sourceMapFile or (options.sourceMap and options.output and options.output.split(/[\\\/]/).pop())
   escodegen.generate jsAst,
     comment: not options.compact
+    plainFragment: PlainFragment
     sourceMapWithCode: yes
     sourceMap: name
     file: targetName or 'unknown'

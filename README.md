@@ -1,4 +1,4 @@
-![MambaScript 2.0 — code that reads like a sentence](https://raw.githubusercontent.com/arthurbernierjr/mambascript/master/docs/assets/mambascript-2.0.png)
+![MambaScript 2.0 — code that reads like a sentence](https://raw.githubusercontent.com/arthurbernierjr/mambascript/codex/2.x/docs/assets/mambascript-2.0.png)
 
 # MambaScript 2.0
 

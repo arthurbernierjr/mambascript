@@ -2178,7 +2178,7 @@
                 SourceNode = global.sourceMap.SourceNode;
             }
         } else {
-            SourceNode = SourceNodeMock;
+            SourceNode = options.plainFragment || SourceNodeMock;
         }
 
         switch (node.type) {

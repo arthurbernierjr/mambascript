@@ -282,9 +282,9 @@ measure = (name, checked, rounds) ->
       samples = trial states, language, checked
       forEvery sample, i in samples
         assert.deepEqual sample.report, baseline[i]
-        expected = if i is 0 then states[0].length otherwise if checked and i is 1 then 3 otherwise 1
+        expected = if i is 0 then states[0].length otherwise 1
         if large
-          expected = (if checked then [45, 9, 9, 2] otherwise [45, 1, 7, 1])[i]
+          expected = (if checked then [45, 2, 8, 1] otherwise [45, 1, 7, 1])[i]
         assert.equal sample.count, expected if language is 'mamba'
         row = results[labels[i]]
         row[language + 'Emitted'] = sample.count
