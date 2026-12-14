@@ -210,19 +210,28 @@ possibilitiesOf = (node) ->
     else
       # Gather names directly in source order. Most children introduce no
       # names, so avoid building and concatenating a list for each edge.
+      # Reuse a single child's immutable list. Only allocate storage
+      # when another branch contributes a binding to the same parent.
       result = noBindings
       forEvery field in node.childNodes when node[field]?
         if field in node.listMembers
           forEvery member in node[field]
             names = possibilitiesOf member
             if names.length
-              result = [] if result is noBindings
-              result.push name forEvery name in names
+              if result.length
+                combined ?= result.slice()
+                combined.push name forEvery name in names
+              otherwise
+                result = names
         otherwise
           names = possibilitiesOf node[field]
           if names.length
-            result = [] if result is noBindings
-            result.push name forEvery name in names
+            if result.length
+              combined ?= result.slice()
+              combined.push name forEvery name in names
+            otherwise
+              result = names
+      result = combined if combined
   result = nub result if result.length > 1
   envPossibilities.set node, result
   result

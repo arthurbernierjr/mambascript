@@ -360,52 +360,40 @@ assignmentTarget = (node) ->
   if (node.type is 'AssignmentExpression' and node.operator is '=') or node.type is 'ForInStatement' or node.type is 'ForOfStatement'
     node.left
 
-# Function · assignedIdentifiers
-# Gather targets into one list in source order. A generated wrapper can
-# write an outer binding, but a user function owns its declarations.
-# Example    Two assignments to total contribute two identifier references.
-assignedIdentifiers = (node, result) ->
+# Function · collectScope
+# Collect assignment targets and explicitly declared names in one pass.
+# A generated wrapper may assign an outer binding. Its own function
+# declarations stay local. Initializers may contain further assignments.
+# Example    Two writes to total retain the first Identifier for emission.
+collectScope = (node, targets, declared, inner = no) ->
   return unless node?.childNodes.length
-  return if (node.instanceof JS.FunctionExpression, JS.FunctionDeclaration) and not node.generated
+  kind = node.type
+  if kind is 'FunctionDeclaration' or kind is 'FunctionExpression'
+    declared.add node.id.name if kind is 'FunctionDeclaration' and not inner
+    return unless node.generated
+    inner = yes
+  otherwise if kind is 'VariableDeclarator'
+    declared.add node.id.name
   target = assignmentTarget node
-  result.push target if target and target.instanceof JS.Identifier
+  if target and target.type is 'Identifier' and not targets.has target.name
+    targets.set target.name, target
   forEvery field in node.childNodes when node[field]?
     if field in node.listMembers
-      assignedIdentifiers child, result forEvery child in node[field]
+      collectScope child, targets, declared, inner forEvery child in node[field]
     otherwise
-      assignedIdentifiers node[field], result
+      collectScope node[field], targets, declared, inner
   return
 
 # Function · requiredNames
-# Query a finished lexical scope once after its generated targets have
-# names. Deduplicate by spelling while keeping first-assignment order.
-# Example    Repeated assignments to total need one var declaration.
-requiredNames = (node) ->
-  targets = []
-  assignedIdentifiers node, targets
-  Array.from make Set (target.name forEvery target in targets)
-
-# `inner`: below a generated IIFE (a blueprint's wrapper, a collected loop) a function declaration
-# belongs to that IIFE, not to the scope being declared (the blueprint's name still needs its var)
-# Function · declaredNames
-# Accumulate declared spellings in source order. A user function owns its
-# body, while generated wrappers can contain declarations for this scope.
-# Example    declaredNames block returns ['count'] for a local count binding.
-declaredNames = (node, names = [], inner = no) ->
-  return names unless node?.childNodes.length
-  if node.instanceof JS.FunctionDeclaration
-    names.push node.id.name unless inner
-  otherwise if node.instanceof JS.VariableDeclarator
-    names.push node.id.name
-  otherwise
-    if node.instanceof JS.FunctionExpression
-      return names unless node.generated
-      inner = yes
-    forEvery field in node.childNodes when node[field]?
-      if field in node.listMembers
-        declaredNames child, names, inner forEvery child in node[field]
-      otherwise
-        declaredNames node[field], names, inner
+# After resolving temporaries, keep only new bindings in first-write order.
+# Example    A body that writes a parameter and a fresh total needs only total.
+requiredNames = (node, outer) ->
+  targets = make Map
+  declared = make Set
+  collectScope node, targets, declared
+  names = []
+  forEvery name from targets.keys() when not declared.has(name) and name not in outer
+    names.push name
   names
 
 # Function · collectIdentifiers
@@ -519,9 +507,7 @@ forceBlock = (node) ->
 # Example    declareTopLevelTemporaries jsAST, inScope
 declareTopLevelTemporaries = (program, inScope) ->
   return program unless program.instanceof JS.Program
-  declared = declaredNames program
-  needed = requiredNames program
-  undeclaredNames = difference (difference needed, declared), inScope
+  undeclaredNames = requiredNames program, inScope
   return program unless undeclaredNames.length
   # Callback · map
   # Turn each undeclared binding name into an identifier for the top-level declaration.
@@ -1057,14 +1043,10 @@ class exports.Compiler
 
       [].unshift.apply block, builtinDeclarations block, inScope, options
       # one declaration per name: a variable assigned twice at the top level is declared once
-      decls = []
-      seenNames = {}
-      targets = []
-      assignedIdentifiers statement, targets forEvery statement in block
-      forEvery d in targets
-        unless owns seenNames, d.name
-          seenNames[d.name] = yes
-          decls.push d
+      targets = make Map
+      declared = make Set
+      collectScope statement, targets, declared forEvery statement in block
+      decls = Array.from targets.values()
       if decls.length > 0
         if options.bare or options.modules is 'esm'
           block.unshift makeVarDeclaration decls
@@ -2582,10 +2564,8 @@ class exports.Compiler
             nsCounters: Object.assign {}, nsCounters
           usedSymbols.delete name forEvery name in added
           newNode.body = forceBlock newNode.body
-          undeclared = requiredNames @body
-          undeclared = difference undeclared, declaredNames @body
           alreadyDeclared = extendScope declaredSymbols, concatMap @params, collectIdentifiers
-          declNames = nub difference undeclared, alreadyDeclared
+          declNames = requiredNames @body, alreadyDeclared
           # Callback · map
           # Turn the resolved declaration names into JavaScript identifiers in scope order.
           # Example    new JS.Identifier name

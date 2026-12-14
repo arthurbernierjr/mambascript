@@ -23,7 +23,12 @@ exports = module.exports
       # Bind positional values in the same order as the printer schema.
       # Example    A single name argument supplies an Identifier's name.
       constructor: ->
-        this[prop] = arguments[i] forEvery prop, i in props
+        # Single-field nodes include identifiers, literals and expression
+        # statements. Construct them without entering the generic loop.
+        if props.length is 1
+          this[props[0]] = arguments[0]
+        otherwise
+          this[prop] = arguments[i] forEvery prop, i in props
       type: type
       childNodes: props
 
@@ -49,7 +54,7 @@ exports = module.exports
     obj.leadingComments = @leadingComments if @leadingComments?
     forEvery child in @childNodes
       value = this[child]
-      if child in @listMembers
+      if @listMembers.length and child in @listMembers
         # Allocate the final array once, including each omitted positional slot.
         items = make Array value.length
         forEvery member, index in value
@@ -65,7 +70,14 @@ exports = module.exports
         if @raw? then @offset + @raw.length else undefined
       ]
     if @raw? then obj.raw = @raw
-    obj[field] = this[field] forEvery field in @scalars
+    # These two common leaves always carry one scalar. Keep metadata
+    # insertion order identical to the generic serializer for source maps.
+    if @constructor is exports.Identifier
+      obj.name = @name
+    otherwise if @constructor is exports.Literal
+      obj.value = @value
+    otherwise
+      obj[field] = this[field] forEvery field in @scalars
     obj
 
 nodeData = [
