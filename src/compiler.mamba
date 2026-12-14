@@ -312,21 +312,22 @@ builtinGlobals = (options) ->
 # Example    scanBuiltins expression, reads, bindings   # obj.present reads only obj
 scanBuiltins = (node, reads, bindings, asValue = yes) ->
   return unless isNode node
-  if node.instanceof JS.Identifier
+  kind = node.type
+  if kind is 'Identifier'
     reads.add node.name if asValue
     return
   return unless node.childNodes.length
-  if node.instanceof JS.VariableDeclarator, JS.FunctionDeclaration
+  if kind is 'VariableDeclarator' or kind is 'FunctionDeclaration'
     bindings.add node.id.name
-  otherwise if ((node.instanceof JS.AssignmentExpression) and node.operator is '=') or (node.instanceof JS.ForInStatement, JS.ForOfStatement)
-    bindings.add node.left.name if node.left.instanceof JS.Identifier
-  if node.instanceof JS.FunctionExpression, JS.FunctionDeclaration
+  otherwise if assignmentTarget node
+    bindings.add node.left.name if node.left.type is 'Identifier'
+  if kind is 'FunctionExpression' or kind is 'FunctionDeclaration'
     forEvery param in node.params
       bindings.add name forEvery name in collectIdentifiers param
   forEvery field in node.childNodes when node[field]?
     readChild = asValue and not (
-      (field is 'property' and (node.instanceof JS.MemberExpression) and not node.computed) or
-      (field is 'key' and (node.instanceof JS.Property))
+      (field is 'property' and kind is 'MemberExpression' and not node.computed) or
+      (field is 'key' and kind is 'Property')
     )
     if field in node.listMembers
       scanBuiltins child, reads, bindings, readChild forEvery child in node[field]
@@ -2387,7 +2388,7 @@ class exports.Compiler
     # Function · CS.Identifier
     # Lower the Identifier syntax node into JavaScript while preserving the surrounding expression context.
     # Example    new JS.Identifier @data
-    [CS.Identifier, -> new JS.Identifier @data]
+    [CS.Identifier, emitIdentifier = -> new JS.Identifier @data]
     # Callback · CS.GenSym
     # Lower the GenSym syntax node into JavaScript while preserving the surrounding expression context.
     # Example    symbols = []
@@ -2407,7 +2408,7 @@ class exports.Compiler
     # Function · CS.Bool
     # Lower the Bool syntax node into JavaScript while preserving the surrounding expression context.
     # Example    return new JS.EmptyStatement if @nodeType is 'struct'
-    [CS.Bool, CS.Int, CS.Float, CS.String, ->
+    [CS.Bool, CS.Int, CS.Float, CS.String, emitLiteral = ->
       # a struct definition is carried by an Int node for the type walker; it leaves no code behind
       return new JS.EmptyStatement if @nodeType is 'struct'
       new JS.Literal @data
@@ -2464,35 +2465,40 @@ class exports.Compiler
       if this is ancestry[0]?.body and (ancestry[0].instanceof CS.Function, CS.BoundFunction)
         inScope = extendScope inScope, concatMap ancestry[0].parameters, beingDeclared
 
-      children = {}
-      # A terminal has no children to observe its ancestry. Leave its
-      # parent's stack in place and allocate each output list just once.
-      if @childNodes.length
-        ancestry.unshift this
-        forEvery childName in @childNodes when this[childName]?
-          child = this[childName]
-          if childName in @listMembers
-            items = children[childName] = make Array child.length
-            forEvery member, index in child
-              items[index] = walk.call member, rules, inScope, ancestry, options
-              inScope = scopeAfter inScope, member
-          otherwise
-            children[childName] = walk.call child, rules, inScope, ancestry, options
-            inScope = scopeAfter inScope, child
-        ancestry.shift()
-
-      children.inScope = inScope
-      children.ancestry = ancestry
-      children.options = options
-      # Function · children.compile
-      # Compile an additional child requested by a rule with the same scope, ancestry and compiler
-      # options.
-      # Example    compile @target.left
-      children.compile = (node) ->
-        walk.call node, rules, inScope, ancestry, options
-
+      # Built-in scalar rules only read their receiver. Compare handler
+      # identity to preserve the full context for user-defined overrides.
       emitter = rules[@className] orElse defaultRule
-      jsNode = emitter.call this, children
+      if emitter is emitIdentifier or emitter is emitLiteral
+        jsNode = emitter.call this
+      otherwise
+        children = {}
+        # A terminal has no children to observe its ancestry. Leave its
+        # parent's stack in place and allocate each output list just once.
+        if @childNodes.length
+          ancestry.unshift this
+          forEvery childName in @childNodes when this[childName]?
+            child = this[childName]
+            if childName in @listMembers
+              items = children[childName] = make Array child.length
+              forEvery member, index in child
+                items[index] = walk.call member, rules, inScope, ancestry, options
+                inScope = scopeAfter inScope, member
+            otherwise
+              children[childName] = walk.call child, rules, inScope, ancestry, options
+              inScope = scopeAfter inScope, child
+          ancestry.shift()
+
+        children.inScope = inScope
+        children.ancestry = ancestry
+        children.options = options
+        # Function · children.compile
+        # Compile an additional child requested by a rule with the same scope, ancestry and compiler
+        # options.
+        # Example    compile @target.left
+        children.compile = (node) ->
+          walk.call node, rules, inScope, ancestry, options
+
+        jsNode = emitter.call this, children
       jsNode.raw = @raw
       jsNode.line = @line
       jsNode.column = @column - 1 # Spidermonkey AST columns are 0-based

@@ -32,5 +32,9 @@ installHook = (automatic) ->
 # Install the CommonJS loader explicitly. Older callers can repeat the request.
 # Example    MambaScript.register()
 MambaScript.register = -> installHook no
+# Function · MambaScript.createProject
+# Load the incremental compiler only for hosts building a module graph.
+# Example    session = MambaScript.createProject()
+MambaScript.createProject = (options) -> require("./project").createProject options
 module.exports = MambaScript
 installHook yes

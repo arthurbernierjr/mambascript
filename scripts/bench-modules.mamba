@@ -1,6 +1,5 @@
 # Build the same typed applications as separate CommonJS modules. Exercise
-# fresh builds and edits with a real TS builder and an explicit MambaScript
-# file cache. Each trial executes every emitted graph outside the timer.
+# fresh builds and edits with both native incremental compilers. Each trial executes every emitted graph outside the timer.
 # Run    npm run bench:modules -- --verify
 # Run    npm run bench:modules -- --json results.json
 grab assert from 'node:assert/strict'
@@ -81,26 +80,75 @@ revisions = (name, files) ->
     states.push states.at(-1).map(edit)
   states
 
+# Function · network
+# Six branches settle independent inventories using a shared pricing service.
+# The registration dependency returns to pricing for side effects only, so no
+# module reads an uninitialized binding during CommonJS startup.
+# Example    network 'ts', 2 builds the revised currency contract.
+network = (extension, revision) ->
+  typed = extension is 'ts'
+  imports = if typed then 'import' otherwise 'grab'
+  files = []
+  entries = []
+  totals = []
+  change = revision >= 2
+  forEvery branch in [1..6]
+    prefix = 'branch' + branch
+    units = graph 'dispatch', extension
+    forEvery unit from units
+      id = prefix + unit.id
+      source = unit.source.replaceAll "'./", "'./" + prefix
+      deps = unit.deps.map (dep) -> prefix + dep
+      if unit.id is 'main'
+        # Give each branch a separate inventory. Edit a single order last.
+        source = source.replace 'price: 250', 'price: ' + (250 + branch)
+        if revision >= 3 and branch is 4
+          source = source.replace 'units: 3', 'units: 1'
+        label = 'sales' + branch
+        entries.push imports + ' {' + label + "} from './" + id + "'"
+        totals.push label
+        deps.push 'pricing'
+        argument = if change then 'String(report.revenue)' otherwise 'report.revenue'
+        call = 'net(' + argument + ')'
+        sale = if typed then 'export const ' + label + ': number = ' + call + ';' otherwise label + ' :: Int = ' + call + '\nshare {' + label + '}'
+        source = imports + " {net} from './pricing'\n" + source.replace(/present[ (]report[);]*/g, sale)
+      files.push {id, source, deps}
+  fee = if revision then 12 otherwise 10
+  if typed
+    kind = if change then 'string' otherwise 'number'
+    price = "import {fee} from './fees'\nexport function net(value: " + kind + "): number { return Number(value) - fee; }"
+    rules = "import './pricing'\nexport const fee: number = " + fee + ';'
+    entries.push 'declare function present(value: unknown): void;'
+  otherwise
+    kind = if change then 'String' otherwise 'Int'
+    price = "grab {fee} from './fees'\nnet = (value :: " + kind + ") :: Int -> Number(value) - fee\nshare {net}"
+    rules = "grab './pricing'\nfee :: Int = " + fee + "\nshare {fee}"
+  files.push {id: 'pricing', source: price, deps: ['fees']}
+  files.push {id: 'fees', source: rules, deps: ['pricing']}
+  entries.push 'present([' + totals.join(', ') + '])'
+  files.push {id: 'main', source: entries.join('\n'), deps: ('branch' + i + 'main' forEvery i in [1..6])}
+  files
+
 # Function · compileFiles
-# Both unchecked compilers reuse unchanged output. For strict MambaScript
-# rebuild all transitive consumers of an edit in dependency order.
-# Example    An invoice edit rebuilds invoiceFor, settle and main.
+# Use the shipped project API for both MambaScript modes. TypeScript's
+# unchecked path reuses unchanged transpileModule results.
+# Example    compileFiles session, files, 'mamba', yes returns emitted count.
 compileFiles = (session, files, language, checked) ->
-  affected = make Set()
-  forEvery file from files
-    {id, source, deps} = file
-    if session.sources.get(id) is source and not (checked and deps.some (dep) -> affected.has dep)
-      keepGoing
-    affected.add id
-    if language is 'ts'
-      code = ts.transpileModule(source, {compilerOptions: settings, fileName: id + '.ts'}).outputText
-    otherwise
-      typeCheck = if checked then 'error' otherwise 'off'
-      tree = api.parse source, {raw: yes, optimise: yes, typeCheck, filename: id + '.mamba'}
-      code = api.js api.compile(tree, {bare: yes, modules: 'cjs'})
+  if language is 'mamba'
+    session.project or= api.createProject {typeCheck: (if checked then 'error' otherwise 'off')}
+    sources = make Map()
+    sources.set file.id + '.mamba', file.source forEvery file from files
+    result = session.project.build sources
+    forEvery id from result.emitted
+      session.output.set path.basename(id, '.mamba'), result.output.get(id)
+    return result.emitted.length
+  count = 0
+  forEvery {id, source} from files when session.sources.get(id) isnt source
+    code = ts.transpileModule(source, {compilerOptions: settings, fileName: id + '.ts'}).outputText
     session.output.set id, code
     session.sources.set id, source
-  affected.size
+    count += 1
+  count
 
 libs = make Map()
 # Function · checkedTS
@@ -188,7 +236,8 @@ trial = (states, language, checked) ->
     elapsed = performance.now() - start
     assert.equal session.output.size, files.length
     report = execute session.output
-    if samples.length
+    # A contract migration deliberately preserves revenue.
+    if samples.length and not (files.length > 40 and samples.length is 2)
       assert.notDeepEqual report, samples.at(-1).report
     samples.push {elapsed, report, count}
   samples
@@ -198,25 +247,32 @@ trial = (states, language, checked) ->
 # alternating trial pairs with no application state shared across trials.
 # Example    measure 'planner', yes, 9 returns the three median ratios.
 measure = (name, checked, rounds) ->
-  ms = revisions name, graph(name, 'mamba')
-  tsStates = revisions name, graph(name, 'ts')
+  large = name is 'network'
+  if large
+    ms = (network 'mamba', i forEvery i in [0..3])
+    tsStates = (network 'ts', i forEvery i in [0..3])
+  otherwise
+    ms = revisions name, graph(name, 'mamba')
+    tsStates = revisions name, graph(name, 'ts')
   # Function · edges
   # Verify module names and dependency order before compiling.
   # Example    edges ms[0] describes the unedited import graph.
   edges = (files) -> files.map (file) -> [file.id, file.deps]
-  assert.deepEqual edges(ms[0]), edges(tsStates[0])
+  forEvery version, i in ms
+    assert.deepEqual edges(version), edges(tsStates[i])
   baseline = []
   forEvery files from ms
     baseline.push trial([files], 'mamba', checked)[0].report
   # Check against the original single-module service as well as the other
   # compiler. Both sets of imports must produce the complete report.
-  input = fs.readFileSync path.join(dir, name + '.mamba'), 'utf8'
-  reference = api.cs2js input, {bare: yes, typeCheck: 'error'}
-  assert.deepEqual baseline[0], execute(make Map [['main', reference]])
+  unless large
+    input = fs.readFileSync path.join(dir, name + '.mamba'), 'utf8'
+    reference = api.cs2js input, {bare: yes, typeCheck: 'error'}
+    assert.deepEqual baseline[0], execute(make Map [['main', reference]])
   forEvery files, i in tsStates
     assert.deepEqual trial([files], 'ts', checked)[0].report, baseline[i]
   results = {}
-  labels = ['full', 'dependency', 'entry']
+  labels = if large then ['full', 'cycle', 'interface', 'order'] otherwise ['full', 'dependency', 'entry']
   forEvery label from labels
     results[label] = {mamba: [], ts: []}
   forEvery round in [0..rounds]
@@ -227,6 +283,8 @@ measure = (name, checked, rounds) ->
       forEvery sample, i in samples
         assert.deepEqual sample.report, baseline[i]
         expected = if i is 0 then states[0].length otherwise if checked and i is 1 then 3 otherwise 1
+        if large
+          expected = (if checked then [45, 9, 9, 2] otherwise [45, 1, 7, 1])[i]
         assert.equal sample.count, expected if language is 'mamba'
         row = results[labels[i]]
         row[language + 'Emitted'] = sample.count
@@ -244,7 +302,7 @@ measure = (name, checked, rounds) ->
 
 rounds = if process.argv.includes('--verify') then 0 otherwise 9
 results = {typescript: ts.version, node: process.version, rounds}
-forEvery name from ['dispatch', 'planner']
+forEvery name from ['dispatch', 'planner', 'network']
   unchecked = measure name, no, rounds
   checked = measure name, yes, rounds
   results[name] = {unchecked, checked}

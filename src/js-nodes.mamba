@@ -27,6 +27,9 @@ exports = module.exports
         # statements. Construct them without entering the generic loop.
         if props.length is 1
           this[props[0]] = arguments[0]
+        otherwise if props.length is 2
+          this[props[0]] = arguments[0]
+          this[props[1]] = arguments[1]
         otherwise
           this[prop] = arguments[i] forEvery prop, i in props
       type: type

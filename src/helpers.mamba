@@ -180,10 +180,10 @@ possibilitiesOf = (node) ->
   kind = node.className
   consider
     when kind is 'AssignOp'
-      result = concat [
-        beingDeclared node.assignee
-        possibilitiesOf node.expression
-      ]
+      # A simple assignment normally introduces just its target.
+      result = beingDeclared node.assignee
+      inner = possibilitiesOf node.expression
+      result = result.concat inner if inner.length
     when kind is 'Class'
       result = concat [
         beingDeclared node.nameAssignee

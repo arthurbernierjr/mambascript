@@ -1,0 +1,119 @@
+# Exercise the shipped incremental API using in-memory source snapshots.
+# Run    npm test -- --runInBand tdd/project.spec.mamba
+{createProject} = require '../lib/module'
+
+# Function · sample
+# Each test owns a provider, an aliased consumer and an independent file.
+# Example    sample() creates a complete three-module snapshot.
+sample = ->
+  make Map [
+    ['main.mamba', "grab {price: total} from './lib/cart'\nz :: Int = total 4"]
+    ['lib/cart.mamba', 'price = (x :: Int) :: Int -> x + 1\nshare {price}']
+    ['alone.mamba', "present 'unchanged'"]
+  ]
+
+# Suite · Project snapshots
+# A failed edit cannot poison an unchanged module or an earlier output map.
+# Example    build the same graph twice, then change only a provider.
+describe 'incremental compilation', ->
+  # Test · Cache isolation and recovery
+  # A relation between files must survive a failed rebuild and a retry.
+  # Example    changing price to accept a String rejects its Int caller.
+  test 'tracks dependencies, reports the consumer and rolls back on error', ->
+    project = createProject()
+    files = sample()
+    first = project.build files
+    expect(first.emitted).toEqual ['lib/cart.mamba','main.mamba','alone.mamba']
+    first.output.clear()
+    expect(project.build(files).output.size).toBe 3
+    files.set 'lib/cart.mamba', "price = (x :: String) :: Int -> 4\nshare {price}"
+    expect(-> project.build files).toThrow /main.mamba:2.*expected String/
+    expect(project.build(sample()).emitted).toEqual []
+    files.set 'lib/cart.mamba', "price = (x :: Int) :: String -> 'four'\nshare {price}"
+    expect(-> project.build files).toThrow /main.mamba:2.*String/
+    files.set 'lib/cart.mamba', "price = (x :: Int) :: Int -> x + 3\nshare {price}"
+    expect(project.build(files).emitted).toEqual ['lib/cart.mamba','main.mamba']
+    files.delete 'alone.mamba'
+    expect(project.build(files).output.size).toBe 2
+    files.delete 'lib/cart.mamba'
+    expect(-> project.build files).toThrow /missing module/
+
+  # Test · Circular dependency
+  # Declare both signatures before checking the back edge. No code runs here.
+  # Example    a negative edit in a cycle must still check the opposite call.
+  test 'terminates cycles and checks their back edges', ->
+    project = createProject()
+    files = make Map [
+      ['a.mamba', "grab {g} from './b'\nf = (n :: Int) :: Int -> g n\nshare {f}"]
+      ['b.mamba', "grab {f} from './a'\ng = (n :: Int) :: Int -> f n\nshare {g}"]
+    ]
+    expect(project.build(files).emitted.length).toBe 2
+    files.set 'b.mamba', "grab {f} from './a'\ng = (n :: Int) :: Int -> f 'x'\nshare {g}"
+    expect(-> project.build files).toThrow /expected Int/
+    files.set 'a.mamba', "grab {g} from './b'\nf = 1\nshare {f}"
+    expect(-> project.build files).toThrow /explicit type/
+
+  # Test · Record contracts
+  # The imported Stock is owned by its provider, even when the consumer
+  # defines a different Stock. A string ID must still fail.
+  # Example    price {id: 1} succeeds.
+  test 'resolves imported struct shapes without capturing local names', ->
+    project = createProject()
+    files = sample()
+    files.set 'lib/cart.mamba', "struct Stock\n  id :: Int\nprice = (row :: Stock) :: Int -> row.id\nshare {price}"
+    files.set 'main.mamba', "grab {price} from './lib/cart'\nstruct Stock\n  id :: String\nprice {id: 1}"
+    expect(project.build(files).emitted.length).toBe 3
+    files.set 'main.mamba', "grab {price} from './lib/cart'\nprice {id: 'bad'}"
+    expect(-> project.build files).toThrow /Stock/
+
+  # Test · Graph validation
+  # Refuse ambiguous paths and unsupported exports with a focused message.
+  # Example    a provider removing price invalidates its named consumer.
+  test 'rejects invalid snapshots and export declarations', ->
+    expect(-> createProject {typeCheck: 'maybe'}).toThrow /typeCheck/
+    project = createProject()
+    files = sample()
+    forEvery [src, reason] from [
+      ['other = 1\nshare {other}', /does not export/]
+      ['share {unknownFn}', /unknown binding/]
+      ['share {other: 3}', /Bind exported/]
+      ['share 1', /named local/]
+      ["share {price} from './more'", /named local/]
+    ]
+      files.set 'lib/cart.mamba', src
+      expect(-> project.build files).toThrow reason
+    files = sample()
+    files.set 'main.mamba', "grab cart from './lib/cart'"
+    expect(-> project.build files).toThrow /named import/
+    expect(-> project.build [['main', '']]).toThrow /normalized/
+    expect(-> project.build [['./x.mamba', '']]).toThrow /normalized/
+    expect(-> project.build [['x.mamba', ''], ['x.mamba','']]).toThrow /unique/
+
+  # Test · Unchecked edits
+  # Skip type diagnostics but still parse, link and emit every change.
+  # Example    a side-effect import needs no contract.
+  test 'unchecked rebuild emits the edited file alone', ->
+    project = createProject {typeCheck: 'off', parser: 'fast'}
+    files = sample()
+    files.set 'hook.mamba', "grab './main'\ngrab fs from 'node:fs'"
+    expect(project.build(files).emitted.length).toBe 4
+    files.set 'lib/cart.mamba', "price :: String = 1\nshare {price}"
+    expect(project.build(files).emitted).toEqual ['lib/cart.mamba']
+    expect(createProject().build(make Map([['empty.mamba', '']])).output.size).toBe 1
+
+  # Test · Partial signatures and strict warnings
+  # Keep untyped arguments gradual while checking later typed parameters.
+  # Example    a side-effect import still requires the provider to exist.
+  test 'strict mode retains warnings and checks partially typed calls', ->
+    original = process.env.MAMBA_PARSER
+    process.env.MAMBA_PARSER = 'fast'
+    attempt
+      project = createProject()
+    regardless
+      if original exists then process.env.MAMBA_PARSER = original otherwise delete process.env.MAMBA_PARSER
+    files = sample()
+    files.set 'lib/cart.mamba', "price = (a, b :: Int) :: Int -> b\nshare {price}"
+    files.set 'main.mamba', "grab './alone'\ngrab {price} from './lib/cart'\nprice 'item', 2"
+    expect(project.build(files).emitted.length).toBe 3
+    files.set 'main.mamba', "emit value: 2 if no"
+    expect(-> project.build files).toThrow /main.mamba/

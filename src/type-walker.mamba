@@ -1509,7 +1509,13 @@ walkGeneric = (node, scope) ->
 # Function · walkModuleSyntax
 # Imports and exports carry the expression the checker needs in their CJS form.
 # Example    a share statement checks the value being exported.
-walkModuleSyntax = (node, scope) -> walk node.cjs, scope
+walkModuleSyntax = (node, scope) ->
+  # A project already resolved these imports to checked provider signatures.
+  if node.projectBindings
+    scope.addType shape forEvery shape from node.projectTypes.values()
+    scope.addVar binding forEvery binding from node.projectBindings
+    return
+  walk node.cjs, scope
 
 # Function · visitorFor
 # Match specific syntax before broader node families. Each visitor still
