@@ -2,12 +2,14 @@
 
 # MambaScript 2.0
 
-**Typed, sentence-like JavaScript. Zero dependencies.**
+**Write code you can read out loud. Compile it to JavaScript.**
+
+Maintained by [Code Come Up](https://codecomeup.com), a technical education lab by Big Poppa Code.
 
 MambaScript is a compile-to-JavaScript language with indentation-based syntax
 and a vocabulary designed to read like plain language: `blueprint`, `forEvery`,
 `also`, `thanos`, `waitForIt`, `attempt … onFail … regardless`. Optional type
-annotations are checked at compile time and *warn* rather than nag. The compiler,
+annotations are checked at compile time and report warnings by default. Use `--strict` to stop a build on type errors. The compiler,
 its JavaScript printer, source maps, a standard library (`_`), an HTML template
 engine (MambaView) and a React element builder (Decision) all ship in one
 package with no runtime dependencies.
@@ -49,8 +51,8 @@ Use **Node.js 22.11 or newer** for the application starters. The compiler itself
 supports Node.js 18 or newer.
 
 ```bash
-npx create-mamba-app@latest --template static --yes my-site
-npx create-mamba-app@latest --template fullstack --yes my-app
+npx @codecomeup/create-mamba-app@2.0.2 --template static --yes my-site
+npx @codecomeup/create-mamba-app@2.0.2 --template fullstack --yes my-app
 ```
 
 Choose one, enter its directory, and run `npm run dev`. The static starter has
@@ -60,7 +62,7 @@ MambaScript branding, plain CSS, tests and strict compilation checks. Add your
 own application features as you build.
 
 The separate `api` template includes resource routes and authentication.
-See [create-mamba-app](https://www.npmjs.com/package/create-mamba-app) for options.
+See [@codecomeup/create-mamba-app](https://www.npmjs.com/package/@codecomeup/create-mamba-app) for options.
 `mamba init my-app` creates a smaller command-line project with a first test.
 
 ## Editor support

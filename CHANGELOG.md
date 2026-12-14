@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased · 2.0.2-candidate-1
+## 2.0.2
+
+- Build multi-file CommonJS projects with `createProject()`. Check local imports, forwarded names and record shapes. Reuse unchanged modules until a public signature changes.
+- Reuse printed fragments in plain JavaScript output while keeping the original source map generator.
 
 - Preserve property reads that can invoke getters or throw, and loop bindings used after iteration, when optimization is enabled.
 - Keep a matched `consider` arm from falling through when its final conditional produces no value.
