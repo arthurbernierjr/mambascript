@@ -1,3 +1,7 @@
+> **Deprecated branch**
+>
+> Development has moved to [`codex/2.x`](https://github.com/arthurbernierjr/mambascript/tree/codex/2.x). Use that branch for new work and pull requests. This branch remains available for existing links and older versions.
+
 ![MambaScript 2.0 — code that reads like a sentence](https://raw.githubusercontent.com/arthurbernierjr/mambascript/master/docs/assets/mambascript-2.0.png)
 
 # MambaScript 2.0
