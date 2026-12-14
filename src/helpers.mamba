@@ -232,7 +232,10 @@ possibilitiesOf = (node) ->
             otherwise
               result = names
       result = combined if combined
-  result = nub result if result.length > 1
+  # Larger blocks can declare hundreds of names. Preserve first-seen
+  # order without searching the entire prefix for every declaration.
+  if result.length > 1
+    result = if result.length > 24 then Array.from(make Set(result)) otherwise nub result
   envPossibilities.set node, result
   result
 

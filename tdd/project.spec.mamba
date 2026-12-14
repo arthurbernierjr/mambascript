@@ -32,7 +32,7 @@ describe 'incremental compilation', ->
     files.set 'lib/cart.mamba', "price = (x :: Int) :: String -> 'four'\nshare {price}"
     expect(-> project.build files).toThrow /main.mamba:2.*String/
     files.set 'lib/cart.mamba', "price = (x :: Int) :: Int -> x + 3\nshare {price}"
-    expect(project.build(files).emitted).toEqual ['lib/cart.mamba','main.mamba']
+    expect(project.build(files).emitted).toEqual ['lib/cart.mamba']
     files.delete 'alone.mamba'
     expect(project.build(files).output.size).toBe 2
     files.delete 'lib/cart.mamba'
@@ -78,7 +78,7 @@ describe 'incremental compilation', ->
       ['share {unknownFn}', /unknown binding/]
       ['share {other: 3}', /Bind exported/]
       ['share 1', /named local/]
-      ["share {price} from './more'", /named local/]
+      ["share {price} from './more'", /missing module/]
     ]
       files.set 'lib/cart.mamba', src
       expect(-> project.build files).toThrow reason
@@ -117,3 +117,55 @@ describe 'incremental compilation', ->
     expect(project.build(files).emitted.length).toBe 3
     files.set 'main.mamba', "emit value: 2 if no"
     expect(-> project.build files).toThrow /main.mamba/
+
+  # Test · Default contracts
+  # A private edit can skip the caller, but changing the argument must
+  # invalidate it even after a cached build. Example    price 1
+  test 'checks default bindings and recovers after a rejected edit', ->
+    files = sample()
+    files.set 'main.mamba', "grab price from './lib/cart'\nprice 1"
+    files.set 'lib/cart.mamba', "cost = (x :: Int) :: Int -> x\nshare cost"
+    project = createProject()
+    project.build files
+    files.set 'lib/cart.mamba', "\n\ncost = (x :: Int) :: Int -> x + 1\nshare cost"
+    expect(project.build(files).emitted).toEqual ['lib/cart.mamba']
+    files.set 'lib/cart.mamba', "cost = (x :: String) :: Int -> 1\nshare cost"
+    expect(-> project.build files).toThrow /main.mamba.*String/
+    files.set 'lib/cart.mamba', "\n\ncost = (x :: Int) :: Int -> x + 1\nshare cost"
+    expect(project.build(files).emitted).toEqual []
+
+  # Test · Barrels
+  # Forward a provider-owned record twice. Changing only a field type
+  # must reach the caller. Example    shop.price {id: 1}
+  test 'propagates record edits through named and wildcard exports', ->
+    project = createProject()
+    files = sample()
+    files.set 'main.mamba', "grab * as shop from './shop'\nshop.price {id: 1}"
+    files.set 'shop.mamba', "share * from './index'"
+    files.set 'index.mamba', "share {price} from './lib/cart'"
+    files.set 'lib/cart.mamba', "struct Stock\n  id :: Int\nprice = (x :: Stock) :: Int -> 1\nshare {price}"
+    expect(project.build(files).emitted.length).toBe 5
+    files.set 'lib/cart.mamba', "struct Stock\n  id :: String\nprice = (x :: Stock) :: Int -> 1\nshare {price}"
+    expect(-> project.build files).toThrow /main.mamba.*Stock/
+    files.set 'main.mamba', "grab * as shop from './shop'\nshop.typo 2"
+    expect(-> project.build files).toThrow /typo/
+
+  # Test · Invalid module patterns
+  # Reject mismatched CommonJS shapes before producing a snapshot.
+  # Example    grab {price} cannot destructure a default function.
+  test 'reports unsupported combinations at the importing module', ->
+    project = createProject()
+    files = sample()
+    files.set 'lib/cart.mamba', "price = (x :: Int) :: Int -> x\nshare price"
+    forEvery [src, reason] from [
+      ["share * from 'external'", /relative path/]
+      ["share * from './lib/cart'", /require named/]
+      ["grab * as cart from './lib/cart'", /default import/]
+      ["grab {price} from './lib/cart'", /named import/]
+      ["f = 1\nshare f\nshare {f}", /cannot mix/]
+    ]
+      files.set 'main.mamba', src
+      expect(-> project.build files).toThrow reason
+    files = sample()
+    files.set 'main.mamba', "grab {price: {nested}} from './lib/cart'"
+    expect(-> project.build files).toThrow /simple alias/

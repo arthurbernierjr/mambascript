@@ -1308,7 +1308,9 @@ Contextual (usable as a name elsewhere): `from`.
 
 Use `createProject()` in a Node build tool. Pass the complete set of inputs
 on every build as a Map from normalized POSIX filenames to source strings.
-Only edited modules and their consumers need to be recompiled. The returned
+A body-only edit rebuilds the edited module and any partners in its import
+cycle. A changed export type also rechecks consumers. Propagation stops at
+a module whose public types stayed the same. The returned
 `output` is a new Map keyed by source filename, with CommonJS code as each
 value. The `emitted` array names the modules rebuilt during this call.
 
@@ -1331,13 +1333,16 @@ Use extensionless relative imports. The builder never reads, writes or runs
 application code. Removing a filename removes its output. A missing provider,
 syntax error or strict diagnostic leaves the last successful snapshot intact.
 
-The default mode checks static local named imports, aliases, function
-arguments and returns, and record shapes. Give cycle participants explicit
-types. A type-safe graph can still read an uninitialized CommonJS export at
-runtime. Avoid eager reads across cycles. External package imports use the
-ordinary single-file rules. Default exports, re-export syntax, namespace
-bindings and computed exports are outside this project's named contract
-format. Dynamic imports and handwritten require calls do not establish
+The default mode checks static local imports, aliases, function arguments,
+returns and record shapes. Use `share {price}` with a named import or
+`grab * as cart from './cart'`. Forward named bindings with
+`share {price} from './cart'` or `share * from './cart'`. To export just one
+function, pair `share price` with `grab price from './cart'`. Keep default
+and named exports separate. Bind computed expressions to a name first.
+
+Give cycle participants explicit types. A type-safe graph can still read an
+uninitialized CommonJS export at runtime. Avoid eager reads across cycles.
+External package imports use the ordinary single-file rules. Dynamic imports and handwritten require calls do not establish
 dependency edges. The cache lives in the session and is discarded when the
 process exits. Use `createProject {typeCheck: 'off'}` for source-only
 invalidation without checking imported signatures.

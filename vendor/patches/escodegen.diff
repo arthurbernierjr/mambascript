@@ -314,7 +314,7 @@
          sourceMap = options.sourceMap;
          extra = options;
  
-@@ -2010,7 +2173,7 @@
+@@ -2010,12 +2173,12 @@
              if (!exports.browser) {
                  // We assume environment is node.js
                  // And prevent from including source-map by browserify
@@ -323,6 +323,12 @@
              } else {
                  SourceNode = global.sourceMap.SourceNode;
              }
+         } else {
+-            SourceNode = SourceNodeMock;
++            SourceNode = options.plainFragment || SourceNodeMock;
+         }
+ 
+         switch (node.type) {
 @@ -2029,6 +2192,11 @@
          case Syntax.EmptyStatement:
          case Syntax.ExpressionStatement:

@@ -20,17 +20,24 @@ describe = (id, source, parser) ->
   signatures = make Map()
   declarations = make Map()
   shapes = make Map()
+  primary = no
   forEvery node from tree.body?.statements or []
     if node.nodeType is 'struct'
       shapes.set node.name.identifier.typeRef, node.expr
-    otherwise if node.className is 'Grab'
+    otherwise if node.className is 'Grab' or (node.className is 'Share' and node.source)
       ref = node.source.data
       if /^\.\.?\//.test ref
         target = path.join path.dirname(id), ref
         target += '.mamba' unless target.endsWith '.mamba'
         links.push {target, node}
+      otherwise if node.className is 'Share'
+        panic make Error "#{id}:#{node.line} Re-export a local module by relative path."
     otherwise if node.className is 'Share'
-      if node.source or not isNamedShare(node.expression)
+      if node.expression.className is 'Identifier'
+        primary = yes
+        names.set 'default', node.expression.data
+        keepGoing
+      unless isNamedShare node.expression
         panic make Error "#{id}:#{node.line} Use named local exports in a project, e.g. share {cost}."
       forEvery member from node.expression.members
         unless member.expression.className is 'Identifier'
@@ -38,9 +45,11 @@ describe = (id, source, parser) ->
         names.set member.key.data, member.expression.data
     otherwise if node.className is 'AssignOp'
       declarations.set node.assignee.data, node.assignee.typeAnnotation or node.expression.typeAnnotation
+  if primary and names.size > 1
+    panic make Error "#{id} cannot mix default and named exports."
   forEvery [key, local] from names
     signatures.set key, declarations.get(local)
-  {id, source, tree, links, names, signatures, shapes}
+  {id, source, tree, links, names, signatures, shapes, primary}
 
 # Function · imported
 # Qualify record types on a copied contract. A consumer can have a local
@@ -55,7 +64,7 @@ imported = (contract, provider, records) ->
     if annotation?.nodeType is 'identifier'
       name = annotation.identifier.typeRef
       if provider.shapes.has name
-        label = provider.id + '#' + name
+        label = if name.includes('#') then name otherwise provider.id + '#' + name
         annotation.identifier.typeRef = label
         unless records.has label
           shape = cloneDeep provider.shapes.get(name)
@@ -73,48 +82,140 @@ imported = (contract, provider, records) ->
   qualify value
   value
 
+# Function · contractFor
+# Copy a provider signature into the consumer and register its record types.
+# Example    contractFor provider, 'price', records, 'main.mamba:1'
+contractFor = (provider, key, records, location) ->
+  unless provider.signatures.has key
+    panic make Error "#{location} #{provider.id} does not export #{key}."
+  contract = provider.signatures.get key
+  unless contract
+    panic make Error "#{location} Declare an explicit type for #{key} in #{provider.id}."
+  imported contract, provider, records
+
+# Function · bindModule
+# Mirror CommonJS binding semantics. Namespace imports are closed records.
+# Forwarded names keep the provider's qualified types across barrel modules.
+# Example    grab * as billing from './billing' checks billing.price calls.
+bindModule = (unit, node, provider, records) ->
+  location = "#{unit.id}:#{node.line}"
+  # Function · read
+  # Resolve an exported name in this import's source location.
+  # Example    read 'net' reports a removed function at its import.
+  read = (key) -> contractFor provider, key, records, location
+  if node.className is 'Share'
+    if unit.primary or provider.primary
+      panic make Error "#{location} Re-exports require named exports."
+    keys = if node.isAll then provider.signatures.keys() otherwise (member.key.data forEvery member from node.expression.members)
+    forEvery key from keys
+      unit.signatures.set key, read(key)
+    return
+  pattern = node.assignee
+  return unless pattern
+  node.projectTypes = records
+  node.projectBindings = []
+  # Function · bind
+  # Use the same variable records as a local type annotation.
+  # Example    bind 'total', read('price') types a local alias.
+  bind = (name, typeAnnotation) ->
+    node.projectBindings.push {nodeType: 'variable', identifier: {typeRef: name}, typeAnnotation}
+  if node.isNamespace
+    if provider.primary
+      panic make Error "#{location} Use the default import for #{provider.id}."
+    properties = []
+    forEvery key from provider.signatures.keys()
+      properties.push {identifier: {typeRef: key}, typeAnnotation: read(key)}
+    bind pattern.data, {nodeType: 'members', closed: yes, identifier: {typeRef: provider.id}, properties}
+  otherwise if pattern.className is 'Identifier'
+    unless provider.primary
+      panic make Error "#{location} Use a named import from #{provider.id}."
+    bind pattern.data, read('default')
+  otherwise
+    unless isNamedShare(pattern) and not provider.primary
+      panic make Error "#{location} Expected a named import."
+    forEvery member from pattern.members
+      unless member.expression.className is 'Identifier'
+        panic make Error "#{location} Import a name or a simple alias."
+      bind member.expression.data, read(member.key.data)
+  return
+
+# Function · semanticField
+# Locations and source spelling are irrelevant to consumers. Keep every
+# type flag, argument and property even for nested and recursive records.
+# Example    moving a declaration down a line leaves the key unchanged.
+semanticField = (name, value) ->
+  unless name in ['line', 'column', 'offset', 'raw']
+    value
+
 # Function · checkModule
-# Bind imported contracts to local names, including aliases. Copy annotations
-# because the ordinary walker specializes them as it visits call sites.
-# Example    grab {cost: price} from './cart' checks calls to price.
+# Walk the updated module with its imports installed. Only reachable export
+# contracts enter the comparison, so changing private code stays local.
+# Example    changing a price calculation preserves its Int -> Int contract.
 checkModule = (unit, modules) ->
   {id, tree} = unit
-  forEvery {target, node} from unit.links when node.assignee
-    unless isNamedShare node.assignee
-      panic make Error "#{id}:#{node.line} Use a named import from #{target}."
-    available = modules.get(target).signatures
-    node.projectBindings = []
+  forEvery {target, node} from unit.links
     records = make Map()
-    forEvery member from node.assignee.members
-      key = member.key.data
-      unless available.has key
-        panic make Error "#{id}:#{node.line} #{target} does not export #{key}."
-      contract = available.get key
-      unless contract and member.expression.className is 'Identifier'
-        panic make Error "#{id}:#{node.line} Declare an explicit type for #{key} in #{target} and import it by name."
-      node.projectBindings.push
-        nodeType: 'variable'
-        identifier: {typeRef: member.expression.data}
-        typeAnnotation: imported contract, modules.get(target), records
-    node.projectTypes = records
+    bindModule unit, node, modules.get(target), records
+    forEvery [name, shape] from records
+      unit.shapes.set name, shape
   reporter.clean()
   root = require('./type-walker').checkNodes tree
   reporter.errors.push item forEvery item from reporter.warnings
   if reporter.has_errors()
     message = reporter.report {file: id, source: tree.sourceText}
     panic make TypeError message, reporter.errors.slice(), id
-  forEvery name from unit.shapes.keys()
+  forEvery name from unit.shapes.keys() when not name.includes('#')
     unit.shapes.set name, root.getTypeByString(name)
   forEvery [key, local] from unit.names
     binding = root.getVar local
     unless binding
       panic make Error "#{id} exports an unknown binding #{local}."
     unit.signatures.set key, binding.typeAnnotation
+  outward = make Map()
+  signatures = []
+  forEvery [key, contract] from unit.signatures
+    signatures.push [key, imported(contract, unit, outward)]
+  unit.surface = JSON.stringify [unit.primary, signatures, Array.from(outward)], semanticField
   return
 
+# Function · components
+# Tarjan's algorithm emits providers before consumers. Recheck every member
+# of a circular group together so a back edge cannot retain stale types.
+# Example    a -> b -> a produces one group, followed by their importers.
+components = (modules) ->
+  stack = []
+  active = make Set()
+  indexes = make Map()
+  groups = []
+  # Function · visit
+  # Return the earliest node still reachable on the current stack.
+  # Example    visit 'cart.mamba' walks its reachable dependencies once.
+  visit = (id) ->
+    index = indexes.size
+    indexes.set id, index
+    active.add id
+    stack.push id
+    first = index
+    forEvery link from modules.get(id).links
+      unless indexes.has link.target
+        first = Math.min first, visit(link.target)
+      otherwise if active.has link.target
+        first = Math.min first, indexes.get(link.target)
+    if first is index
+      group = []
+      loop
+        member = stack.pop()
+        active.delete member
+        group.push member
+        bail if member is id
+      groups.push group
+    first
+  visit key forEvery key from modules.keys() when not indexes.has key
+  groups
+
 # Function · createProject
-# Return an isolated incremental compiler. Strict builds recheck importers
-# transitively. Unchecked builds only emit edited files. Paths are POSIX.
+# Return an isolated incremental compiler. Strict builds propagate changes
+# until the public signatures stabilize. Unchecked builds only emit edited files. Paths are POSIX.
 # Example    project = createProject {typeCheck: 'error'}
 createProject = (options = {}) ->
   mode = options.typeCheck orElse 'error'
@@ -144,32 +245,28 @@ createProject = (options = {}) ->
     forEvery [target, users] from reverse
       unless modules.has target
         panic make Error "#{users[0]} imports a missing module #{target}."
-    if mode is 'error'
-      # Set iterators also visit newly added entries. A cycle terminates
-      # because each importer can enter the set only once.
-      forEvery target from changed
-        forEvery user from reverse.get(target) or [] when not changed.has user
-          changed.add user
-          modules.set user, describe(user, sources.get(user), parser)
     emitted = []
-    # Function · visit
-    # Mark before recursion so back edges read declared signatures.
-    # Example    visit 'orders.mamba' emits its changed providers first.
-    visit = (id) ->
-      return unless changed.delete id
-      current = modules.get id
-      visit link.target forEvery link from current.links
-      checkModule current, modules if mode is 'error'
-      current.code = api.js api.compile(Optimiser.optimise(current.tree), {bare: yes, modules: 'cjs'})
-      # Cache the graph and contracts, never the optimizer's mutated AST.
-      current.tree = nothing
-      current.links = current.links.map (link) -> {target: link.target}
-      emitted.push id
-      return
+    revised = make Set()
+    # Function · affected
+    # Only a changed import surface reaches a previously clean consumer.
+    # Example    a body-only provider edit leaves a caller untouched.
+    affected = (key) ->
+      changed.has(key) or modules.get(key).links.some (link) -> revised.has link.target
+    groups = if mode is 'error' then components(modules) otherwise ([key] forEvery key from changed)
+    forEvery group from groups when group.some affected
+      forEvery key from group when not changed.has key
+        modules.set key, describe(key, sources.get(key), parser)
+      forEvery key from group
+        current = modules.get key
+        if mode is 'error'
+          checkModule current, modules
+          revised.add key unless current.surface is previous.get(key)?.surface
+        current.code = api.js api.compile(Optimiser.optimise(current.tree), {bare: yes, modules: 'cjs'})
+        current.tree = nothing
+        current.links = current.links.map (link) -> {target: link.target}
+        emitted.push key
     output = make Map()
-    forEvery [id, unit] from modules
-      visit id
-      output.set id, unit.code
+    output.set id, unit.code forEvery [id, unit] from modules
     previous = modules
     {output, emitted}
   {build}
