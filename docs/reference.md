@@ -1222,7 +1222,7 @@ share Counter
 | `stdlib`, `stdlibPath` | | the `_` object and its absolute path |
 | `MambaView`, `BlackMamba`, `Decision` | | see above |
 | `Parser`, `Preprocessor`, `Compiler`, `Optimiser`, `Nodes` | | compiler internals |
-| `VERSION` | | `'2.0.0'` |
+| `VERSION` | | The installed compiler version |
 
 Package entry points: `mambascript` (also installs the `.mamba` require hook
 on load), `mambascript/register` (the hook alone, for `node -r`),
