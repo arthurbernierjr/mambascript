@@ -1,0 +1,254 @@
+# Build the same typed applications as separate CommonJS modules. Exercise
+# fresh builds and edits with a real TS builder and an explicit MambaScript
+# file cache. Each trial executes every emitted graph outside the timer.
+# Run    npm run bench:modules -- --verify
+# Run    npm run bench:modules -- --json results.json
+grab assert from 'node:assert/strict'
+grab fs from 'node:fs'
+grab path from 'node:path'
+grab vm from 'node:vm'
+grab {performance} from 'node:perf_hooks'
+grab api from '../lib/module'
+
+dir = path.join __dirname, 'bench'
+ts = require '../lib.bench-ts/node_modules/typescript'
+settings =
+  target: ts.ScriptTarget.ES2022
+  module: ts.ModuleKind.CommonJS
+  strict: yes
+  skipLibCheck: yes
+  types: []
+  lib: ['lib.es2022.d.ts']
+
+# Function · graph
+# Split the maintained application fixtures at named function boundaries.
+# Both languages receive the same local schema declarations and import edges.
+# Example    quote imports reserve, settle imports quote and other services.
+graph = (name, extension) ->
+  typed = extension is 'ts'
+  source = fs.readFileSync path.join(dir, name + '.' + extension), 'utf8'
+  dispatch = name is 'dispatch'
+  first = if dispatch then 'inventory' otherwise 'lessons'
+  marker = if typed then 'const ' + first + ':' otherwise first + ' ::'
+  start = source.indexOf '\n' + marker
+  assert.ok start > 0
+  parts = source.slice(0, start).split /^(?:#|\/\/) Function · /m
+  schema = parts.shift()
+  functions = parts.map (part) -> part.split('\n')[0].trim()
+  assert.equal functions.length, (if dispatch then 6 otherwise 5)
+  files = []
+  # Function · add
+  # Import only actual calls. Use both syntaxes' named CommonJS exports.
+  # Example    add 'main', entry creates the consuming application module.
+  add = (id, body) ->
+    deps = []
+    lines = []
+    forEvery fn from functions when fn isnt id
+      pattern = make RegExp "\\b#{fn}\\b"
+      if pattern.test body
+        deps.push fn
+        keyword = if typed then 'import' otherwise 'grab'
+        lines.push keyword + ' {' + fn + "} from './" + fn + "'"
+    lines.push schema, body
+    unless id is 'main'
+      lines.push (if typed then 'export {' otherwise 'share {') + id + '}'
+    files.push {id, deps, source: lines.join('\n')}
+  forEvery part, i in parts
+    add functions[i], part.slice(part.indexOf('\n') + 1)
+  add 'main', source.slice(start)
+  files
+
+# Function · revisions
+# Each changed version remains in the graph for the next step. Both edits
+# must affect the executed report, otherwise cached output could pass.
+# Example    Alter express freight, then the order quantity in main.
+revisions = (name, files) ->
+  changes = if name is 'dispatch'
+    [['invoiceFor', '1200', '1500'], ['main', 'units: 4', 'units: 3']]
+  otherwise
+    [['progressFor', '>= lesson.threshold', '>= lesson.threshold - 20'], ['main', ', 50', ', 30']]
+  states = [files]
+  forEvery change from changes
+    [id, original, replacement] = change
+    # Function · edit
+    # Copy the edited module and retain the other source identities.
+    # Example    edit invoiceFor changes one numeric literal.
+    edit = (file) ->
+      return file unless file.id is id
+      source = file.source.replace original, replacement
+      assert.notEqual source, file.source
+      {id, source, deps: file.deps}
+    states.push states.at(-1).map(edit)
+  states
+
+# Function · compileFiles
+# Both unchecked compilers reuse unchanged output. For strict MambaScript
+# rebuild all transitive consumers of an edit in dependency order.
+# Example    An invoice edit rebuilds invoiceFor, settle and main.
+compileFiles = (session, files, language, checked) ->
+  affected = make Set()
+  forEvery file from files
+    {id, source, deps} = file
+    if session.sources.get(id) is source and not (checked and deps.some (dep) -> affected.has dep)
+      keepGoing
+    affected.add id
+    if language is 'ts'
+      code = ts.transpileModule(source, {compilerOptions: settings, fileName: id + '.ts'}).outputText
+    otherwise
+      typeCheck = if checked then 'error' otherwise 'off'
+      tree = api.parse source, {raw: yes, optimise: yes, typeCheck, filename: id + '.mamba'}
+      code = api.js api.compile(tree, {bare: yes, modules: 'cjs'})
+    session.output.set id, code
+    session.sources.set id, source
+  affected.size
+
+libs = make Map()
+# Function · checkedTS
+# Reuse TypeScript's actual incremental program for edits. Cache library
+# declarations across trials, but start each fresh graph with no application ASTs.
+# Example    checkedTS session, files returns the count of emitted modules.
+checkedTS = (session, files) ->
+  host = ts.createIncrementalCompilerHost settings
+  read = host.getSourceFile
+  onDisk = host.fileExists
+  names = []
+  forEvery file from files
+    filename = path.join dir, file.id + '.ts'
+    names.push filename
+    unless session.sources.get(filename) is file.source
+      node = ts.createSourceFile filename, file.source, settings.target, yes
+      node.version = file.source
+      session.nodes.set filename, node
+      session.sources.set filename, file.source
+  # Function · host.fileExists
+  # Resolve sibling imports against the virtual application first.
+  # Example    A request for quote.ts is satisfied without a disk read.
+  host.fileExists = (file) -> session.nodes.has(file) or onDisk(file)
+  # Function · host.getSourceFile
+  # Return the specific revision requested by the builder.
+  # Example    Only a changed module acquires a new AST on this build.
+  host.getSourceFile = (file, target, onError, fresh) ->
+    return session.nodes.get(file) if session.nodes.has file
+    unless libs.has file
+      libs.set file, read(file, target, onError, fresh)
+    libs.get file
+  builder = ts.createEmitAndSemanticDiagnosticsBuilderProgram names, settings, host, session.builder
+  session.builder = builder
+  issues = ts.getPreEmitDiagnostics builder
+  if issues.length
+    panic make Error ts.flattenDiagnosticMessageText(issues[0].messageText, '\n')
+  emitted = 0
+  # Function · write
+  # Preserve untouched JS from the last successful build.
+  # Example    write '/app/main.js', code replaces only the entry.
+  write = (file, code) ->
+    emitted += 1
+    session.output.set path.basename(file, '.js'), code
+  builder.emit undefined, write
+  emitted
+
+# Function · execute
+# Evaluate the fixture with a fresh CommonJS cache on every build. The
+# loader only resolves names present in the emitted application.
+# Example    execute output captures one complete application report.
+execute = (output) ->
+  loaded = make Map()
+  messages = []
+  # Function · capture
+  # Convert reports from each separate realm to comparable values.
+  # Example    capture report appends a plain record.
+  capture = (value) -> messages.push JSON.parse JSON.stringify(value)
+  # Function · load
+  # Recursively resolve modules from this build alone.
+  # Example    load './main' resolves the application entry.
+  load = (name) ->
+    id = name.slice 2
+    unless loaded.has id
+      assert.ok output.has(id), id
+      unit = {exports: {}}
+      loaded.set id, unit
+      vm.runInNewContext output.get(id), {module: unit, exports: unit.exports, require: load, present: capture, console: {log: capture}}
+    loaded.get(id).exports
+  load './main'
+  assert.equal messages.length, 1
+  messages[0]
+
+# Function · trial
+# Compile a fresh graph followed by a dependency and an entry edit.
+# Example    trial states, 'ts', yes uses one incremental builder chain.
+trial = (states, language, checked) ->
+  session = {sources: make Map(), output: make Map(), nodes: make Map()}
+  samples = []
+  forEvery files from states
+    start = performance.now()
+    if checked and language is 'ts'
+      count = checkedTS session, files
+    otherwise
+      count = compileFiles session, files, language, checked
+    elapsed = performance.now() - start
+    assert.equal session.output.size, files.length
+    report = execute session.output
+    if samples.length
+      assert.notDeepEqual report, samples.at(-1).report
+    samples.push {elapsed, report, count}
+  samples
+
+# Function · measure
+# Verify each incremental output against a fresh compilation, then collect
+# alternating trial pairs with no application state shared across trials.
+# Example    measure 'planner', yes, 9 returns the three median ratios.
+measure = (name, checked, rounds) ->
+  ms = revisions name, graph(name, 'mamba')
+  tsStates = revisions name, graph(name, 'ts')
+  # Function · edges
+  # Verify module names and dependency order before compiling.
+  # Example    edges ms[0] describes the unedited import graph.
+  edges = (files) -> files.map (file) -> [file.id, file.deps]
+  assert.deepEqual edges(ms[0]), edges(tsStates[0])
+  baseline = []
+  forEvery files from ms
+    baseline.push trial([files], 'mamba', checked)[0].report
+  # Check against the original single-module service as well as the other
+  # compiler. Both sets of imports must produce the complete report.
+  input = fs.readFileSync path.join(dir, name + '.mamba'), 'utf8'
+  reference = api.cs2js input, {bare: yes, typeCheck: 'error'}
+  assert.deepEqual baseline[0], execute(make Map [['main', reference]])
+  forEvery files, i in tsStates
+    assert.deepEqual trial([files], 'ts', checked)[0].report, baseline[i]
+  results = {}
+  labels = ['full', 'dependency', 'entry']
+  forEvery label from labels
+    results[label] = {mamba: [], ts: []}
+  forEvery round in [0..rounds]
+    order = if round % 2 then ['ts', 'mamba'] otherwise ['mamba', 'ts']
+    forEvery language from order
+      states = if language is 'ts' then tsStates otherwise ms
+      samples = trial states, language, checked
+      forEvery sample, i in samples
+        assert.deepEqual sample.report, baseline[i]
+        expected = if i is 0 then states[0].length otherwise if checked and i is 1 then 3 otherwise 1
+        assert.equal sample.count, expected if language is 'mamba'
+        row = results[labels[i]]
+        row[language + 'Emitted'] = sample.count
+        row[language].push sample.elapsed if round
+  if rounds
+    # Function · median
+    # Preserve trial order in the output and summarize an odd sample count.
+    # Example    median [5, 2, 3] yields 3.
+    median = (values) -> values.slice().sort((a, b) -> a - b)[Math.floor(rounds / 2)]
+    forEvery label from labels
+      row = results[label]
+      row.speedup = median(row.ts) / median(row.mamba)
+      present name, (if checked then 'checked' otherwise 'unchecked'), label, row.speedup
+  results
+
+rounds = if process.argv.includes('--verify') then 0 otherwise 9
+results = {typescript: ts.version, node: process.version, rounds}
+forEvery name from ['dispatch', 'planner']
+  unchecked = measure name, no, rounds
+  checked = measure name, yes, rounds
+  results[name] = {unchecked, checked}
+  present name, 'verified'
+index = process.argv.indexOf '--json'
+if index >= 0
+  fs.writeFileSync process.argv[index + 1], JSON.stringify(results, nothing, 2) + '\n'
