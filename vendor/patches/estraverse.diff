@@ -1,6 +1,6 @@
 diff -ruN a/estraverse/estraverse.js b/estraverse/estraverse.js
---- a/estraverse/estraverse.js	2026-12-03 22:47:51.202416243 -0500
-+++ b/estraverse/estraverse.js	2026-12-03 22:47:51.203260614 -0500
+--- a/estraverse/estraverse.js
++++ b/estraverse/estraverse.js
 @@ -25,19 +25,11 @@
  /*jslint vars:false, bitwise:true*/
  /*jshint indent:4*/
@@ -26,7 +26,40 @@ diff -ruN a/estraverse/estraverse.js b/estraverse/estraverse.js
      'use strict';
  
      var Syntax,
-@@ -89,6 +81,7 @@
+@@ -52,6 +44,7 @@
+         ArrayExpression: 'ArrayExpression',
+         ArrowFunctionExpression: 'ArrowFunctionExpression',
+         BlockStatement: 'BlockStatement',
++        BigIntLiteral: 'BigIntLiteral',
+         BinaryExpression: 'BinaryExpression',
+         BreakStatement: 'BreakStatement',
+         CallExpression: 'CallExpression',
+@@ -68,6 +61,16 @@
+         ExpressionStatement: 'ExpressionStatement',
+         ForStatement: 'ForStatement',
+         ForInStatement: 'ForInStatement',
++        ForOfStatement: 'ForOfStatement',
++        ImportDeclaration: 'ImportDeclaration',
++        ImportSpecifier: 'ImportSpecifier',
++        ImportDefaultSpecifier: 'ImportDefaultSpecifier',
++        ImportNamespaceSpecifier: 'ImportNamespaceSpecifier',
++        ImportExpression: 'ImportExpression',
++        ExportNamedDeclaration: 'ExportNamedDeclaration',
++        ExportSpecifier: 'ExportSpecifier',
++        ExportDefaultDeclaration: 'ExportDefaultDeclaration',
++        ExportAllDeclaration: 'ExportAllDeclaration',
+         FunctionDeclaration: 'FunctionDeclaration',
+         FunctionExpression: 'FunctionExpression',
+         Identifier: 'Identifier',
+@@ -84,11 +87,15 @@
+         ReturnStatement: 'ReturnStatement',
+         SequenceExpression: 'SequenceExpression',
+         SwitchStatement: 'SwitchStatement',
++        TaggedTemplateExpression: 'TaggedTemplateExpression',
++        TemplateElement: 'TemplateElement',
++        TemplateLiteral: 'TemplateLiteral',
+         SwitchCase: 'SwitchCase',
+         ThisExpression: 'ThisExpression',
          ThrowStatement: 'ThrowStatement',
          TryStatement: 'TryStatement',
          UnaryExpression: 'UnaryExpression',
@@ -34,7 +67,7 @@ diff -ruN a/estraverse/estraverse.js b/estraverse/estraverse.js
          UpdateExpression: 'UpdateExpression',
          VariableDeclaration: 'VariableDeclaration',
          VariableDeclarator: 'VariableDeclarator',
-@@ -178,6 +171,7 @@
+@@ -178,6 +185,7 @@
          AssignmentExpression: ['left', 'right'],
          ArrayExpression: ['elements'],
          ArrowFunctionExpression: ['params', 'body'],
@@ -42,7 +75,35 @@ diff -ruN a/estraverse/estraverse.js b/estraverse/estraverse.js
          BlockStatement: ['body'],
          BinaryExpression: ['left', 'right'],
          BreakStatement: ['label'],
-@@ -680,5 +674,5 @@
+@@ -195,6 +203,16 @@
+         ExpressionStatement: ['expression'],
+         ForStatement: ['init', 'test', 'update', 'body'],
+         ForInStatement: ['left', 'right', 'body'],
++        ForOfStatement: ['left', 'right', 'body'],
++        ImportDeclaration: ['specifiers', 'source'],
++        ImportSpecifier: ['imported', 'local'],
++        ImportDefaultSpecifier: ['local'],
++        ImportNamespaceSpecifier: ['local'],
++        ImportExpression: ['source'],
++        ExportNamedDeclaration: ['declaration', 'specifiers', 'source'],
++        ExportSpecifier: ['local', 'exported'],
++        ExportDefaultDeclaration: ['declaration'],
++        ExportAllDeclaration: ['source'],
+         FunctionDeclaration: ['id', 'params', 'body'],
+         FunctionExpression: ['id', 'params', 'body'],
+         Identifier: [],
+@@ -213,6 +231,10 @@
+         SwitchStatement: ['discriminant', 'cases'],
+         SwitchCase: ['test', 'consequent'],
+         ThisExpression: [],
++        BigIntLiteral: [],
++        TaggedTemplateExpression: ['tag', 'quasi'],
++        TemplateLiteral: ['quasis', 'expressions'],
++        TemplateElement: [],
+         ThrowStatement: ['argument'],
+         TryStatement: ['block', 'handlers', 'handler', 'guardedHandlers', 'finalizer'],
+         UnaryExpression: ['argument'],
+@@ -680,5 +702,5 @@
      exports.VisitorKeys = VisitorKeys;
      exports.VisitorOption = VisitorOption;
      exports.Controller = Controller;

@@ -29,8 +29,8 @@ and the 5-argument `SyntaxError` constructor (changed in 0.8.0).
   `exports.version` is a literal instead of reading `package.json`; an expression
   statement that starts with `async function` is parenthesised like one that starts
   with `function` (top-level `waitForIt` wraps the program in an async IIFE).
-- **estraverse**: UMD/AMD wrapper replaced by plain CommonJS; `AwaitExpression` added to
-  `Syntax` and `VisitorKeys`.
+- **estraverse**: The CommonJS build walks await expressions, for-of loops, imports,
+  exports, BigInt literals and template literals using the corresponding visitor keys.
 - **source-map**: the `amdefine` wrapper removed from every `lib/source-map/*.js`
   (its only dependency); API unchanged, `SourceMapConsumer` stays synchronous.
 - **mambacodegen**: unchanged. It cannot print the 2.0 `AwaitOp` node.
@@ -38,6 +38,8 @@ and the 5-argument `SyntaxError` constructor (changed in 0.8.0).
   (removed from modern Node). The code generator has one optional template hook.
   `scripts/peg-parser.mamba` uses it to omit impossible failure paths in sequences,
   retain the grammar's position lookup and keep diagnostic escaping in scope.
+  The vendored manifest omits upstream's test command and development dependencies.
+  MambaScript runs its own parity tests against the generated parser.
 
 Only the files MambaScript needs were copied (no tests, build files or package manifests
 except pegjs's `package.json`, kept for its version string).

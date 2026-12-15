@@ -87,7 +87,9 @@ if (args.has('--fetch')) {
     spawnSync('tar', ['xzf', tgz, '-C', ex, '--strip-components=1']);
     const a = path.join(dest, 'a'); fs.mkdirSync(a);
     for (const pick of p.pick) fs.cpSync(path.join(ex, pick), path.join(a, pick), { recursive: true });
-    const d = spawnSync('diff', ['-ruN', a, path.join(ROOT, p.dir)], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    // Keep recursive patch order reproducible across developer and CI locales.
+    const d = spawnSync('diff', ['-ruN', a, path.join(ROOT, p.dir)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' }, maxBuffer: 64 * 1024 * 1024 });
+    if (d.status !== 0 && d.status !== 1) { bad(`${p.name}: diff failed: ${d.error || d.stderr}`); continue; }
     const recorded = fs.readFileSync(path.join(PATCHES, p.name + '.diff'), 'utf8');
     const strip = (s) => s.split('\n').filter((l) => !/^(diff |--- |\+\+\+ )/.test(l)).join('\n');
     if (strip(d.stdout) !== strip(recorded)) bad(`${p.name}: live diff against pristine differs from vendor/patches/${p.name}.diff`);

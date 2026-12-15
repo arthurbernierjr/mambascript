@@ -80,3 +80,25 @@ diff -ruN a/pegjs/lib/compiler/passes/generate-code.js b/pegjs/lib/compiler/pass
      for (name in sources) {
        templates[name] = Codie.template(sources[name].join('\n'));
      }
+diff -ruN a/pegjs/package.json b/pegjs/package.json
+--- a/pegjs/package.json
++++ b/pegjs/package.json
+@@ -33,18 +33,10 @@
+   ],
+   "main":            "lib/peg",
+   "bin":             "bin/pegjs",
+-  "scripts":         {
+-    "test": "make spec"
+-  },
+   "repository":      {
+     "type": "git",
+     "url":  "http://github.com/dmajda/pegjs.git"
+   },
+-  "devDependencies": {
+-    "jasmine-node": "= 1.0.26",
+-    "uglify-js":    "= 1.3.4",
+-    "jshint":       "= 0.9.1"
+-  },
+   "engines":         {
+     "node": ">= 0.6.6"
+   }

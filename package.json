@@ -48,7 +48,7 @@
     "coverage:runtime": "node bin/mamba scripts/runtime-coverage.mamba --runInBand --coverage --coverageProvider=v8 --collectCoverageFrom=\"lib/**/*.js\" --coverageReporters=json-summary --coverageReporters=json --coverageReporters=text-summary --coverageThreshold='{\"global\":{\"branches\":100,\"functions\":100,\"lines\":100,\"statements\":100}}'"
   },
   "devDependencies": {
-    "jest": "^29.7.0"
+    "jest": "30.5.2"
   },
   "engines": {
     "node": ">=18"
@@ -97,5 +97,9 @@
     "docs/vs-typescript.md",
     "jest.js",
     "docs/assets/mambascript-2.0.png"
-  ]
+  ],
+  "overrides": {
+    "glob": "14.0.6",
+    "minimatch": "11.0.13"
+  }
 }

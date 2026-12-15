@@ -548,6 +548,10 @@ describe 'command entry points', ->
     folder = path.join directory, 'sample'
     init = invoke 'mamba', ['init', folder]
     expect(init.status).toBe 0
+    manifest = JSON.parse fs.readFileSync(path.join(folder, 'package.json'), 'utf8')
+    tooling = require '../../package.json'
+    expect(manifest.devDependencies.jest).toBe tooling.devDependencies.jest
+    expect(manifest.overrides).toEqual tooling.overrides
     expect(invoke('mamba', ['init', folder]).status).toBe 1
     source = path.join folder, 'src', 'index.mamba'
     original = fs.readFileSync source, 'utf8'

@@ -64,6 +64,8 @@ own application features as you build.
 The separate `api` template includes resource routes and authentication.
 See [@codecomeup/create-mamba-app](https://www.npmjs.com/package/@codecomeup/create-mamba-app) for options.
 `mamba init my-app` creates a smaller command-line project with a first test.
+Use Node.js 20 or a current LTS release (22 or 24) for the generated Jest suite.
+The test tools depend on a newer Node.js version than the compiler does.
 
 ## Editor support
 

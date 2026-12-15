@@ -18,26 +18,6 @@ diff -ruN a/source-map/lib/source-map/array-set.js b/source-map/lib/source-map/a
    exports.ArraySet = ArraySet;
  
 -});
-diff -ruN a/source-map/lib/source-map/base64.js b/source-map/lib/source-map/base64.js
---- a/source-map/lib/source-map/base64.js	2026-12-03 22:47:51.204904690 -0500
-+++ b/source-map/lib/source-map/base64.js	2026-12-03 22:47:51.206020940 -0500
-@@ -4,10 +4,7 @@
-  * Licensed under the New BSD license. See LICENSE or:
-  * http://opensource.org/licenses/BSD-3-Clause
-  */
--if (typeof define !== 'function') {
--    var define = require('amdefine')(module);
--}
--define(function (require, exports, module) {
-+// Vendored into MambaScript from source-map 0.1.11 (BSD-3-Clause, see ../../LICENSE); amdefine wrapper removed.
- 
-   var charToIntMap = {};
-   var intToCharMap = {};
-@@ -39,4 +36,3 @@
-     throw new TypeError("Not a valid base 64 digit: " + aChar);
-   };
- 
--});
 diff -ruN a/source-map/lib/source-map/base64-vlq.js b/source-map/lib/source-map/base64-vlq.js
 --- a/source-map/lib/source-map/base64-vlq.js	2026-12-03 22:47:51.204891867 -0500
 +++ b/source-map/lib/source-map/base64-vlq.js	2026-12-03 22:47:51.206041058 -0500
@@ -55,6 +35,26 @@ diff -ruN a/source-map/lib/source-map/base64-vlq.js b/source-map/lib/source-map/
  
 @@ -141,4 +138,3 @@
      };
+   };
+ 
+-});
+diff -ruN a/source-map/lib/source-map/base64.js b/source-map/lib/source-map/base64.js
+--- a/source-map/lib/source-map/base64.js	2026-12-03 22:47:51.204904690 -0500
++++ b/source-map/lib/source-map/base64.js	2026-12-03 22:47:51.206020940 -0500
+@@ -4,10 +4,7 @@
+  * Licensed under the New BSD license. See LICENSE or:
+  * http://opensource.org/licenses/BSD-3-Clause
+  */
+-if (typeof define !== 'function') {
+-    var define = require('amdefine')(module);
+-}
+-define(function (require, exports, module) {
++// Vendored into MambaScript from source-map 0.1.11 (BSD-3-Clause, see ../../LICENSE); amdefine wrapper removed.
+ 
+   var charToIntMap = {};
+   var intToCharMap = {};
+@@ -39,4 +36,3 @@
+     throw new TypeError("Not a valid base 64 digit: " + aChar);
    };
  
 -});
