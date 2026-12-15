@@ -51,8 +51,8 @@ Use **Node.js 22.11 or newer** for the application starters. The compiler itself
 supports Node.js 18 or newer.
 
 ```bash
-npx @codecomeup/create-mamba-app@2.0.3 --template static --yes my-site
-npx @codecomeup/create-mamba-app@2.0.3 --template fullstack --yes my-app
+npx @codecomeup/create-mamba-app@2 --template static --yes my-site
+npx @codecomeup/create-mamba-app@2 --template fullstack --yes my-app
 ```
 
 Choose one, enter its directory, and run `npm run dev`. The static starter has

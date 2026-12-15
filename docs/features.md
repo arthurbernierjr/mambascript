@@ -2,7 +2,7 @@
 
 Each **Explanation** introduces a language feature or programming technique. Each
 **Demonstration** includes a complete program and its output. Save the program as `file.mamba`
-in a CommonJS project with MambaScript 2.0.3 installed and run `mamba file.mamba`.
+in a CommonJS project with MambaScript 2.0.4 installed and run `mamba file.mamba`.
 Both parsers compile these examples with strict type checking. Try `mamba --strict file.mamba`
 and `mamba --strict --parser peg file.mamba`. The sample output uses Node.js on a system
 with forward slashes in file paths.

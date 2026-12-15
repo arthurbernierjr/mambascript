@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.4
+
+- New projects created with `mamba init` use Jest 30.5.2 and pin the packages that match test files. Existing projects keep their own test settings.
+- Refresh the compiler’s development dependencies and verify the vendored libraries against their upstream versions. Compiler behavior and runtime requirements are unchanged.
+
 ## 2.0.3
 
 - Update the language reference, examples and installation commands for the signed release branch.
