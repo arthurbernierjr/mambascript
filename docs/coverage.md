@@ -73,6 +73,7 @@ for), **Fancy** (powerful, harder to read: comment it), **Reference** (tooling a
 | MambaView | Reference | MambaView | tdd/mambaview/test.spec.mamba, tdd/mambaview/rendering.spec.mamba | examples/mambaview.mamba | |
 | Decision | Reference | Decision | tdd/decision/test.spec.mamba, tdd/lang/graph.spec.mamba | examples/decision.mamba | |
 | Compiler API | Reference | API | tdd/compiler/regressions.spec.mamba, tdd/parser/parse.spec.mamba, tdd/lang/graph.spec.mamba, tdd/lang/host-boundaries.spec.mamba | examples/basics.mamba | |
+| Incremental compiler | Reference | Incremental projects | tdd/project.spec.mamba | examples/incremental.mamba | |
 | Two parsers, parity | Reference | Parsers | tdd/parser/parity.spec.mamba, tdd/parser/positions.spec.mamba, tdd/parser/editing.spec.mamba, tdd/parser/generated.spec.mamba | examples/basics.mamba | |
 | `mamba` command | Reference | `mamba` | tdd/lang/cli.spec.mamba, tdd/lang/entrypoints.spec.mamba, tdd/lang/runtime-boundaries.spec.mamba | examples/basics.mamba | |
 | `mambascript` command | Reference | `mambascript` | tdd/lang/cli.spec.mamba, tdd/lang/entrypoints.spec.mamba, tdd/lang/runtime-boundaries.spec.mamba | examples/basics.mamba | |

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.3
+
+- Update the language reference, examples and installation commands for the signed release branch.
+- Refresh generated version headers. Compiler behavior is unchanged from 2.0.2.
+
 ## 2.0.2
 
 - Build multi-file CommonJS projects with `createProject()`. Check local imports, forwarded names and record shapes. Reuse unchanged modules until a public signature changes.

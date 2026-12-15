@@ -1,0 +1,12 @@
+# Compare a first compile, an unchanged build and a body edit in one project.
+grab {createProject} from 'mambascript'
+session = createProject()
+files = make Map()
+files.set 'price.mamba', "net = (cents :: Int) :: Int -> cents - 5\nshare {net}"
+files.set 'main.mamba', "grab {net} from './price'\npresent net 100"
+first = session.build files
+present first.emitted
+present session.build(files).emitted
+files.set 'price.mamba', "net = (cents :: Int) :: Int -> cents - 8\nshare {net}"
+updated = session.build files
+present updated.output.get 'main.mamba'

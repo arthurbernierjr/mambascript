@@ -1,10 +1,10 @@
 # MambaScript 2.0 reference
 
-Every keyword and operator with the JavaScript it compiles to, then the API,
-the command lines and the type grammar. The JavaScript shown was produced by
-`MambaScript.cs2js src, {bare: yes, optimise: no}` with the header comment
-removed; with the optimiser on (the default) the stray `0;` statements left by
-type-only declarations disappear.
+Use this page to look up syntax, generated JavaScript, compiler options and types.
+The JavaScript examples show the relevant parts of the output. Some omit
+declarations, helpers and the file header. To see the full output without
+the optimiser, use `MambaScript.cs2js src, {bare: yes, optimise: no}`.
+Add `modules: 'esm'` for the ES module example.
 
 ## Contents
 
@@ -15,6 +15,7 @@ type-only declarations disappear.
 - [Operators](#operators)
 - [Values](#values)
 - [Existence](#existence)
+- [Generators](#generators)
 - [Async](#async)
 - [Errors](#errors)
 - [Output](#output)
@@ -25,9 +26,11 @@ type-only declarations disappear.
 - [MambaView](#mambaview)
 - [Decision](#decision)
 - [API](#api)
+- [Parsers](#parsers)
 - [Command line](#command-line)
 - [Environment variables](#environment-variables)
 - [Reserved words](#reserved-words)
+- [Incremental projects](#incremental-projects)
 
 ---
 
@@ -45,8 +48,7 @@ block, is an error (MS1021, MS1101). Blank and comment-only lines do not
 count. The first line of the file sets the base indentation. A statement ends
 at the end of its line unless the line ends with an operator (the right side
 continues on the next line at the same indentation), or the next line starts
-with `.` (the chain continues), or a bracket is still open. A line that
-starts with `.` continues the chain. In the 2.0.2 candidate, an indented
+with `.` (the chain continues), or a bracket is still open. In the 2.0.2 release, an indented
 `.map (x) -> x * 2` followed by `.filter (x) -> x > 2` filters the mapped array.
 For 2.0.0 and 2.0.1, wrap the callback as `.map((x) -> x * 2)`.
 Use `_.map` and `_.filter` for ordinary collection transformations.
@@ -307,19 +309,20 @@ for (var i$ = 0, length$ = nums.length; i$ < length$; ++i$) {
 
 ### Labeled loops
 
-`name: forEvery …` (or `while`, `until`, `loop`) on its own line labels the
-loop; `bail name` and `keepGoing name` leave or advance that loop from inside
-a nested one. The line is read exactly as CoffeeScript reads it: an object
-with one member whose value is a loop. In statement position, where that
-object would be thrown away, it is a label instead; as a value (the last line
-of a function, the right side of `=`) it stays an object, so put a result line
-after a labeled loop that ends a function. `bail name` must sit inside the
-loop it names (MS1131).
+Put the label on the same line as the loop header. Inside a nested loop,
+`bail name` exits the named loop and `keepGoing name` advances it.
+This works with `forEvery`, `while`, `until` and `loop`.
+
+A label also looks like an object key. In a value position, including the last
+line of a file or function, the compiler reads the loop as an object member.
+Put another statement after the loop to make the label unambiguous.
+MS1131 means the compiler cannot find an enclosing loop with that label.
 
 ```mamba
 rows: forEvery row, r in grid
   forEvery cell, c in row
     bail rows if cell is target
+present 'searched'
 ```
 ```js
 rows:
@@ -333,6 +336,7 @@ rows:
         break rows;
     }
   }
+present('searched');
 ```
 ### `do` → call immediately
 
@@ -421,7 +425,7 @@ default:
 | `'k' of obj` | `'k' in obj` |
 | `obj has 'k'` | `'k' in obj` |
 | `x in [1, 2, 3]` | `x === 1 \|\| x === 2 \|\| x === 3` (array membership) |
-| `a ** b` | native `a ** b` in the 2.0.2 candidate |
+| `a ** b` | native `a ** b` in the 2.0.2 release |
 | `a < b < c` | `a < b && b < c` (chained comparison) |
 
 ```mamba
@@ -478,7 +482,7 @@ before the point, so `0.5` not `.5`), hex `0xFF`, binary `0b1010`, octal
 is dropped. A whole number followed by `n` is a BigInt (`10n`, `0xFFn`,
 `9_007_199_254_740_993n`), printed verbatim so no digit is rounded; its type
 is `BigInt`, and mixing it with an `Int` in arithmetic is a type error
-(MS2007), because JavaScript throws at run time. In the 2.0.2 candidate, `2n ** 3n` produces
+(MS2007), because JavaScript throws at run time. In the 2.0.2 release, `2n ** 3n` produces
 `8n`. A BigInt exponent must be a nonnegative BigInt. In 2.0.0 and 2.0.1,
 use repeated multiplication because `Math.pow` rejects BigInts.
 
@@ -642,15 +646,19 @@ name = 'undefined' !== typeof input && null != input ? input : 'anon';
 name = user?.profile?.name
 ```
 ```js
-name = 'undefined' !== typeof user && null != user && null != user.profile ? user.profile.name : void 0;
+var cache$, name;
+name = 'undefined' !== typeof user && null != user && null != (cache$ = user.profile) ? cache$.name : void 0;
 ```
 
-### `a ?= b` → assign when null
+In 2.0.2 the compiler saves `user.profile` in `cache$`. A getter on `profile` runs once when `user` exists.
+
+### `a ?= b` → assign when null or undefined
 
 ```mamba
 options ?= {}
 ```
 ```js
+var options;
 if (null != options)
   options;
 else
@@ -819,11 +827,10 @@ works.
 
 ## Error messages
 
-Every diagnostic has the same shape, from both parsers and the type checker:
+Both parsers and the type checker use this format for coded diagnostics.
 `file:line:column  Kind  headline`, a code frame with the whole span
 underlined (and a second frame for the opener when a bracket is unclosed),
-a paragraph saying why it is wrong, a `Fix:` block with corrected code built
-from the program's own names, and a `See` link to the reference entry for the
+an explanation, a `Fix:` suggestion and a `See` link to the reference entry for the
 code. `mamba --json` prints the same information as one JSON array on stderr
 (`code`, `file`, `line`, `column`, `endColumn`, `headline`, `why`, `fix`,
 `see`) for editors; `NODE_DISABLE_COLORS=1` or a non-TTY turns colour off.
@@ -831,17 +838,15 @@ The fallback parser (`--parser peg`) reports the same position with a generic
 headline and asks you to rerun without it for the precise message.
 
 ```
-app.mamba:2:7  SyntaxError  the right side of + is missing
+app.mamba:2:11  SyntaxError  the right side of + is missing
 
   1 | total = 0
 > 2 | total = a +
     |           ^
-  3 | present total
 
-  An operator needs a value on both sides. The line ends right after +.
+  + needs a value on both sides; the line ends right after it.
 
-  Fix: put the right side on this line, or continue on the next line at the
-  same indentation.
+  Fix: add the right operand after +, or remove the operator.
 
   See https://mambascript.org/docs/reference/errors#ms1107
 ```
@@ -871,6 +876,7 @@ and the fix):
 | MS1022 | dedent inside an open bracket |
 | MS1023 | unmatched closing bracket |
 | MS1024 | a backslash is only allowed at the end of a line |
+| MS1025 | `//` is neither a division operator nor a valid empty regular expression |
 
 **Parser: statements, brackets, keywords**
 
@@ -936,7 +942,7 @@ and the fix):
 | MS2012 | a referenced module is no longer available in the current scope |
 | MS2013 | a loop reads a name before the inner loop binds it |
 
-In the 2.0.2 candidate, MS2011 and MS2013 warn by default and stop a strict build.
+In the 2.0.2 release, MS2011 and MS2013 warn by default and stop a strict build.
 Use an indented guard to skip the call or parentheses around a conditional field
 to keep the call. In a chain of postfix loops the rightmost loop runs first.
 For a grid of rows, write `(cell forEvery cell in row forEvery row in grid)`.
@@ -962,7 +968,7 @@ For a grid of rows, write `(cell forEvery cell in row forEvery row in grid)`.
 
 `grab` and `share` are the module syntax. The output format is chosen by
 `modules: 'esm'` in the API, `mamba -c --esm`, or `"type": "module"` in the
-nearest `package.json`; the default is CommonJS, byte-identical to 0.5.x.
+nearest `package.json`. The default is CommonJS.
 
 | MambaScript | CommonJS (default) | ES module (`--esm`) |
 |---|---|---|
@@ -992,12 +998,12 @@ import express from 'express';
 import { join, resolve as abs } from 'path';
 import * as fs from 'fs/promises';
 import './boot';
-var router, loadChart, PORT$;
+var loadChart, PORT$, router;
 router = express.Router();
 loadChart = async function () {
   return await import('./chart.mamba');
 };
-PORT$ = 3000;
+PORT$ = 3e3;
 export { router, loadChart, PORT$ as PORT };
 ```
 
@@ -1017,7 +1023,7 @@ import (Node 22 or later for CommonJS files loaded through the hook), and
 
 ## Types
 
-Annotations are optional. Whatever you leave out is `Any`.
+Annotations are optional. Unannotated parameters default to `Any`. The checker can still catch errors in expressions such as `1n + 2`.
 
 ### Grammar
 
@@ -1041,7 +1047,7 @@ Annotations are optional. Whatever you leave out is `Any`.
 | `blueprint X inheritsFrom Y implements Z` | class with structural check |
 
 Built-in types: `Any`, `String`, `Int`, `Float` (extends `Int`), `Number`
-(extends `Float`), `Boolean`, `Null`, `Undefined`, `Void`.
+(extends `Float`), `BigInt`, `Boolean`, `Null`, `Undefined`, `Void`.
 
 ```mamba
 n :: Int = 3
@@ -1060,15 +1066,19 @@ compiles to plain assignments; types leave no trace in the output.
 | `'error'` | `--strict` | errors throw `MambaScript.TypeError`, exit 1 |
 | `'off'` | `--no-typecheck` | walker skipped |
 
-Message format:
+For example, `--strict` rejects a string assigned to an integer.
 
 ```
-app.mamba:1:1 TypeError required:
-Int
-assignee:
-String
-1 : age :: Int = 'thirty'
-^ : ^
+app.mamba:1:1  TypeError  age is declared as Int, but this value is String
+
+> 1 | age :: Int = 'thirty'
+    | ^^^^^^^^^^^^^^^^^^^^^
+
+  age :: Int means every value assigned to age must be Int. The value on this line is String.
+
+  Fix: make the value Int, or change the annotation to age :: String if String is what you meant.
+
+  See https://mambascript.org/docs/reference/errors#ms2001
 ```
 
 Checks performed: assignments to annotated variables (including the value of an
@@ -1111,10 +1121,10 @@ evens = _.filter([1, 2, 3, 4], function (n) {
 
 | Group | Functions |
 |---|---|
-| Collections | `each`/`forEach`, `map`, `reduce`/`inject`, `reduceRight`, `detect`/`find`, `filter`/`select`, `reject`, `every`/`all`, `some`/`any`, `include`/`contains`, `invoke`, `pluck`, `max`, `min`, `sortBy`, `groupBy`, `sortedIndex`, `toArray`, `size` |
-| Arrays | `first`/`head`, `rest`/`tail`, `last`, `compact`, `flatten`, `without`, `uniq`, `intersect`, `zip`, `indexOf`, `lastIndexOf`, `range` |
-| Functions | `bind`, `bindAll`, `memoize`, `delay`, `defer`, `once`, `wrap`, `compose` |
-| Objects | `keys`, `values`, `functions`/`methods`, `extend`, `clone`, `cloneDeep`, `tap`, `isEqual`, `isEmpty`, `isElement`, `isArray`, `isArguments`, `isFunction`, `isString`, `isNumber`, `isBoolean`, `isDate`, `isRegExp`, `isNaN`, `isNull`, `isUndefined` |
+| Collections | `each`/`forEach`, `map`, `reduce`/`inject`, `reduceRight`, `detect`/`find`, `filter`/`select`, `reject`, `every`/`all`, `some`/`any`, `include`/`contains`, `invoke`, `pluck`, `max`, `min`, `sortBy`, `groupBy`, `indexBy`, `countBy`, `sortedIndex`, `toArray`, `size` |
+| Arrays | `first`/`head`, `rest`/`tail`, `last`, `initial`, `union`, `difference`, `compact`, `flatten`, `without`, `uniq`, `intersect`, `zip`, `indexOf`, `lastIndexOf`, `range` |
+| Functions | `bind`, `bindAll`, `memoize`, `delay`, `defer`, `once`, `after`, `wrap`, `compose` |
+| Objects | `keys`, `values`, `functions`/`methods`, `extend`, `defaults`, `clone`, `cloneDeep`, `tap`, `isEqual`, `isEmpty`, `isElement`, `isArray`, `isArguments`, `isFunction`, `isString`, `isNumber`, `isBoolean`, `isDate`, `isRegExp`, `isNaN`, `isNull`, `isUndefined` |
 | Utilities | `noConflict`, `identity`, `times`, `mixin`, `uniqueId`, `template`, `templateSettings`, chaining via `_(obj).chain()` |
 
 `cloneDeep` copies plain objects, arrays, dates and regexps, preserves cycles,
@@ -1216,6 +1226,7 @@ share Counter
 | `cs2js` | `(source, options) -> String` | whole pipeline; `parse` + `compile` options apply |
 | `smoothCompile`, `esCompile` | `(source, options) -> String` | `cs2js` with ESM-style output |
 | `compileTypedToCS` | `(csAst) -> String` | mscodegen pretty-printer (not aware of `waitForIt`) |
+| `createProject` | `(options) -> session` | [Incremental projects](#incremental-projects) |
 | `register` | `() -> ` | installs `require` hooks for `.mamba`, `.kofu`, `.coffee`, `.litcoffee` |
 | `TypeError` | `Error` subclass | `.message`, `.errors` `[{line, column, text, raw}]`, `.file` |
 | `reporter` | | the error collector (`errors`, `warnings`, `clean()`) |
@@ -1258,7 +1269,10 @@ the two parsers: `node scripts/parity.js --only path/to/file.mamba --diff`.
 |---|---|
 | `FILE [args]` | run FILE (`-e FILE` explicitly) |
 | `-c, --compile` | compile FILEs to `.js` beside them or into `-o DIR` |
-| `-z, --svelte` | compile with ESM-style output |
+| `--esm`, `-z, --svelte` | emit ES modules |
+| `--cjs` | force CommonJS even in a package with `"type": "module"` |
+| `--json` | print diagnostics as a JSON array on stderr |
+| `--parser fast`, `--parser peg` | choose the parser |
 | `-o, --out DIR` | output directory |
 | `-j, --join FILE` | concatenate compiled output |
 | `-p, --print` | print instead of writing |
@@ -1276,6 +1290,8 @@ the two parsers: `node scripts/parity.js --only path/to/file.mamba --diff`.
 | Flag | Meaning |
 |---|---|
 | `-j, --js` | emit JavaScript |
+| `--tokens` | print tokens using the fast parser |
+| `--parser fast`, `--parser peg` | choose the parser |
 | `-p, --parse` | print the MambaScript AST |
 | `-c, --compile` | print the JavaScript AST |
 | `--source-map` | print only the source map |
@@ -1293,6 +1309,8 @@ the two parsers: `node scripts/parity.js --only path/to/file.mamba --diff`.
 | Variable | Effect |
 |---|---|
 | `MAMBA_TYPECHECK=off\|warn\|error` | default mode for the `require` hook and the jest transform |
+| `MAMBA_PARSER=fast\|peg` | default parser for the API, require hook and Jest |
+| `MAMBA_MODULES=esm\|cjs` | module output for the Jest transform |
 | `NODE_DISABLE_COLORS=1` | plain error output |
 
 ## Reserved words

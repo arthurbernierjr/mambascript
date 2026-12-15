@@ -2,21 +2,21 @@
 
 MambaScript grew out of CoffeeScript Redux and TypedCoffeeScript. The languages
 share indentation-based syntax, `->` and `=>`, comprehensions, ranges,
-heregexes, `is`/`isnt`/`and`/`or`/`not`/`yes`/`no`/`on`/`off`. It is not a
-CoffeeScript superset and does not try to be: it adds sentence keywords, a
-gradual type checker and stricter line rules, and it drops a handful of
-CoffeeScript forms on purpose. This page lists every difference we know of,
-in both directions, for people moving between the two.
+heregexes and the words `is`, `isnt`, `and`, `or`, `not`, `yes`, `no`, `on` and `off`.
+MambaScript adds sentence keywords, a gradual type checker and stricter
+line rules. If you are moving a CoffeeScript project, start with the
+reserved words in section 1, then check the examples in sections 2 and 3
+for syntax errors and changes in behaviour.
 
-How this page was made (2026-12-05): every `mamba` block was compiled with
-MambaScript 2.0.0 on Node 24 (`mamba -c -p --strict` with the default parser
-and `mambascript --js --bare --strict --parser peg` with the fallback), and
-the error headlines and codes are quoted from the compiler. The `coffee`
-blocks are not compiled here (there is no CoffeeScript in this repository):
-they describe CoffeeScript 2.7 from its language reference and changelog, and
-where a CoffeeScript detail is uncertain the entry says so instead of guessing.
-The last section covers MambaScript 0.5 to 2.0, since 0.5 was closer to
-CoffeeScript than 2.0 is.
+The examples compare CoffeeScript 2.7.1 and MambaScript 2.0.2 on Node 24.
+Earlier MambaScript versions are marked where they differ. Some examples
+deliberately trigger an error so you can recognise it in your own code.
+The JavaScript excerpts sometimes omit declarations and helper functions.
+
+To compare the output yourself, save a shared example as `demo.coffee` and
+`demo.mamba`. Run `coffee -bp demo.coffee` and `mamba -p demo.mamba`.
+
+Section 8 covers migration from MambaScript 0.5 to 2.0.
 
 Contents: [the words](#1-the-words) · [rejected with a hint](#2-forms-that-are-rejected-with-a-hint)
 · [looks the same, behaves differently](#3-looks-the-same-behaves-differently) ·
@@ -56,8 +56,8 @@ options ?= {}
 `==` is also accepted and compiles to `===`, exactly as CoffeeScript does
 (`a == b` becomes `a === b`; there is no loose equality in either language).
 
-**Why**: the resemblance is historical. Everything in this list means the
-same thing in both languages; the rest of this page is what differs.
+Some shared spellings have different edge cases. Section 3 covers
+defaults, chain evaluation and the declaration rules for `?=`.
 
 ### 1.2 The sentence words have JavaScript-word synonyms, in one direction
 
@@ -391,13 +391,13 @@ router = express.Router()
 share {router, PORT: 3000}
 ```
 
-CommonJS (default):
+The default output uses CommonJS.
 
 ```js
 express = require('express');
 cache$ = require('path');
 join = cache$.join;
-abs = cache$.resolve;
+abs = cache$.resolve; fs = require('fs/promises');
 require('./boot');
 router = express.Router();
 module.exports.router = router;
@@ -409,7 +409,7 @@ module.exports.PORT = 3e3;
 ```js
 import express from 'express';
 import { join, resolve as abs } from 'path';
-import './boot';
+import * as fs from 'fs/promises'; import './boot';
 var PORT$, router;
 router = express.Router();
 PORT$ = 3e3;
@@ -547,14 +547,14 @@ See 3.17 for a generator whose last statement is a loop.
 
 ## 2. Forms that are rejected with a hint
 
-Each of these is valid CoffeeScript 2 and a compile error in MambaScript. The
-headline and code are what `mamba` prints (the fallback `--parser peg` reports
-the same position with a generic `unexpected "…"` message and asks you to
-rerun without it).
+Some CoffeeScript forms need a rewrite in MambaScript. Other spellings,
+including JavaScript's strict equality operators, fail in both languages.
+The diagnostics below use MambaScript's default parser. The fallback
+parser (`--parser peg`) may give a more general message.
 
 ### 2.1 `===` and `!==`
 
-**CoffeeScript 2**: accepted as synonyms of `is` / `isnt`.
+CoffeeScript 2.7.1 rejects both operators with `unexpected =`.
 
 ```coffee
 same = a === b
@@ -568,8 +568,8 @@ same = a is b
 different = a isnt b
 ```
 
-**Why**: one spelling for strict equality, and it is the one you can read
-aloud. `==` is accepted as a courtesy and means `===` (1.1).
+Both compilers translate `is` and `==` to strict equality in JavaScript.
+Use `isnt` for strict inequality.
 
 ### 2.2 `//` floor division and `%%` modulo
 
@@ -582,7 +582,7 @@ wrapped = -7 %% 3
 ```
 
 **MambaScript 2.0**: MS1025 "// is not an operator, and an empty regular
-expression is not allowed" (the fix it prints is `Math.floor 7 / 2`); `%%`
+expression is not allowed" (the suggested fix uses `Math.floor(a / b)`). `%%`
 is MS1125 "unexpected '%'" with no special hint. `%` is JavaScript's
 remainder (`7 % -3` is `1`).
 
@@ -653,15 +653,15 @@ names (`x = await`, `async = 1`) they stay ordinary identifiers. Write
 
 ```mamba
 grab fs from 'fs'
-share {x}
 read = (path) -> waitForIt fs.promises.readFile path
+share {read}
 ```
 
-**Why**: the hint-bearing words are JavaScript spellings of things MambaScript
-spells differently, and the error says which. `await` escaping as a call is
-an honest gap: the parser treats it as an identifier so that 0.5 programs
-which used the name keep compiling; a diagnostic for a bare `await` /
-`async` before a function is a reasonable future addition.
+The distinction depends on context. An older program can still use
+`async` as a variable name. When the parser sees `async` directly before
+a function, it reports MS1124 and suggests removing the word.
+The example above waits for the read operation, so the generated
+JavaScript already declares `read` as an async function.
 
 ### 2.5 Trailing-comma continuation of an implicit call
 
@@ -690,9 +690,9 @@ parentheses on long argument lists.
 
 ### 2.6 Backslash line continuation
 
-**CoffeeScript 2**: a backslash at the end of a line continues the statement
-on the next line, which may be indented (I believe both forms are accepted;
-the trailing-operator form is the idiomatic one).
+CoffeeScript 2 accepts a backslash at the end of the line and lets you
+indent the continuation. It also accepts the same expression with just
+a trailing operator, as in section 2.7.
 
 ```coffee
 total = a + \
@@ -844,25 +844,20 @@ compile to `.apply(this, …)` in constructors, methods and statics). Native
 
 ### 2.12 `new.target`, getters and setters, `#private`, class fields, decorators
 
-**CoffeeScript 2**: no getter/setter syntax (use `Object.defineProperty`);
-`#` is a comment so there are no `#private` fields; `x = 1` in a class body
-is a local variable of the body, `x: 1` is a prototype property, `@x = 1` is
-a static; no decorators. `new.target`: I am not sure whether CoffeeScript
-accepts it.
+CoffeeScript 2.7.1 accepts `new.target` inside a function. A class body can
+contain a local variable, a prototype property and a static property.
 
 ```coffee
 class A
   count: 0          # prototype property
   @total = 0        # static
   secret = 1        # local to the class body
-  get name: -> 1    # NOT a getter: a call get({name: ...})
 ```
 
-**MambaScript 2.0**: the same, and `new.target` is MS1118 "expected a class
-or constructor after make, found '.'". Two silent traps are shared with
-CoffeeScript and worth knowing: `get name: -> …` compiles to a call
-`get({name: …})`, and `#secret = 1` is a comment. Decorators written as
-`@dec` on a line compile to `this.dec;`.
+MambaScript rejects `new.target` with MS1118. In a class body CoffeeScript
+2.7.1 rejects `get name: -> 1`, while MambaScript compiles it as a call to
+`get`. Use `Object.defineProperty` for a getter in either language.
+Both treat `#secret = 1` as a comment.
 
 ```mamba
 blueprint A
@@ -873,9 +868,7 @@ blueprint A
 Object.defineProperty A.prototype, 'name', get: -> @_name
 ```
 
-**Why**: none of these exist in either language; the difference is only that
-MambaScript's `make` parser catches `new.target`. Use a `_private` property
-and a method, or `Object.defineProperty`, in both.
+The underscore in `@_name` is a naming convention. The property is still public.
 
 ### 2.13 `**` and BigInt
 
@@ -887,7 +880,7 @@ accepted (2.5 and later).
 big = 2n ** 64n
 ```
 
-The MambaScript 2.0.2 candidate emits native `**`. It groups `-2 ** 2` as `(-2) ** 2` (4). Two BigInt operands work, while mixed BigInt and Int operands produce MS2007. Versions 2.0.0 and 2.0.1 use `Math.pow` and only accept Number operands.
+The MambaScript 2.0.2 release emits native `**`. It groups `-2 ** 2` as `(-2) ** 2` (4). Two BigInt operands work, while mixed BigInt and Int operands produce MS2007. Versions 2.0.0 and 2.0.1 use `Math.pow` and only accept Number operands.
 
 ```mamba
 x = 2 ** 10
@@ -972,7 +965,7 @@ scan: forEvery n in [1, 2, 3]
 present 'done'
 ```
 
-Running it prints `1 2 3` then `1`.
+Running it prints `1 2 3`, then `1`, then `done`, each on its own line.
 
 **Why**: the output is a real `switch`, and MambaScript does not rewrite
 `break` behind your back. Labels are the honest fix, and the compiler can
@@ -980,7 +973,7 @@ tell you when a label is not in scope (MS1131).
 
 ### 3.4 Continue a chain after a callback
 
-CoffeeScript 2 and the MambaScript 2.0.2 candidate both apply the second method
+CoffeeScript 2 and the MambaScript 2.0.2 release both apply the second method
 to the result of the first. In this example, doubling produces `[2, 4, 6]`.
 Filtering that array keeps `[4, 6]`.
 
@@ -1031,15 +1024,13 @@ Running it prints `3`.
 `=>` has its own `arguments`) and the rest parameter form reads better
 anyway.
 
-### 3.6 Default values apply to `null` too
+### 3.6 Default values and `null`
 
-**CoffeeScript 2**: a parameter default `(a = 1) ->` applies when the
-argument is `null` or `undefined` (a `== null` test), unlike JavaScript,
-where only `undefined` triggers it.
+CoffeeScript 2.7.1 uses JavaScript defaults. Omitted arguments and
+`undefined` trigger a default. An explicit `null` survives.
 
-**MambaScript 2.0**: the same CoffeeScript rule, for parameters and for
-destructuring defaults (`{age = 18} = person`), so a `null` in the data is
-replaced too. Same as CoffeeScript, different from JavaScript.
+MambaScript also replaces `null` in parameters and destructuring patterns.
+If `person.age` is `null`, the pattern below gives `age` the value `18`.
 
 ```mamba
 f = (a = 1) -> a
@@ -1047,7 +1038,7 @@ present f(null), f(undefined), f(0)
 {name, age = 18} = person
 ```
 
-Running the first two lines prints `1 1 0`.
+The first two lines print `1 1 0` in MambaScript. With `console.log` in place of `present`, CoffeeScript prints `null 1 0`.
 
 ### 3.7 `by 1` pins the direction; `[1...n]` with `n = 0` visits 1
 
@@ -1088,7 +1079,7 @@ biggest = Math.max set...
 keys = [m.keys()...]
 ```
 
-Running the first line prints `[ 'h', 'é', 'l', 'l', 'o' ]`.
+The first line sets `parts` to `[ 'h', 'é', 'l', 'l', 'o' ]`.
 
 ### 3.9 Heregexes strip whitespace and comments; `{nothing...}` adds nothing
 
@@ -1111,8 +1102,7 @@ o = Object.assign({}, null, { a: 1 });
 
 ### 3.10 A postfix loop after `if … then a else b` loops over `b` only
 
-**CoffeeScript 2**: I believe the same parse (the postfix `for` binds to the
-`else` expression), but I have not checked it.
+CoffeeScript 2.7.1 binds the postfix `for` to the `else` expression.
 
 **MambaScript 2.0**: `(if c then a else b for x in xs)` is
 `c ? a : (b for x in xs)`. Parenthesise the `if` to loop over the whole
@@ -1129,10 +1119,13 @@ Running it prints `y [ 'y', 'y' ]`.
 
 ### 3.11 Postfix stacking order
 
-Both read a stack of postfix clauses left to right with the last one
-outermost: `present n for n in xs if ok` is `if (ok) for (…) present(n)`,
-and `present n if ok for n in xs` is `for (…) if (ok) present(n)`. Same in
-CoffeeScript.
+In MambaScript the last postfix clause is outermost. The first line below
+checks `ok` once before the loop. The second checks it on each iteration.
+
+CoffeeScript 2.7.1 reads the second line as a single `if` whose condition
+is the array collected by `ok for n in [1, 2, 3]`. Even if `ok` is false, that
+array is truthy and the call runs once with `3`. Put the condition inside
+an indented loop for consistent behaviour.
 
 ```mamba
 present n for n in [1, 2, 3] if ok
@@ -1148,7 +1141,7 @@ In `res.status(403).json msg: 'nope' unless ok`, the intention is to send a resp
 
 **MambaScript 2.0**: the postfix binds to the last value of the implicit
 object, so `f a: 1 if c` compiles to `f({a: c ? 1 : void 0})` and the call
-always happens. The 2.0.2 candidate warns with MS2011 and rejects the
+always happens. The 2.0.2 release warns with MS2011 and rejects the
 ambiguous call under `--strict`. Use braces or an indented guard.
 
 ```mamba
@@ -1164,8 +1157,8 @@ if (c)
 
 ### 3.13 `x ?= v` declares; `x or= v` needs an assigned name
 
-**CoffeeScript 2**: `name or= 'anon'` declares `name` with a `var` and
-compiles to `name || (name = 'anon')` even when nothing assigned it before.
+CoffeeScript 2.7.1 requires a prior declaration for `or=`, `and=` and `?=`.
+Each gives a compile error when used on an undeclared name.
 
 **MambaScript 2.0**: `x ?= v` declares `x` (it compiles to an
 `if (null != x) … else x = v`); `x or= v` and `x and= v` on a name that was
@@ -1188,9 +1181,8 @@ name = null;
 name || (name = 'anon');
 ```
 
-**Why**: `or=` reads "keep it, or set it", which only makes sense for a
-name that has something to keep. The cost: a CoffeeScript idiom that must
-become `?=` or an explicit first assignment.
+Use an explicit initial assignment for code shared between the languages.
+`or=` replaces any falsy value. `?=` preserves `0`, `false` and the empty string.
 
 ### 3.14 Everything is an expression, including `attempt`
 
@@ -1199,7 +1191,7 @@ both the value of a `try` comes from its body or its `catch`, never from the
 `finally` (`regardless` runs, its last expression is not the value; this was
 a 0.5 bug fixed in 2.0). One difference of form: `attempt` needs an indented
 block (`attempt then x` is MS1107 "expected an indented block after attempt,
-found 'then'"); I am not sure whether CoffeeScript accepts a one-line `try`.
+found 'then'"); CoffeeScript accepts `try x catch e then y`.
 
 ```mamba
 config = attempt
@@ -1248,9 +1240,8 @@ g = function* () {
 
 ### 3.17 A loop in tail position of a generator still collects
 
-**CoffeeScript 2**: a function that ends in a loop returns the collected
-array; I have not checked what CoffeeScript does when that loop contains
-`yield`.
+CoffeeScript 2.7.1 collects the results of a final yielding loop. Using
+`for` in place of `forEvery` below gives the same final iterator values.
 
 **MambaScript 2.0**: the tail loop is still collected, through `yield*` of an
 inner generator, so the iterator's final `value` is an array of
@@ -1284,16 +1275,12 @@ blueprint A
   m: -> [1].map (x) => @n + x
 ```
 
-### 3.19 `a?.b` compiles to a test, and evaluates the object chain twice
+### 3.19 `a?.b` checks for an absent value
 
-**CoffeeScript 2**: `user?.profile?.name` compiles to a conditional with a
-cached reference (`(ref = user.profile) != null ? ref.name : void 0`); it
-does not emit JavaScript's native `?.` (as far as I know).
-
-**MambaScript 2.0**: the same syntax and the same null test, but the chain is
-repeated rather than cached: `null != user.profile ? user.profile.name :
-void 0`. A getter on `profile` therefore runs twice. Native `?.` output is on
-the roadmap with the ES2020 target.
+CoffeeScript 2.7.1 and MambaScript 2.0.2 save `user.profile` in a temporary
+variable. When `user` exists, a getter on `profile` runs once. If either
+`user` or `profile` is absent, `name` becomes `undefined`.
+The following JavaScript shows MambaScript 2.0.2 output.
 
 ```mamba
 name = user?.profile?.name
@@ -1301,7 +1288,8 @@ hit = fn?()
 ```
 
 ```js
-name = 'undefined' !== typeof user && null != user && null != user.profile ? user.profile.name : void 0;
+var cache$, hit, name;
+name = 'undefined' !== typeof user && null != user && null != (cache$ = user.profile) ? cache$.name : void 0;
 hit = 'function' === typeof fn ? fn() : void 0;
 ```
 
@@ -1328,11 +1316,11 @@ blueprint Button
 
 ## 4. The type system
 
-CoffeeScript has none. MambaScript's is gradual: annotate what you want
-checked, everything else is `Any` and never complained about. Mistakes
-*warn* by default (the compile continues, exit 0); `--strict`,
-`typeCheck: 'error'` or `MAMBA_TYPECHECK=error` make them fail; `--no-typecheck`
-skips the checker.
+MambaScript offers gradual type checking. Annotations constrain assignments,
+arguments and returns. Some errors, such as mixing BigInt and Int in arithmetic,
+are visible even without annotations. The default is to warn and continue.
+Use `--strict` or `typeCheck: 'error'` to fail the build, or `--no-typecheck`
+to skip checking. For the require hook and Jest, use `MAMBA_TYPECHECK=error`.
 
 ```mamba
 struct Point
@@ -1387,8 +1375,7 @@ must learn.
 **CoffeeScript 2**: `file.coffee:LINE:COL: error: unexpected X` (or
 `reserved word 'var'`, `unmatched )`), the offending line and a caret.
 
-**MambaScript 2.0**: every diagnostic, from both parsers and the type
-checker, has the same shape: `file:line:column  Kind  headline`, a code frame
+MambaScript coded diagnostics include `file:line:column  Kind  headline`, a code frame
 with the whole span underlined (and a second frame for the opener when a
 bracket is unclosed), a paragraph on why, a `Fix:` built from the program's
 own names, and a `See` link to a stable code (MS1001 to MS4003; the catalogue
@@ -1406,9 +1393,7 @@ strict_eq.mamba:1:8  SyntaxError  === is JavaScript; MambaScript spells it is
 The fallback `--parser peg` gives the position with a generic
 `unexpected "="` headline and the code MS1900.
 
-**Why**: an error should teach. Every `Fix:` in the catalogue is itself
-compiled by the test suite (tdd/lang/error-messages.spec.mamba), so the
-advice is never stale.
+Run the default parser for the more specific hint. In this example it suggests `a is b`.
 
 ---
 
@@ -1416,7 +1401,7 @@ advice is never stale.
 
 | | CoffeeScript 2.7 | MambaScript 2.0 |
 |---|---|---|
-| Header | `// Generated by CoffeeScript 2.7.0` (`--no-header` drops it) | `// Generated by MambaScript 2.0.0` |
+| Header | `// Generated by CoffeeScript 2.7.1` (`--no-header` drops it) | `// Generated by MambaScript 2.0.2` |
 | Wrapper | `(function() { … }).call(this);` unless `-b` | `mamba -c` is bare by default; `mambascript --js` wraps in `void function () { … }.call(this);` unless `--bare` |
 | Variables | `var` hoisted to the top of each function | the same |
 | `'use strict'` | not emitted | not emitted |
@@ -1425,9 +1410,9 @@ advice is never stale.
 | Spread, rest | native `...` | `Array.from`, `[].slice.call(arguments, …)`, `objectWithoutKeys$` (3.8, 2.8) |
 | Object spread | native `{...a}` | `Object.assign({}, a, …)` |
 | String interpolation | template literal `` `a ${b}` `` | concatenation `'a ' + b` |
-| Tagged templates | native | native (`tag`…${x}…``) |
-| `**` | native | native in the 2.0.2 candidate (2.13) |
-| `a?.b`, `a ? b` | conditionals with cached refs | conditionals, no caching (3.19) |
+| Tagged templates | native | native |
+| `**` | native | native in the 2.0.2 release (2.13) |
+| `a?.b`, `a ? b` | conditionals with cached refs | conditionals with cached property reads in 2.0.2 (3.19) |
 | `x in list` | `indexOf.call(list, x) >= 0` | `x === a \|\| x === b` for a literal list, `in$` helper otherwise |
 | `for x in list` | indexed `for` with `len` | indexed `for` with `cache$`, `i$`, `length$` |
 | Async, generators | native `async function`, `function*`, `for await` | the same |
@@ -1439,7 +1424,7 @@ advice is never stale.
 A full example, from the program in 1.3 plus a `make`:
 
 ```js
-// Generated by MambaScript 2.0.0
+// Generated by MambaScript 2.0.2
 var art, Hero;
 Hero = function (super$) {
   extends$(Hero, super$);
@@ -1473,11 +1458,10 @@ function extends$(child, parent) {
 (The helpers are emitted once per file, after the code that uses them, as
 function declarations, so hoisting makes them available.)
 
-**Why**: the printer is the vendored escodegen 0.0.28 with in-house patches
-for `async`, generators, `for … of`, template literals and modules, and the
-output runs unchanged on Node 18 and in every browser. The cost is the list
-above (native classes, arrows, `**`, `?.`, `??`), all gathered under the
-"ES2020 output target" item of the roadmap.
+MambaScript emits constructor functions for classes and native syntax for
+async functions, generators and exponentiation. Check that the target
+runtime supports the features you use. CommonJS output that calls
+`require` needs a module loader or a bundler in the browser.
 
 ---
 
@@ -1491,15 +1475,15 @@ above (native classes, arrows, `**`, `?.`, `??`), all gathered under the
 | Bare output | `coffee -b` | `mamba -c` is bare; `mambascript --js --bare` |
 | Join files | `coffee -j out.js -c a b` | `mamba -j out.js -c a b` |
 | Watch | `coffee -w` | none yet (roadmap) |
-| Evaluate a string | `coffee -e 'code'` | `mambascript --cli 'code' --js` |
+| Evaluate a string | `coffee -e 'code'` | `mambascript --cli 'code' --eval` |
 | stdin to stdout | `coffee -s -p` | `mambascript --js < in.mamba` |
 | Source maps | `coffee -m` / `-M` | `mambascript --js --source-map-file out.js.map -i in.mamba -o out.js` |
-| Tokens, AST | `coffee -t` / `-n` | `mambascript --tokens` / `--parse` / `--compile` |
+| Tokens, AST | `coffee --tokens` / `-n` | `mambascript --tokens` / `--parse` / `--compile` |
 | Literate | `.litcoffee`, `-l` | `-l, --literate` on `mambascript` |
-| Transpile with Babel | `coffee -t` (reads `.babelrc`) | none; the output is already ES5 plus native async/generators |
+| Transpile with Babel | `coffee -t` (reads `.babelrc`) | no built-in Babel pass |
 | REPL | `coffee` / `coffee -i` | `mamba` (with `present`, `complain`, `stdlib` predefined; `_` is the last result) |
 | Modules | `import`/`export` only, passed through | `grab`/`share`; `--esm` or `--cjs` choose the output; `"type": "module"` in `package.json` is honoured |
-| ES-module loader | none (compile first) | `node --import mambascript/esm app.mamba` |
+| ES-module loader | none (compile first) | `node --import mambascript/esm.js app.mamba` |
 | `require` hook | `require 'coffeescript/register'` | `require 'mambascript'` (registering is automatic; `register()` still works), or `node -r mambascript index.js` |
 | Jest | a community transform | `"transform": {"\\.mamba$": "mambascript/jest"}`, written by `mamba init`; `MAMBA_TYPECHECK` and `MAMBA_PARSER` env vars |
 | Scaffold | none (Cakefiles for tasks) | `mamba init my-app` |
@@ -1529,7 +1513,7 @@ the roadmap.
 | CoffeeScript forms | `===`, `//`, splice assignment, `while … when`, holes, `.5`, trailing-comma continuation, indented operand after an operator accepted (or silently wrong) | all rejected with hints (section 2) |
 | `panic 'text'` | threw the string | throws `new Error('text')` |
 | `bail` in `consider` | left the consider (same) | the same, and loops can be labeled |
-| Leading-dot lines | continued the innermost expression | continues the chain in the 2.0.2 candidate (3.4) |
+| Leading-dot lines | continued the innermost expression | continues the chain in the 2.0.2 release (3.4) |
 | Multi-line strings | kept the line break | the same |
 | Ranges | always built an array; a variable range always counted up | counted directly; `[a..b]` follows its bounds at run time; `by 1` pins the direction; a wrong-sign step gives no iterations (3.7) |
 | Spreads | `[].slice.call` | `Array.from`: iterators spread, holes fill, strings walk code points |
@@ -1545,20 +1529,17 @@ the roadmap.
 
 Unchanged for existing projects: `require('mambascript').register()`,
 `{MambaView} = require 'mambascript'`, `Decision = require 'mambascript/decision'`,
-`Decision(React).$`, and CommonJS output byte-identical to 0.5 for programs
-that use none of the new syntax.
+`Decision(React).$`, and CommonJS as the default module format.
 
 ---
 
 ## In one paragraph
 
-If you write CoffeeScript 2 today: keep your indentation, comprehensions,
-`is`/`and`/`or`/`?`; rename variables that collide with the 2.0 words; replace
-`===`, `//`, `%%`, `.5`, holes, splice assignment, `while … when`, trailing
-commas and indented operands with the forms above; move the dots after the
-spread; write `grab`/`share` instead of `import`/`export` and `waitForIt`
-instead of `await`; remember that `super()` forwards every argument (and a splat after `super`
-does not compile), that a
-multi-line string keeps its newline, that `panic 'x'` makes an `Error`, that
-older compilers need parentheses around a chained callback, and that
-`or=` wants a name that was assigned. Then add `::` types where they help.
+Keep your indentation, comprehensions and familiar operators such as `is`
+and `and`. Rename variables that collide with reserved words. Check the
+rewrites for `//`, `%%`, leading decimals, array holes, slices and continued
+lines. Move spread dots after the expression. Use `grab` and `share` for
+modules and `waitForIt` for promises. Remember that `super()` forwards
+every argument and `super args...` forwards the values in `args`.
+Test defaults with `null`, check multiline strings for newlines, and add
+`::` annotations where they help.

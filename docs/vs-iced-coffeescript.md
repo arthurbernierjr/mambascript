@@ -520,7 +520,7 @@ found 'when'"), a trailing comma continuing an implicit call (MS1101 "this
 line is indented but nothing opened a block"), an indented operand after a
 trailing operator (MS1107 "the right side of + is indented"), `function`,
 `var`, `let`, `const` (MS1124). CoffeeScript 1 and MambaScript 2.0.0–2.0.1 use `Math.pow`.
-The MambaScript 2.0.2 candidate emits native `**`.
+The MambaScript 2.0.2 release emits native `**`.
 
 ```mamba
 same = a is b
