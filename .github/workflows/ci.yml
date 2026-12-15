@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [codex/2.x]
+    branches: [codex/2.x, release]
   pull_request:
 
 jobs:
